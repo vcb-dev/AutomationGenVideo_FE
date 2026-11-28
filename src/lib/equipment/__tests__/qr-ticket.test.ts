@@ -1,4 +1,5 @@
-import { QrTicketSession, createTicketClient, loadTicketSession, saveTicketSession } from '../qr-ticket';
+import { QrTicketSession, createTicketClient, fetchQrCodeStatus, loadTicketSession, saveTicketSession } from '../qr-ticket';
+import { apiClient } from '../../api-client';
 
 jest.mock('../../api-client', () => ({
   apiClient: { defaults: { baseURL: 'https://api.test/api' }, post: jest.fn() },
@@ -41,5 +42,13 @@ describe('createTicketClient', () => {
 
   it('chưa có vé thì không có header Authorization', () => {
     expect(createTicketClient().defaults.headers.Authorization).toBeUndefined();
+  });
+});
+
+describe('fetchQrCodeStatus', () => {
+  it('asks the BE with the session of the desktop that issued the code', async () => {
+    (apiClient.post as jest.Mock).mockResolvedValueOnce({ data: { used: true, expired: false } });
+    await expect(fetchQrCodeStatus('code-1')).resolves.toEqual({ used: true, expired: false });
+    expect(apiClient.post).toHaveBeenCalledWith('/mems/qr-tickets/status', { code: 'code-1' });
   });
 });

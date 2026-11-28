@@ -32,6 +32,17 @@ export function createTicketClient(ticket?: string): AxiosInstance {
   });
 }
 
+export interface QrCodeStatus {
+  used: boolean;
+  expired: boolean;
+}
+
+/** Máy tính hỏi mã vừa cấp đã bị điện thoại quét chưa. */
+export async function fetchQrCodeStatus(code: string): Promise<QrCodeStatus> {
+  const { data } = await apiClient.post<QrCodeStatus>('/mems/qr-tickets/status', { code });
+  return data;
+}
+
 export async function exchangeQrCode(code: string): Promise<QrTicketSession> {
   const { data } = await createTicketClient().post<QrTicketSession>('/mems/qr-tickets/exchange', { code });
   return data;

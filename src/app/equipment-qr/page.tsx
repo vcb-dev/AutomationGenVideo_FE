@@ -50,8 +50,8 @@ function EquipmentQrContent() {
         setSession(fresh);
       })
       .catch((e: unknown) => {
-        if (stored) setSession(stored);
-        else setError(apiErrorMessage(e, 'Không mở được phiếu từ mã QR này. Quét lại mã trên máy tính.'));
+        // Mã đã dùng hoặc hết hạn thì báo lỗi, không mở form bằng vé cũ còn lưu trong tab.
+        setError(apiErrorMessage(e, 'Không mở được phiếu từ mã QR này. Quét lại mã trên máy tính.'));
       });
   }, [searchParams]);
 
