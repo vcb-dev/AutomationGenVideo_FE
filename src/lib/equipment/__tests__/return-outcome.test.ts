@@ -45,15 +45,35 @@ describe('returnOutcome', () => {
     expect(result.units[0]).toMatchObject({ nextStatus: 'AVAILABLE', opensIncident: false });
   });
 
-  it('thiếu phụ kiện thì máy vẫn phải đi kiểm tra, nhưng không mở sự cố tình trạng', () => {
+  it('mất phụ kiện bắt buộc trong lúc mượn thì đi kiểm tra và mở sự cố, khớp BE', () => {
     const result = returnOutcome(
       [item({ code: 'CAM-001', accessories: [true, false, true] })],
       NAMES,
     );
     expect(result.units[0]).toMatchObject({
       nextStatus: 'POST_RETURN_CHECK',
-      opensIncident: false,
+      opensIncident: true,
       missingAccessories: ['Sạc'],
+    });
+  });
+
+  it('accessory missing since handover does not open an incident', () => {
+    const result = returnOutcome(
+      [item({ code: 'CAM-001', accessories: [true, false, true], accessoryMissingAtHandover: [false, true, false] })],
+      NAMES,
+    );
+    expect(result.units[0]).toMatchObject({ nextStatus: 'POST_RETURN_CHECK', opensIncident: false });
+  });
+
+  it('optional accessory missing keeps the unit available', () => {
+    const result = returnOutcome(
+      [item({ code: 'CAM-001', accessories: [true, true, false], accessoryRequired: [true, true, false] })],
+      NAMES,
+    );
+    expect(result.units[0]).toMatchObject({
+      nextStatus: 'AVAILABLE',
+      opensIncident: false,
+      missingAccessories: ['Dây đeo'],
     });
   });
 

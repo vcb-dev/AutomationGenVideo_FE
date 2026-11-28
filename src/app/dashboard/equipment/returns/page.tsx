@@ -40,6 +40,8 @@ interface ReturnForm {
   photos: PhotoItem[];
   accessories: Accessory[];
   present: boolean[];
+  /** Phụ kiện đã thiếu từ lúc giao, cùng thứ tự với `accessories`. */
+  missingAtHandover: boolean[];
   handoverPhotoCount: number;
 }
 
@@ -69,8 +71,13 @@ function ReturnsPageInner() {
         conditionAfter: u.condition,
         conditionPercent: u.condition === 'GOOD' ? 99 : u.condition === 'USED' ? 90 : 80,
         photos: [],
-        accessories: u.asset.model.accessories ?? [],
-        present: (u.asset.model.accessories ?? []).map(() => true),
+        ...(() => {
+          // Tick sẵn theo biên bản giao: món đã thiếu từ lúc giao thì để trống sẵn.
+          const accessories = u.asset.model.accessories ?? [];
+          const handedOver = new Map((u.accessories ?? []).map((a) => [a.accessory_id, a.is_present]));
+          const missingAtHandover = accessories.map((a) => handedOver.get(a.id) === false);
+          return { accessories, missingAtHandover, present: missingAtHandover.map((missing) => !missing) };
+        })(),
         handoverPhotoCount: u.photos.length,
       })),
     );
@@ -171,6 +178,8 @@ function ReturnsPageInner() {
       conditionAfter: r.conditionAfter,
       photoCount: r.photos && r.photos.length > 0 ? r.photos.length : commonPhotos.length,
       accessories: r.present,
+      accessoryRequired: r.accessories.map((a) => a.is_required !== false),
+      accessoryMissingAtHandover: r.missingAtHandover,
     })),
     accessoryNames,
   );
@@ -564,6 +573,12 @@ function ReturnsPageInner() {
                                       onChange={() => toggleAccessory(i, j)}
                                     />
                                     {a.name}
+                                    {row.missingAtHandover[j] && (
+                                      <span className="text-[10px] font-normal text-amber-600">(thiếu từ lúc giao)</span>
+                                    )}
+                                    {a.is_required === false && (
+                                      <span className="text-[10px] font-normal text-slate-400">(không bắt buộc)</span>
+                                    )}
                                   </label>
                                 ))}
                               </div>

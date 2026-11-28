@@ -6,6 +6,10 @@ export interface ReturnItem {
   conditionAfter: string;
   photoCount: number;
   accessories: boolean[];
+  /** Phụ kiện bắt buộc hay không, cùng thứ tự với `accessories`. Bỏ trống coi là bắt buộc. */
+  accessoryRequired?: boolean[];
+  /** Phụ kiện đã thiếu từ lúc giao, cùng thứ tự với `accessories`. */
+  accessoryMissingAtHandover?: boolean[];
 }
 
 export interface ReturnedUnit {
@@ -62,14 +66,17 @@ export function returnOutcome(
   const units: ReturnedUnit[] = selected.map((item) => {
     const worse = rank(item.conditionAfter) > rank(item.conditionBefore);
     const names = accessoryNames[item.code] ?? [];
-    const missingAccessories = item.accessories
-      .map((present, index) => (present ? null : names[index] ?? `Phụ kiện ${index + 1}`))
-      .filter((name): name is string => name !== null);
+    const missingIndexes = item.accessories.flatMap((present, index) => (present ? [] : [index]));
+    const isRequired = (index: number) => item.accessoryRequired?.[index] !== false;
+    const requiredMissing = missingIndexes.filter(isRequired);
+    // Khớp BE: chỉ phụ kiện bắt buộc mất trong lúc mượn mới quy cho người mượn.
+    const lostDuringLoan = requiredMissing.filter((index) => !item.accessoryMissingAtHandover?.[index]);
+    const missingAccessories = missingIndexes.map((index) => names[index] ?? `Phụ kiện ${index + 1}`);
 
     return {
       code: item.code,
-      nextStatus: worse || missingAccessories.length > 0 ? 'POST_RETURN_CHECK' : 'AVAILABLE',
-      opensIncident: worse,
+      nextStatus: worse || requiredMissing.length > 0 ? 'POST_RETURN_CHECK' : 'AVAILABLE',
+      opensIncident: worse || lostDuringLoan.length > 0,
       missingAccessories,
     };
   });
