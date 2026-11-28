@@ -353,7 +353,6 @@ function HandoverPageInner() {
       for (const u of units) {
         const photosToUpload = u.photos && u.photos.length > 0 ? u.photos : commonPhotos;
         const uploadedIds: string[] = [];
-        let uploadErrorMsg = '';
         for (const item of photosToUpload) {
           if (!item.file) continue;
           try {
@@ -365,22 +364,15 @@ function HandoverPageInner() {
             );
             uploadedIds.push(saved.id);
           } catch (uploadErr) {
-            console.warn('Lỗi tải file ảnh riêng, BE sẽ kế thừa tự động:', uploadErr);
-            uploadErrorMsg = apiErrorMessage(uploadErr, 'Lỗi tải ảnh lên máy chủ.');
+            // Kho đã chụp mà tải lỗi thì dừng, không lặng lẽ dùng ảnh người mượn thay.
+            setError(`Máy ${u.code}: ${apiErrorMessage(uploadErr, 'Lỗi tải ảnh lên máy chủ.')} Thử lại.`);
+            return;
           }
         }
-        // Nếu không có file tải lên trực tiếp nhưng có ảnh kế thừa từ người mượn -> BE tự động gán ảnh
-        const hasInherited =
-          photosToUpload.some((p) => p.isInherited) ||
-          Boolean(request.photos && request.photos.length > 0);
-
+        // Chỉ dùng ảnh người mượn khi kho không chụp tấm nào cho máy này.
+        const hasInherited = Boolean(request.photos && request.photos.length > 0);
         if (uploadedIds.length === 0 && !hasInherited) {
-          setError(
-            uploadErrorMsg
-              ? `Máy ${u.code}: ${uploadErrorMsg}`
-              : `Máy ${u.code} chưa có ảnh tình trạng nào được lưu. Chụp hoặc chọn ảnh rồi thử lại.`,
-          );
-          setSaving(false);
+          setError(`Máy ${u.code} chưa có ảnh tình trạng nào được lưu. Chụp hoặc chọn ảnh rồi thử lại.`);
           return;
         }
         photoIdsByUnit.push(uploadedIds);
