@@ -7,6 +7,7 @@ import { BorrowFormContext } from '@/lib/equipment/borrow-form-context';
 import { groupModels } from '@/lib/equipment/group-models';
 import { noModelLeft, selectableModels } from '@/lib/equipment/selectable-models';
 import { availabilityLabel } from '@/lib/equipment/availability-label';
+import { allLinesHaveEnough } from '@/lib/equipment/submit-readiness';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { DateTimePicker } from '@/components/ui/DateTimePicker';
 import dynamic from 'next/dynamic';
@@ -97,6 +98,8 @@ export default function NewRequestPage() {
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  // Số thứ tự lần hỏi khả dụng của từng dòng: câu trả lời cũ về muộn không được đè câu mới.
+  const availabilitySeq = useRef<Record<number, number>>({});
 
   const onPickPhotos = (files: FileList | null) => {
     if (!files?.length) return;
@@ -135,6 +138,8 @@ export default function NewRequestPage() {
         );
         return;
       }
+      const seq = (availabilitySeq.current[index] ?? 0) + 1;
+      availabilitySeq.current[index] = seq;
       setLines((prev) => prev.map((l, i) => (i === index ? { ...l, checking: true } : l)));
       try {
         const availability = await api.checkAvailability({
@@ -143,10 +148,12 @@ export default function NewRequestPage() {
           toTime: new Date(toTime).toISOString(),
           quantity,
         });
+        if (availabilitySeq.current[index] !== seq) return;
         setLines((prev) =>
           prev.map((l, i) => (i === index ? { ...l, availability, checking: false } : l)),
         );
       } catch {
+        if (availabilitySeq.current[index] !== seq) return;
         setLines((prev) =>
           prev.map((l, i) => (i === index ? { ...l, availability: null, checking: false } : l)),
         );
@@ -177,8 +184,9 @@ export default function NewRequestPage() {
   const totalUnits = filledLines.reduce((sum, l) => sum + l.quantity, 0);
   const lineModelIds = lines.map((l) => l.modelId);
   const addLineDisabled = noModelLeft(models, lineModelIds);
+  const shortLines = filledLines.filter((l) => l.availability && !l.availability.enough);
   const canSubmit =
-    !!project.trim() && !!place.trim() && rangeValid && filledLines.length > 0 && !submitting;
+    !!project.trim() && !!place.trim() && rangeValid && allLinesHaveEnough(lines) && !submitting;
 
   const onSubmit = async () => {
     setError('');
@@ -573,11 +581,16 @@ export default function NewRequestPage() {
             </div>
           </dl>
 
-          {/* QĐ-08: dòng thiếu máy vẫn gửi được, kho xử lý sau — không chặn người dùng ở đây. */}
-          {filledLines.some((l) => l.availability && !l.availability.enough) && (
-            <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
-              Có dòng chưa đủ máy trong khung giờ này. Vẫn gửi được, dòng thiếu sẽ ở trạng thái
-              Chờ hàng.
+          {shortLines.length > 0 && (
+            <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+              Không đủ máy trong khung giờ này:{' '}
+              {shortLines
+                .map(
+                  (l) =>
+                    `${models.find((m) => m.id === l.modelId)?.name ?? 'thiết bị'} còn ${l.availability!.available}, xin ${l.quantity}`,
+                )
+                .join('; ')}
+              . Giảm số lượng, đổi thời gian hoặc bỏ dòng đó để gửi phiếu.
             </p>
           )}
 
