@@ -128,3 +128,12 @@ export function handedOverAssets(request?: BorrowRequest | null): Array<{ id: st
     ),
   );
 }
+
+export const INCIDENT_STATUS_LABEL: Record<string, string> = {
+  OPEN: 'Mới',
+  UNDER_REVIEW: 'Đang xem xét',
+  RESOLVED: 'Đã xử lý',
+  WRITTEN_OFF: 'Cho qua',
+};
+
+export const isIncidentClosed = (status: string) => status === 'RESOLVED' || status === 'WRITTEN_OFF';

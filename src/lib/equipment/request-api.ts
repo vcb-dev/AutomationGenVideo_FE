@@ -59,6 +59,8 @@ export interface RequestIncidentItem {
   reported_by: string | null;
   asset: { id: string; asset_code: string; serial_number: string | null };
   photos: string[];
+  resolution_note?: string | null;
+  resolved_at?: string | null;
 }
 
 export interface BorrowRequest {
@@ -337,5 +339,12 @@ export interface UpcomingReturnsAlerts {
 
 export async function fetchUpcomingReturnsAlerts() {
   const { data } = await apiClient.get<UpcomingReturnsAlerts>('/mems/return-alerts');
+  return data;
+}
+
+export type IncidentResolution = 'UNDER_REVIEW' | 'RESOLVED' | 'WRITTEN_OFF';
+
+export async function resolveIncident(incidentId: string, payload: { status: IncidentResolution; note?: string }) {
+  const { data } = await apiClient.patch<RequestIncidentItem>(`/mems/incidents/${incidentId}`, payload);
   return data;
 }

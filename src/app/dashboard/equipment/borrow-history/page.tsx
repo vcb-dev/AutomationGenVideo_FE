@@ -24,11 +24,13 @@ import {
   fetchRequests,
   type BorrowLogRow,
   type BorrowRequest,
+  type RequestIncidentItem,
 } from '@/lib/equipment/request-api';
+import { ResolveIncidentModal } from '@/components/equipment/ResolveIncidentModal';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { borrowLogLoadError, viewForQuickFilter } from '@/lib/equipment/borrow-log-view';
 import { photoSrc } from '@/lib/equipment/api';
-import { incidentKindLabel } from '@/lib/equipment/extension-incident-helpers';
+import { INCIDENT_STATUS_LABEL, incidentKindLabel, isIncidentClosed } from '@/lib/equipment/extension-incident-helpers';
 import { DatePicker } from '@/components/ui/DatePicker';
 import dynamic from 'next/dynamic';
 import { EquipmentAlertBanner } from '@/components/equipment/EquipmentAlertBanner';
@@ -156,6 +158,7 @@ function BorrowHistoryLogPageInner() {
   const [selectedRequest, setSelectedRequest] = useState<BorrowRequest | null>(null);
   const [printingRequest, setPrintingRequest] = useState<BorrowRequest | null>(null);
   const [incidentModalRequest, setIncidentModalRequest] = useState<BorrowRequest | null>(null);
+  const [resolvingIncident, setResolvingIncident] = useState<RequestIncidentItem | null>(null);
   const [extensionModalRequest, setExtensionModalRequest] = useState<BorrowRequest | null>(null);
   const [mobileQrOpen, setMobileQrOpen] = useState(false);
   const [rejectingExtension, setRejectingExtension] = useState(false);
@@ -1136,11 +1139,28 @@ function BorrowHistoryLogPageInner() {
                     <div className="space-y-2">
                       {selectedRequest.incidents.map((inc) => (
                         <div key={inc.id} className="rounded-lg border border-red-100 bg-white/90 p-2 text-xs dark:border-red-500/20 dark:bg-slate-900/80">
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <strong className="text-red-900 dark:text-red-200">{incidentKindLabel(inc.kind)}</strong>
-                            <span className="font-mono text-[10px] font-semibold text-red-600">{inc.asset.asset_code}</span>
+                            <span className="flex items-center gap-2">
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-white/[0.06] dark:text-slate-300">
+                                {INCIDENT_STATUS_LABEL[inc.status] ?? inc.status}
+                              </span>
+                              <span className="font-mono text-[10px] font-semibold text-red-600">{inc.asset.asset_code}</span>
+                            </span>
                           </div>
                           <p className="mt-0.5 text-slate-600 dark:text-slate-300">{inc.description}</p>
+                          {inc.resolution_note && (
+                            <p className="mt-0.5 text-emerald-700 dark:text-emerald-300">Xử lý: {inc.resolution_note}</p>
+                          )}
+                          {isManager && !isIncidentClosed(inc.status) && (
+                            <button
+                              type="button"
+                              onClick={() => setResolvingIncident(inc)}
+                              className="mt-1.5 rounded-md border border-red-200 px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300"
+                            >
+                              Xử lý sự cố
+                            </button>
+                          )}
                           {inc.photos.length > 0 && (
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
                               {inc.photos.map((src) => (
@@ -1257,6 +1277,16 @@ function BorrowHistoryLogPageInner() {
           }
           confirmText={deleting ? 'Đang xoá…' : 'Xoá phiếu'}
           cancelText="Giữ lại"
+        />
+
+        <ResolveIncidentModal
+          incident={resolvingIncident}
+          onClose={() => setResolvingIncident(null)}
+          onResolved={() => {
+            setResolvingIncident(null);
+            setSelectedRequest(null);
+            load();
+          }}
         />
 
         {/* MODAL BÁO CÁO SỰ CỐ */}

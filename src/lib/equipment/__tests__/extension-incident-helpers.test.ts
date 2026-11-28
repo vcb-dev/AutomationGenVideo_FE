@@ -6,6 +6,8 @@ import {
   handedOverAssets,
   incidentKindLabel,
   isExtensionPending,
+  INCIDENT_STATUS_LABEL,
+  isIncidentClosed,
 } from '../extension-incident-helpers';
 import { BorrowRequest, UpcomingReturnsAlerts } from '../request-api';
 
@@ -188,6 +190,25 @@ describe('extension-incident-helpers', () => {
           extension: { status: 'APPROVED' },
         } as unknown as BorrowRequest),
       ).toBe(false);
+    });
+  });
+});
+
+describe('incident status helpers', () => {
+  it.each(['RESOLVED', 'WRITTEN_OFF'])('%s is closed', (status) => {
+    expect(isIncidentClosed(status)).toBe(true);
+  });
+
+  it.each(['OPEN', 'UNDER_REVIEW'])('%s is still open', (status) => {
+    expect(isIncidentClosed(status)).toBe(false);
+  });
+
+  it('labels every incident status in Vietnamese', () => {
+    expect(INCIDENT_STATUS_LABEL).toEqual({
+      OPEN: 'Mới',
+      UNDER_REVIEW: 'Đang xem xét',
+      RESOLVED: 'Đã xử lý',
+      WRITTEN_OFF: 'Cho qua',
     });
   });
 });
