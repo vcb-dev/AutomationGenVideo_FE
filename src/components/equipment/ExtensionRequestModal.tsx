@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { BorrowRequest, requestExtension } from '@/lib/equipment/request-api';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { toLocalDateTimeValue } from '@/lib/equipment/datetime-value';
+import { DateTimePicker } from '@/components/ui/DateTimePicker';
 
 interface ExtensionRequestModalProps {
   open: boolean;
@@ -26,7 +27,7 @@ export function ExtensionRequestModal({
   // Modal gắn sẵn lúc chưa có phiếu nên phải đặt lại giá trị mỗi lần mở
   useEffect(() => {
     if (!open || !request) return;
-    // Mặc định đề xuất thêm 4 tiếng so với hạn hiện tại, theo giờ máy như ô datetime-local
+    // Mặc định đề xuất thêm 4 tiếng so với hạn hiện tại, theo giờ máy
     setToTime(toLocalDateTimeValue(new Date(new Date(request.to_time).getTime() + 4 * 3600 * 1000)));
     setReason('');
     setError('');
@@ -119,13 +120,7 @@ export function ExtensionRequestModal({
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Thời gian trả mới mong muốn <span className="text-red-500">*</span>
             </label>
-            <input
-              type="datetime-local"
-              required
-              value={toTime}
-              onChange={(e) => setToTime(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 outline-none focus:border-blue-500 dark:border-white/[0.12] dark:bg-slate-800 dark:text-white font-mono"
-            />
+            <DateTimePicker value={toTime} onChange={setToTime} />
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
               Hệ thống sẽ tự động kiểm tra xem thiết bị có bị trùng lịch với đoàn khác sau khung giờ này hay không.
             </p>

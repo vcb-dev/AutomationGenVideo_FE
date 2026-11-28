@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import {
   AssetPhoto,
   deleteAssetPhoto,
@@ -35,6 +36,7 @@ export function AssetPhotoGallery({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [zoomed, setZoomed] = useState<AssetPhoto | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AssetPhoto | null>(null);
 
   const run = async (task: () => Promise<AssetPhoto[]>) => {
     setBusy(true);
@@ -68,9 +70,8 @@ export function AssetPhotoGallery({
       return photos.map((p) => ({ ...p, is_primary: p.id === photo.id }));
     });
 
-  const remove = (photo: AssetPhoto) => {
-    if (!confirm(`Xoá ảnh này của ${assetCode}? Không lấy lại được.`)) return;
-    return run(async () => {
+  const remove = (photo: AssetPhoto) =>
+    run(async () => {
       await deleteAssetPhoto(photo.id);
       const left = photos.filter((p) => p.id !== photo.id);
       // BE cho ảnh còn lại đầu tiên lên thay khi xoá ảnh đại diện — phản chiếu lại ở đây để
@@ -78,7 +79,6 @@ export function AssetPhotoGallery({
       if (photo.is_primary && left.length > 0) left[0] = { ...left[0], is_primary: true };
       return left;
     });
-  };
 
   const sorted = [...photos].sort(
     (a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order,
@@ -171,7 +171,7 @@ export function AssetPhotoGallery({
                   )}
                   <button
                     disabled={busy}
-                    onClick={() => remove(photo)}
+                    onClick={() => setPendingDelete(photo)}
                     title="Xoá ảnh"
                     className="rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-red-600 hover:bg-white"
                   >
@@ -203,6 +203,19 @@ export function AssetPhotoGallery({
           />
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) remove(pendingDelete);
+          setPendingDelete(null);
+        }}
+        title="Xoá ảnh thiết bị"
+        description={`Xoá ảnh này của ${assetCode}? Không lấy lại được.`}
+        confirmText="Xoá ảnh"
+        variant="danger"
+      />
     </div>
   );
 }

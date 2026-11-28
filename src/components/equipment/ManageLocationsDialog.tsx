@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import {
   StorageLocation,
   createLocation,
@@ -27,6 +28,7 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
   const [updating, setUpdating] = useState(false);
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -81,8 +83,6 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!window.confirm(`Bạn có chắc muốn xóa vị trí "${name}"?`)) return;
-
     setDeletingId(id);
     try {
       await deleteLocation(id);
@@ -220,7 +220,7 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
                               mới ăn 409 là bắt họ tự đoán vị trí nào đang vướng. */}
                           <button
                             type="button"
-                            onClick={() => handleDelete(loc.id, loc.name)}
+                            onClick={() => setPendingDelete({ id: loc.id, name: loc.name })}
                             disabled={deletingId === loc.id || count > 0}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:hover:text-slate-400 disabled:hover:bg-transparent dark:hover:bg-white/[0.06] transition-colors"
                             title={
@@ -252,6 +252,20 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) handleDelete(pendingDelete.id, pendingDelete.name);
+          setPendingDelete(null);
+        }}
+        title="Xoá vị trí kho"
+        description={`Xoá vị trí "${pendingDelete?.name ?? ''}"?`}
+        confirmText="Xoá vị trí"
+        variant="danger"
+        isLoading={deletingId !== null}
+      />
     </div>
   );
 }
