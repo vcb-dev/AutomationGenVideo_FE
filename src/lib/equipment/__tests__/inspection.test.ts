@@ -3,6 +3,8 @@ import {
   pendingReason,
   requiresNote,
   suggestedCondition,
+  conclusionProblem,
+  affectedRequestsNotice,
 } from '../inspection';
 
 /**
@@ -50,11 +52,10 @@ describe('INSPECT_RESULT_OPTIONS', () => {
 });
 
 describe('suggestedCondition', () => {
-  it('cho về kệ mà đang mang tình trạng xấu thì nâng lên Đã dùng', () => {
-    // Nếu không, máy "Sẵn sàng" vẫn mang tình trạng "Hỏng" và mọi bộ lọc theo tình trạng đều sai.
-    expect(suggestedCondition('AVAILABLE', 'BROKEN')).toBe('USED');
-    expect(suggestedCondition('AVAILABLE', 'NEEDS_CHECK')).toBe('USED');
-    expect(suggestedCondition('AVAILABLE', 'IN_MAINTENANCE')).toBe('USED');
+  it('cho về kệ mà đang mang tình trạng xấu thì để trống, bắt người kiểm tự chọn', () => {
+    expect(suggestedCondition('AVAILABLE', 'BROKEN')).toBe('');
+    expect(suggestedCondition('AVAILABLE', 'NEEDS_CHECK')).toBe('');
+    expect(suggestedCondition('AVAILABLE', 'IN_MAINTENANCE')).toBe('');
   });
 
   it('cho về kệ mà tình trạng đã ổn thì giữ nguyên', () => {
@@ -75,5 +76,35 @@ describe('requiresNote', () => {
     expect(requiresNote('UNDER_MAINTENANCE')).toBe(true);
     expect(requiresNote('AVAILABLE')).toBe(false);
     expect(requiresNote('BROKEN')).toBe(false);
+  });
+});
+
+describe('conclusionProblem', () => {
+  it('no conclusion picked yet', () => {
+    expect(conclusionProblem({ result: null, condition: 'BROKEN', note: '' })).toMatch(/Chọn kết luận/);
+  });
+
+  it('a broken unit cannot go back on the shelf', () => {
+    expect(conclusionProblem({ result: 'AVAILABLE', condition: 'BROKEN', note: '' })).toMatch(/Tốt hoặc Đã dùng/);
+    expect(conclusionProblem({ result: 'AVAILABLE', condition: '', note: '' })).toMatch(/Chọn tình trạng/);
+  });
+
+  it('back on the shelf in good condition is fine', () => {
+    expect(conclusionProblem({ result: 'AVAILABLE', condition: 'USED', note: '' })).toBeNull();
+  });
+
+  it('maintenance needs a reason', () => {
+    expect(conclusionProblem({ result: 'UNDER_MAINTENANCE', condition: 'IN_MAINTENANCE', note: ' ' })).toMatch(/lý do/);
+    expect(conclusionProblem({ result: 'BROKEN', condition: 'BROKEN', note: '' })).toBeNull();
+  });
+});
+
+describe('affectedRequestsNotice', () => {
+  it('names the requests the unit was removed from', () => {
+    expect(affectedRequestsNotice(['REQ-1', 'REQ-2'])).toMatch(/REQ-1, REQ-2/);
+  });
+  it('says nothing when no request was affected', () => {
+    expect(affectedRequestsNotice([])).toBe('');
+    expect(affectedRequestsNotice(undefined)).toBe('');
   });
 });

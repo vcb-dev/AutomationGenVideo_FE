@@ -22,6 +22,9 @@ import {
 } from '@/lib/equipment/api';
 import {
   INSPECT_RESULT_OPTIONS,
+  affectedRequestsNotice,
+  conclusionProblem,
+  type ConclusionDraft,
   InspectResult,
   pendingReason,
   requiresNote,
@@ -42,11 +45,7 @@ const REASON_TONE: Record<string, string> = {
     'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-500/20',
 };
 
-interface DraftConclusion {
-  result: InspectResult;
-  condition: string;
-  note: string;
-}
+type DraftConclusion = ConclusionDraft;
 
 /**
  * Câu lỗi đọc được từ phản hồi API.
@@ -83,11 +82,8 @@ function InspectionPageInner() {
           Object.fromEntries(
             rows.map((a) => [
               a.asset_code,
-              {
-                result: 'AVAILABLE' as InspectResult,
-                condition: suggestedCondition('AVAILABLE', a.condition),
-                note: '',
-              },
+              // Không chọn sẵn kết luận: người kiểm phải tự quyết máy về kệ, đi sửa hay hỏng.
+              { result: null, condition: a.condition, note: '' },
             ]),
           ),
         );
@@ -109,20 +105,21 @@ function InspectionPageInner() {
     const draft = drafts[asset.asset_code];
     if (!draft) return;
 
-    if (requiresNote(draft.result) && !draft.note.trim()) {
-      setError(`Máy ${asset.asset_code}: kết luận Bảo trì phải nêu lý do, nó thành nội dung của lệnh bảo trì.`);
+    const problem = conclusionProblem(draft);
+    if (problem || !draft.result) {
+      setError(`Máy ${asset.asset_code}: ${problem}`);
       return;
     }
 
     setSavingCode(asset.asset_code);
     setError('');
     try {
-      await inspectAsset(asset.asset_code, {
+      const updated = await inspectAsset(asset.asset_code, {
         result: draft.result,
         condition: draft.condition,
         note: draft.note.trim() || undefined,
       });
-      setDone(`Đã kết luận cho máy ${asset.asset_code}.`);
+      setDone(`Đã kết luận cho máy ${asset.asset_code}.${affectedRequestsNotice(updated.affected_requests)}`);
       load();
     } catch (e: unknown) {
       setError(readApiMessage(e, 'Không ghi được kết luận kiểm tra.'));
@@ -281,6 +278,7 @@ function InspectionPageInner() {
                       value={draft.condition}
                       onChange={(e) => patch(asset.asset_code, { condition: e.target.value })}
                     >
+                      {!draft.condition && <option value="">— Chọn tình trạng —</option>}
                       {['GOOD', 'USED', 'NEEDS_CHECK', 'IN_MAINTENANCE', 'BROKEN'].map((c) => (
                         <option key={c} value={c}>
                           {conditionLabel(c).label} ({c})
@@ -307,12 +305,16 @@ function InspectionPageInner() {
 
                   <button
                     onClick={() => submit(asset)}
-                    disabled={savingCode === asset.asset_code}
+                    disabled={savingCode === asset.asset_code || conclusionProblem(draft) !== null}
+                    title={conclusionProblem(draft) ?? undefined}
                     className="h-[38px] rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300 dark:disabled:bg-white/[0.08]"
                   >
                     {savingCode === asset.asset_code ? 'Đang ghi…' : 'Ghi kết luận'}
                   </button>
                 </div>
+                {conclusionProblem(draft) && (
+                  <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{conclusionProblem(draft)}</p>
+                )}
               </section>
             );
           })}

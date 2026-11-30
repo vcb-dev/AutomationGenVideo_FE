@@ -194,7 +194,7 @@ export interface UpdateAssetPayload {
 }
 
 export async function updateAsset(assetCode: string, payload: UpdateAssetPayload) {
-  const { data } = await apiClient.patch<Asset>(
+  const { data } = await apiClient.patch<Asset & { affected_requests?: string[] }>(
     `/mems/assets/${encodeURIComponent(assetCode)}`,
     payload,
   );
@@ -236,7 +236,7 @@ export async function inspectAsset(
   assetCode: string,
   payload: { result: string; condition?: string; note?: string },
 ) {
-  const { data } = await apiClient.post<Asset>(
+  const { data } = await apiClient.post<Asset & { affected_requests?: string[] }>(
     `/mems/assets/${encodeURIComponent(assetCode)}/inspect`,
     payload,
   );

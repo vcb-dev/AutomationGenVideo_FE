@@ -17,6 +17,8 @@ import { AssetEditForm, buildUpdatePayload } from '@/lib/equipment/asset-edit';
 import { manualStatusOptionsFor, statusDoorHints } from '@/lib/equipment/manual-status';
 import { conditionOptionsFor } from '@/lib/equipment/status-label';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
+import { affectedRequestsNotice } from '@/lib/equipment/inspection';
+import toast from 'react-hot-toast';
 
 const inputClass =
   'w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-white';
@@ -96,7 +98,9 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
     setSaving(true);
     setError('');
     try {
-      await updateAsset(asset.asset_code, payload);
+      const updated = await updateAsset(asset.asset_code, payload);
+      const notice = affectedRequestsNotice(updated.affected_requests).trim();
+      if (notice) toast(notice, { icon: '⚠️', duration: 8000 });
       onSaved();
     } catch (e) {
       const message =
