@@ -1,4 +1,4 @@
-import { returnOutcome, ReturnItem } from '../return-outcome';
+import { handoverAccessorySummary, returnOutcome, ReturnItem } from '../return-outcome';
 
 const NAMES = {
   'CAM-001': ['Pin', 'Sạc', 'Dây đeo'],
@@ -113,5 +113,17 @@ describe('returnOutcome', () => {
       NAMES,
     );
     expect(result.units[0].nextStatus).toBe('POST_RETURN_CHECK');
+  });
+});
+
+describe('handoverAccessorySummary', () => {
+  it('says complete only when nothing was missing at handover', () => {
+    expect(handoverAccessorySummary([false, false])).toBe('Đủ 2 món');
+  });
+  it('counts what was already missing at handover', () => {
+    expect(handoverAccessorySummary([true, false, false])).toBe('Thiếu 1/3 món');
+  });
+  it('a model without accessories', () => {
+    expect(handoverAccessorySummary([])).toBe('Không có phụ kiện');
   });
 });

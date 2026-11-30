@@ -89,3 +89,11 @@ export function returnOutcome(
     units,
   };
 }
+
+/** Tóm tắt phụ kiện lúc giao theo biên bản, để không ghi "đủ" khi lúc giao đã thiếu. */
+export function handoverAccessorySummary(missingAtHandover: boolean[]): string {
+  const total = missingAtHandover.length;
+  if (total === 0) return 'Không có phụ kiện';
+  const missing = missingAtHandover.filter(Boolean).length;
+  return missing === 0 ? `Đủ ${total} món` : `Thiếu ${missing}/${total} món`;
+}

@@ -9,7 +9,7 @@ import {
   fetchPendingReturns,
   fetchRequests,
 } from '@/lib/equipment/request-api';
-import { returnOutcome } from '@/lib/equipment/return-outcome';
+import { handoverAccessorySummary, returnOutcome } from '@/lib/equipment/return-outcome';
 import { StatusPill } from '@/components/equipment/StatusPill';
 import { ConditionDot } from '@/components/equipment/ConditionDot';
 import { StepBar } from '@/components/equipment/StepBar';
@@ -236,11 +236,12 @@ function ReturnsPageInner() {
         })),
       });
       const incidents = result.lines.reduce((sum, l) => sum + l.incidents.length, 0);
+      // Tải lại trước rồi mới báo: tải lại xoá thông báo cũ của lần chọn phiếu trước.
+      await loadUnits(request.id);
       setDone(
         `Đã nhận lại ${result.lines.length} máy` +
           (incidents > 0 ? `, mở ${incidents} bản ghi sự cố.` : '.'),
       );
-      await loadUnits(request.id);
     } catch (e: unknown) {
       setError(
         apiErrorMessage(e, 'Không ghi được biên bản trả.'),
@@ -432,7 +433,7 @@ function ReturnsPageInner() {
                               </div>
                               <div className={cn(keyClass, 'mt-4')}>Phụ kiện khi giao</div>
                               <div className="mt-1 text-sm text-slate-900 dark:text-white">
-                                Đủ {row.accessories.length} món
+                                {handoverAccessorySummary(row.missingAtHandover)}
                               </div>
                             </div>
 
