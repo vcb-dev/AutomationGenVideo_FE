@@ -110,7 +110,8 @@ export function DateTimePicker({
       {open && (
         <div
           className={cn(
-            'absolute left-0 top-full z-50 mt-2 flex rounded-xl border border-slate-200 bg-white p-3',
+            // Màn hẹp thì xếp giờ xuống dưới lịch để không tràn khỏi màn hình điện thoại.
+            'absolute left-0 top-full z-50 mt-2 flex max-w-[calc(100vw-2rem)] flex-col rounded-xl border border-slate-200 bg-white p-3 sm:flex-row',
             'shadow-[0_12px_32px_rgba(17,24,39,0.12)]',
             'dark:border-white/[0.08] dark:bg-[#141821] dark:shadow-[0_12px_32px_rgba(0,0,0,0.5)]',
           )}
@@ -118,12 +119,12 @@ export function DateTimePicker({
           <MonthCalendar value={date} onSelect={pickDate} className="w-[252px]" />
 
           {/* Cột giờ cuộn được, cao bằng lịch. Tự cuộn tới giờ đang chọn để không phải dò tay. */}
-          <div className="ml-3 flex w-[84px] flex-col border-l border-slate-100 pl-3 dark:border-white/[0.06]">
+          <div className="mt-3 flex w-[252px] flex-col border-t border-slate-100 pt-3 dark:border-white/[0.06] sm:ml-3 sm:mt-0 sm:w-[84px] sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
             <span className="mb-2 text-center text-[11px] font-medium text-slate-400">Giờ</span>
             {/* Chiều cao cứng, xấp xỉ lịch 6 hàng. Đã thử `flex-1 min-h-0` cho khớp tuyệt đối —
                 hỏng: không bên nào ràng buộc chiều cao nên cột giờ nở ra hết 48 mục và popover
                 dài cả trang. Tháng 5 hàng thì thừa một khoảng nhỏ dưới lịch, chấp nhận được. */}
-            <div className="max-h-[248px] overflow-y-auto pr-1">
+            <div className="grid max-h-[148px] grid-cols-4 gap-x-1 overflow-y-auto pr-1 sm:block sm:max-h-[248px]">
               {shownOptions.map((option) => {
                 const selected = option === time;
                 return (
