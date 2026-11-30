@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { splitAccessoryNames } from '@/lib/equipment/accessory-names';
 import toast from 'react-hot-toast';
 import {
   EquipmentCategory,
@@ -124,6 +125,7 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
   const [newModelName, setNewModelName] = useState('');
   const [newManufacturer, setNewManufacturer] = useState('');
   const [newAccessories, setNewAccessories] = useState('');
+  const [newOptionalAccessories, setNewOptionalAccessories] = useState('');
 
   // Ảnh tải lên từ thư viện
   const [photos, setPhotos] = useState<File[]>([]);
@@ -337,10 +339,8 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
                 categoryId: targetCategoryId,
                 name: cleanName,
                 manufacturer: newManufacturer.trim() || undefined,
-                accessories: newAccessories
-                  .split(/[,;\n]+/)
-                  .map((s) => s.trim())
-                  .filter(Boolean),
+                accessories: splitAccessoryNames(newAccessories),
+                optionalAccessories: splitAccessoryNames(newOptionalAccessories),
               }));
             created.current.model = model;
             targetModelId = model.id;
@@ -574,6 +574,7 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
                       setNewModelName('');
                       setNewManufacturer('');
                       setNewAccessories('');
+                      setNewOptionalAccessories('');
                     }
                   }}
                 >
@@ -700,7 +701,21 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
                     value={newAccessories}
                     maxLength={120}
                     onChange={(e) => setNewAccessories(e.target.value)}
-                    placeholder="Pin, Sạc, Cáp type-C, Túi đựng, Nắp đậy..."
+                    placeholder="Pin, Sạc, Cáp type-C, Nắp đậy..."
+                  />
+                </label>
+
+                <label className="block">
+                  <span className={labelClass}>Phụ kiện không bắt buộc</span>
+                  <span className={hintClass}>
+                    Thiếu khi trả chỉ ghi chú, không mở sự cố và không bắt máy đi kiểm tra.
+                  </span>
+                  <input
+                    className={cn(inputClass, 'mt-1.5')}
+                    value={newOptionalAccessories}
+                    maxLength={120}
+                    onChange={(e) => setNewOptionalAccessories(e.target.value)}
+                    placeholder="Túi đựng, Dây đeo..."
                   />
                 </label>
               </div>

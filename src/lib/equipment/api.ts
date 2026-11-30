@@ -132,6 +132,8 @@ export async function createModel(payload: {
   manufacturer?: string;
   referencePrice?: number;
   accessories?: string[];
+  /** Thiếu khi trả chỉ ghi chú, không mở sự cố. */
+  optionalAccessories?: string[];
 }) {
   const { data } = await apiClient.post<EquipmentModel>('/mems/models', payload);
   return data;
