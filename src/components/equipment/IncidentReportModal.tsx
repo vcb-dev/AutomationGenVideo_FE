@@ -216,7 +216,8 @@ export function IncidentReportModal({ open, onClose, request, onSuccess }: Incid
                     <button
                       type="button"
                       onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
-                      className="ml-2 text-slate-400 hover:text-red-500"
+                      aria-label="Bỏ ảnh này"
+                      className="ml-2 grid h-7 w-7 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-red-50 hover:text-red-500"
                     >
                       ✕
                     </button>

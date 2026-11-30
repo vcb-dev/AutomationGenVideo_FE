@@ -573,7 +573,7 @@ function BorrowHistoryLogPageInner() {
             <button
               type="button"
               onClick={() => setNotice(null)}
-              className="grid h-6 w-6 shrink-0 place-items-center rounded-lg opacity-70 hover:opacity-100"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg opacity-70 hover:opacity-100"
               title="Đóng thông báo"
             >
               ✕
