@@ -11,10 +11,7 @@ interface DeleteAssetDialogProps {
 }
 
 /**
- * Xác nhận trước khi ngừng dùng một máy.
- *
- * Nói rõ đây là xoá MỀM: người dùng nghe "xoá" thường tưởng mất sạch lịch sử và hoặc là không
- * dám bấm, hoặc bấm xong đi tìm cách khôi phục. Máy vẫn còn hồ sơ, chỉ ra khỏi danh sách dùng được.
+ * Xác nhận trước khi xoá hẳn một máy — nói rõ mất luôn lịch sử để người bấm biết không khôi phục được.
  *
  * Trạng thái không cho xoá thì hiện lý do thay vì nút — bấm rồi mới ăn 409 là bắt người dùng
  * đoán xem mình làm sai gì.
@@ -67,8 +64,8 @@ export function DeleteAssetDialog({ asset, onClose, onDeleted }: DeleteAssetDial
             </p>
           ) : (
             <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 dark:bg-white/[0.04]">
-              Máy sẽ chuyển sang <strong>Đã thanh lý</strong> và biến khỏi danh sách dùng được.
-              Toàn bộ lịch sử mượn trả, biên bản và sự cố vẫn giữ nguyên — đây là xoá mềm.
+              Máy sẽ bị <strong>xoá hẳn</strong> khỏi hệ thống, kèm ảnh, nhật ký vòng đời, biên bản
+              giao/nhận và sự cố của chính máy này. Không khôi phục được.
             </p>
           )}
 

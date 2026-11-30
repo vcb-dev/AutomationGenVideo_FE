@@ -208,7 +208,7 @@ export async function updateAsset(assetCode: string, payload: UpdateAssetPayload
   return data;
 }
 
-/** Xoá mềm — BE giữ lại hồ sơ máy, chỉ chuyển sang ngừng dùng. */
+/** Xoá hẳn máy cùng ảnh, nhật ký, biên bản và sự cố của nó; máy đang mượn/giữ chỗ thì BE chặn. */
 export async function deleteAsset(assetCode: string) {
   const { data } = await apiClient.delete<{ success: boolean; message: string }>(
     `/mems/assets/${encodeURIComponent(assetCode)}`,
