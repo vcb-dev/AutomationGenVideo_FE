@@ -80,8 +80,6 @@ function ApprovalsPageInner() {
   const select = async (id: string) => {
     setReason('');
     setError('');
-    // Kết quả của phiếu trước không được dính sang phiếu sau.
-    setOutcome(null);
     // Gọi chi tiết riêng vì danh sách không kèm máy đã ghim ở từng dòng.
     setCurrent(await fetchRequest(id));
   };
@@ -101,7 +99,8 @@ function ApprovalsPageInner() {
       setReason('');
       const refreshed = await fetchRequest(targetId);
       setOutcome(approvalOutcome(refreshed));
-      await load();
+      // Phiếu còn chờ chữ ký sau thì giữ nguyên trên màn; đã quyết xong thì chuyển sang phiếu kế tiếp.
+      await load(refreshed.status === 'PENDING_APPROVAL' ? targetId : undefined);
     } catch (e: unknown) {
       setError(
         apiErrorMessage(e, 'Không ghi được quyết định.'),
@@ -122,6 +121,23 @@ function ApprovalsPageInner() {
           Chỉ hiển thị các phiếu đang chờ duyệt. Sau khi duyệt, phiếu sẽ chuyển sang Bước 2 (Gán máy & In phiếu).
         </p>
       </header>
+
+      {/* Kết quả vừa ký nằm trên đầu trang, nêu mã phiếu — không đè lên phiếu đang mở kế tiếp. */}
+      {outcome && outcome.kind !== 'ready-to-prepare' && (
+        <div
+          className={cn(
+            'mb-4 flex items-start justify-between gap-3 rounded-lg border p-3 text-sm',
+            outcome.kind === 'rejected'
+              ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200'
+              : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200',
+          )}
+        >
+          <p className="leading-relaxed">{outcome.message}</p>
+          <button type="button" onClick={() => setOutcome(null)} className="shrink-0 px-1 text-xs opacity-70 hover:opacity-100">
+            ✕
+          </button>
+        </div>
+      )}
 
       <StepBar current="approvals" />
 
@@ -369,22 +385,6 @@ function ApprovalsPageInner() {
               </div>
 
               <div className="p-5">
-                {/* Kết quả vừa ký. Đứng trên mọi thứ khác vì đó là thứ người dùng đang chờ thấy. */}
-                {outcome && (
-                  <div
-                    className={cn(
-                      'mb-4 rounded-lg border p-3 text-sm',
-                      outcome.kind === 'ready-to-prepare'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200'
-                        : outcome.kind === 'rejected'
-                          ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200'
-                          : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200',
-                    )}
-                  >
-                    <p className="leading-relaxed">{outcome.message}</p>
-                  </div>
-                )}
-
                 {current.required_levels === 2 && (
                   <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
                     Phiếu cần <b>2 cấp duyệt</b>: {current.approval_reasons.join(', ')}.
