@@ -580,12 +580,6 @@ export default function NewRequestPage() {
             </div>
           </dl>
 
-          {timeProblem && (
-            <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
-              {timeProblem}
-            </p>
-          )}
-
           {shortLines.length > 0 && (
             <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
               Không đủ máy trong khung giờ này:{' '}
