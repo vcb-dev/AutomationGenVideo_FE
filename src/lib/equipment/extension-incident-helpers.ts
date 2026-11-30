@@ -137,3 +137,8 @@ export const INCIDENT_STATUS_LABEL: Record<string, string> = {
 };
 
 export const isIncidentClosed = (status: string) => status === 'RESOLVED' || status === 'WRITTEN_OFF';
+
+/** Số sự cố chưa đóng của phiếu — sự cố đã xử lý không còn là cảnh báo. */
+export function openIncidentCount(request: { incidents?: { status: string }[] | null }): number {
+  return (request.incidents ?? []).filter((i) => !isIncidentClosed(i.status)).length;
+}

@@ -7,7 +7,7 @@ import { BorrowFormContext } from '@/lib/equipment/borrow-form-context';
 import { groupModels } from '@/lib/equipment/group-models';
 import { noModelLeft, selectableModels } from '@/lib/equipment/selectable-models';
 import { availabilityLabel } from '@/lib/equipment/availability-label';
-import { allLinesHaveEnough } from '@/lib/equipment/submit-readiness';
+import { allLinesHaveEnough, rangeProblem } from '@/lib/equipment/submit-readiness';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { DateTimePicker } from '@/components/ui/DateTimePicker';
 import dynamic from 'next/dynamic';
@@ -127,7 +127,8 @@ export default function NewRequestPage() {
   }, [api]);
 
   const models = useMemo(() => groupModels(assets), [assets]);
-  const rangeValid = !!fromTime && !!toTime && new Date(toTime) > new Date(fromTime);
+  const timeProblem = rangeProblem(fromTime, toTime);
+  const rangeValid = !!fromTime && !!toTime && !timeProblem;
 
   // BR-11: không hỏi "còn hay hết" chung chung — chỉ gọi khi đã đủ model và cả hai mốc thời gian.
   const refreshLine = useCallback(
@@ -580,6 +581,12 @@ export default function NewRequestPage() {
               <dd className="mt-0.5 text-slate-900 dark:text-white">{totalUnits} máy</dd>
             </div>
           </dl>
+
+          {timeProblem && (
+            <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+              {timeProblem}
+            </p>
+          )}
 
           {shortLines.length > 0 && (
             <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">

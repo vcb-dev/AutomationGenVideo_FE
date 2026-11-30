@@ -9,3 +9,13 @@ export function allLinesHaveEnough(lines: LineAvailabilityState[]): boolean {
   const filled = lines.filter((l) => l.modelId);
   return filled.length > 0 && filled.every((l) => !l.checking && l.availability?.enough === true);
 }
+
+/** Lý do khoảng mượn chưa hợp lệ, null là hợp lệ; chưa chọn đủ hai mốc thì chưa báo gì. */
+export function rangeProblem(fromTime: string, toTime: string, now: Date = new Date()): string | null {
+  if (!fromTime || !toTime) return null;
+  const from = new Date(fromTime);
+  const to = new Date(toTime);
+  if (to.getTime() <= from.getTime()) return 'Thời điểm trả phải sau thời điểm nhận.';
+  if (to.getTime() <= now.getTime()) return 'Thời điểm trả đã qua, chọn lại khoảng mượn.';
+  return null;
+}

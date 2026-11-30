@@ -30,7 +30,7 @@ import { ResolveIncidentModal } from '@/components/equipment/ResolveIncidentModa
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { borrowLogLoadError, viewForQuickFilter } from '@/lib/equipment/borrow-log-view';
 import { photoSrc } from '@/lib/equipment/api';
-import { INCIDENT_STATUS_LABEL, incidentKindLabel, isIncidentClosed } from '@/lib/equipment/extension-incident-helpers';
+import { INCIDENT_STATUS_LABEL, incidentKindLabel, isIncidentClosed, openIncidentCount } from '@/lib/equipment/extension-incident-helpers';
 import { DatePicker } from '@/components/ui/DatePicker';
 import dynamic from 'next/dynamic';
 import { EquipmentAlertBanner } from '@/components/equipment/EquipmentAlertBanner';
@@ -119,6 +119,18 @@ const inputClass =
 const fmt = (value: string | null | Date) =>
   value ? new Date(value).toLocaleDateString('vi-VN') : '—';
 
+/** Ngày kèm giờ cho hạn mượn/trả: người mượn cần biết trả lúc mấy giờ, không chỉ ngày nào. */
+const fmtDateTime = (value: string | null | Date) =>
+  value
+    ? new Date(value).toLocaleString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      })
+    : '—';
+
 function BorrowHistoryLogPageInner() {
   const searchParams = useSearchParams();
   const createdCode = searchParams?.get('created');
@@ -203,6 +215,14 @@ function BorrowHistoryLogPageInner() {
           if (isLatest()) setLoading(false);
         });
     } else {
+      // Tab "Theo từng thiết bị" cần con số ngay, không đợi bấm sang mới biết có bao nhiêu lượt.
+      if (isManager) {
+        fetchBorrowHistoryLog(buildBorrowLogQuery({ status, from, to, page: 1, pageSize: 1 }) as never)
+          .then((res) => {
+            if (isLatest()) setTotalAssetRows(res.total);
+          })
+          .catch(() => {});
+      }
       requestsLoad
         .catch((e: unknown) => {
           if (!isLatest()) return;
@@ -776,7 +796,7 @@ function BorrowHistoryLogPageInner() {
                               {row.returnedAt ? (
                                 <span>{fmt(row.returnedAt)}</span>
                               ) : row.dueAt ? (
-                                <span className="text-slate-500">Hạn: {fmt(row.dueAt)}</span>
+                                <span className="text-slate-500">Hạn: {fmtDateTime(row.dueAt)}</span>
                               ) : (
                                 '—'
                               )}
@@ -892,8 +912,8 @@ function BorrowHistoryLogPageInner() {
                               </div>
                             </td>
                             <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
-                              <div>{fmt(req.from_time)}</div>
-                              <div className="text-slate-400">đến {fmt(req.to_time)}</div>
+                              <div>{fmtDateTime(req.from_time)}</div>
+                              <div className="text-slate-400">đến {fmtDateTime(req.to_time)}</div>
                             </td>
                             <td className="px-4 py-3">
                               <div className="flex flex-col gap-1 items-start">
@@ -921,9 +941,9 @@ function BorrowHistoryLogPageInner() {
                                     ⏳ Chờ duyệt gia hạn
                                   </span>
                                 )}
-                                {req.incidents && req.incidents.length > 0 && (
+                                {openIncidentCount(req) > 0 && (
                                   <span className="text-[10px] font-bold text-red-600 dark:text-red-400">
-                                    ⚠️ Có {req.incidents.length} sự cố
+                                    ⚠️ {openIncidentCount(req)} sự cố chưa xử lý
                                   </span>
                                 )}
                               </div>
@@ -1000,7 +1020,7 @@ function BorrowHistoryLogPageInner() {
                 <div>
                   <span className="block text-xs text-slate-400">Thời gian mượn</span>
                   <span className="font-mono text-xs text-slate-700 dark:text-slate-300">
-                    {fmt(selectedRequest.from_time)} → {fmt(selectedRequest.to_time)}
+                    {fmtDateTime(selectedRequest.from_time)} → {fmtDateTime(selectedRequest.to_time)}
                   </span>
                 </div>
 
@@ -1068,7 +1088,7 @@ function BorrowHistoryLogPageInner() {
                       </span>
                     </div>
                     <div className="mt-1.5 text-xs text-amber-900 dark:text-amber-200">
-                      <div>Thời gian đề xuất: <strong className="font-mono">{fmt(selectedRequest.extension.requested_to_time)}</strong></div>
+                      <div>Thời gian đề xuất: <strong className="font-mono">{fmtDateTime(selectedRequest.extension.requested_to_time)}</strong></div>
                       <div>Lý do: <em>"{selectedRequest.extension.reason}"</em></div>
                       {selectedRequest.extension.rejection_reason && (
                         <div className="text-red-600 dark:text-red-400 mt-1">Lý do từ chối: {selectedRequest.extension.rejection_reason}</div>

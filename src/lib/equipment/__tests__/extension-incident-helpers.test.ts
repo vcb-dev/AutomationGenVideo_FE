@@ -8,6 +8,7 @@ import {
   isExtensionPending,
   INCIDENT_STATUS_LABEL,
   isIncidentClosed,
+  openIncidentCount,
 } from '../extension-incident-helpers';
 import { BorrowRequest, UpcomingReturnsAlerts } from '../request-api';
 
@@ -210,5 +211,14 @@ describe('incident status helpers', () => {
       RESOLVED: 'Đã xử lý',
       WRITTEN_OFF: 'Cho qua',
     });
+  });
+});
+
+describe('openIncidentCount', () => {
+  it('counts only incidents not closed yet', () => {
+    expect(openIncidentCount({ incidents: [{ status: 'OPEN' }, { status: 'RESOLVED' }, { status: 'UNDER_REVIEW' }] })).toBe(2);
+  });
+  it('no incidents means zero', () => {
+    expect(openIncidentCount({ incidents: undefined })).toBe(0);
   });
 });
