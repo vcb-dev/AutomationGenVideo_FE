@@ -147,8 +147,8 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
               </div>
             </dl>
             <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-400 dark:border-white/[0.06]">
-              Trường Trạng thái không xuất hiện trên màn sửa thông tin. Nó chỉ đổi khi có nghiệp
-              vụ kèm chứng từ: bàn giao, tiếp nhận trả, lệnh bảo trì hoặc kết luận sự cố.
+              Đang mượn và Kiểm tra sau trả chỉ đổi qua màn Bàn giao, Nhận trả và Kiểm tra. Các
+              trạng thái còn lại (bảo trì, hỏng, mất) đặt được ở màn sửa thông tin.
             </p>
           </div>
         </div>
@@ -217,10 +217,12 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
                   <div>
                     <dt className={keyClass}>Phiếu đặt kế tiếp</dt>
                     <dd className={valueClass}>
-                      {next.request_line.request.request_code}
-                      <span className="block text-xs text-slate-400">
-                        {next.request_line.request.project}
-                      </span>
+                      {next.request_line.request.request_code ?? 'Đã có người đặt'}
+                      {next.request_line.request.project && (
+                        <span className="block text-xs text-slate-400">
+                          {next.request_line.request.project}
+                        </span>
+                      )}
                     </dd>
                   </div>
                   <div>

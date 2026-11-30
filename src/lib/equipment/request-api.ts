@@ -224,7 +224,8 @@ export interface AssetDetail {
     | {
         from_time: string;
         to_time: string;
-        request_line: { request: { request_code: string; project: string } };
+        /** Null khi phiếu là của người khác và người xem không phải quản lý kho. */
+        request_line: { request: { request_code: string | null; project: string | null } };
       }
     | null;
   siblings_available: number;
