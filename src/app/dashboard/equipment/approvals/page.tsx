@@ -433,6 +433,7 @@ function ApprovalsPageInner() {
                         className={`${inputClass} mt-2`}
                         rows={2}
                         value={reason}
+                        maxLength={2000}
                         onChange={(e) => setReason(e.target.value)}
                         placeholder="Nhập lý do…"
                       />

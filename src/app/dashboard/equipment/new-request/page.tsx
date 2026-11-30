@@ -52,6 +52,10 @@ const TONE_CLASS: Record<string, string> = {
   none: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
 };
 
+/** Ngày giờ không kèm giây cho ô tóm tắt. */
+const fmtNoSeconds = (value: string) =>
+  new Date(value).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+
 const inputClass =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-white';
 
@@ -286,6 +290,7 @@ export default function NewRequestPage() {
                 value={project}
                 onChange={(e) => setProject(e.target.value)}
                 placeholder="Ví dụ: Quay TVC khách hàng ABC"
+                maxLength={200}
               />
             </label>
 
@@ -340,6 +345,7 @@ export default function NewRequestPage() {
                 value={place}
                 onChange={(e) => setPlace(e.target.value)}
                 placeholder="Ví dụ: Studio, Đà Nẵng…"
+                maxLength={200}
               />
             </label>
 
@@ -370,6 +376,7 @@ export default function NewRequestPage() {
                   className={`${inputClass} mt-2`}
                   rows={2}
                   value={note}
+                  maxLength={2000}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Nhập ghi chú thêm cho phiếu mượn này…"
                 />
@@ -455,7 +462,7 @@ export default function NewRequestPage() {
                         <button
                           type="button"
                           onClick={() => removePhoto(idx)}
-                          className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-[10px] text-white opacity-90 hover:bg-red-600 transition cursor-pointer"
+                          className="absolute top-1 right-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-[10px] text-white opacity-90 hover:bg-red-600 transition cursor-pointer"
                           title="Xoá ảnh"
                         >
                           ✕
@@ -521,8 +528,9 @@ export default function NewRequestPage() {
                             : undefined
                         }
                       >
-                        {label.text}
-                        {model ? ` / ${model.totalUnits}` : ''}
+                        {model && line.quantity > model.totalUnits
+                          ? `Model chỉ có ${model.totalUnits} máy`
+                          : `${label.text}${model ? ` · kho có ${model.totalUnits}` : ''}`}
                       </span>
                     ) : (
                       <span className="text-xs text-slate-400">
@@ -552,6 +560,9 @@ export default function NewRequestPage() {
             >
               + Thêm dòng thiết bị
             </button>
+            <p className="text-xs text-slate-400">
+              Mỗi model chỉ khai một dòng — cần nhiều máy cùng loại thì tăng số lượng của dòng đó.
+            </p>
           </div>
         </section>
       </div>
@@ -566,7 +577,7 @@ export default function NewRequestPage() {
               <dt className="text-[11px] uppercase tracking-wide text-slate-400">Khoảng mượn</dt>
               <dd className="mt-0.5 text-slate-900 dark:text-white">
                 {rangeValid
-                  ? `${new Date(fromTime).toLocaleString('vi-VN')} → ${new Date(toTime).toLocaleString('vi-VN')}`
+                  ? `${fmtNoSeconds(fromTime)} → ${fmtNoSeconds(toTime)}`
                   : '—'}
               </dd>
             </div>

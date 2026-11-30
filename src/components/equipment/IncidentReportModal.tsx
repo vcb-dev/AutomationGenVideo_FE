@@ -97,7 +97,7 @@ export function IncidentReportModal({ open, onClose, request, onSuccess }: Incid
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:items-center">
       <div className="relative w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-white/[0.1] dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-white/[0.08]">
           <div>
@@ -175,6 +175,7 @@ export function IncidentReportModal({ open, onClose, request, onSuccess }: Incid
               rows={3}
               placeholder="Chuyện gì xảy ra, lúc nào, tình trạng máy hiện giờ…"
               value={description}
+              maxLength={2000}
               onChange={(e) => setDescription(e.target.value)}
               className={fieldClass}
             />

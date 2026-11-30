@@ -606,6 +606,7 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
                               className="inline-flex items-center rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-xs dark:border-white/[0.08] dark:bg-slate-800 dark:text-slate-200"
                             >
                               ✓ {acc.name}
+                              {acc.is_required === false && <span className="ml-1 text-[10px] text-slate-400">(không bắt buộc)</span>}
                             </span>
                           ))
                         ) : (
@@ -1045,11 +1046,11 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
               <strong className="text-slate-900 dark:text-white">&ldquo;{confirmDelete.name}&rdquo;</strong>?
             </p>
             <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              Mục này sẽ được ẩn khỏi kho và không còn hiển thị trong danh sách lựa chọn nữa.
+              Chưa từng có máy hay phiếu nào dùng thì xoá hẳn; đã có phiếu cũ thì được ẩn khỏi mọi danh sách để giữ lịch sử phiếu.
             </p>
           </div>
         }
-        confirmText="Xóa vĩnh viễn"
+        confirmText="Xoá"
         cancelText="Giữ lại"
       />
     </div>

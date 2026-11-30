@@ -425,11 +425,11 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
               <strong className="text-slate-900 dark:text-white">&ldquo;{confirmDelete.name}&rdquo;</strong>?
             </p>
             <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              Mục này sẽ được ẩn khỏi kho và không còn hiển thị trong các danh sách lựa chọn nhập kho nữa.
+              Chưa từng có máy hay phiếu nào dùng thì xoá hẳn; đã có phiếu cũ thì được ẩn khỏi mọi danh sách để giữ lịch sử phiếu.
             </p>
           </div>
         }
-        confirmText="Xóa vĩnh viễn"
+        confirmText="Xoá"
         cancelText="Giữ lại"
       />
     </>

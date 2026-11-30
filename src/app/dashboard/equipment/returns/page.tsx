@@ -37,6 +37,8 @@ interface ReturnForm {
   conditionBefore: string;
   conditionAfter: string;
   conditionPercent: number;
+  /** Người dùng có chỉnh ô độ mới không — giá trị tự điền thì không ghi vào ghi chú. */
+  conditionPercentTouched: boolean;
   photos: PhotoItem[];
   accessories: Accessory[];
   present: boolean[];
@@ -70,6 +72,7 @@ function ReturnsPageInner() {
         conditionBefore: u.condition,
         conditionAfter: u.condition,
         conditionPercent: u.condition === 'GOOD' ? 99 : u.condition === 'USED' ? 90 : 80,
+        conditionPercentTouched: false,
         photos: [],
         ...(() => {
           // Tick sẵn theo biên bản giao: món đã thiếu từ lúc giao thì để trống sẵn.
@@ -232,7 +235,7 @@ function ReturnsPageInner() {
             accessoryId: a.id,
             isPresent: r.present[j],
           })),
-          note: r.conditionPercent ? `Độ mới: ${r.conditionPercent}%` : undefined,
+          note: r.conditionPercentTouched && r.conditionPercent ? `Độ mới: ${r.conditionPercent}%` : undefined,
         })),
       });
       const incidents = result.lines.reduce((sum, l) => sum + l.incidents.length, 0);
@@ -474,7 +477,7 @@ function ReturnsPageInner() {
                                         className={cn(inputClass, 'w-full pr-8 font-mono font-semibold')}
                                         value={row.conditionPercent || ''}
                                         onChange={(e) =>
-                                          patch(i, { conditionPercent: Number(e.target.value) || 0 })
+                                          patch(i, { conditionPercent: Number(e.target.value) || 0, conditionPercentTouched: true })
                                         }
                                         placeholder="99"
                                       />

@@ -894,6 +894,7 @@ function HandoverPageInner() {
                   <input
                     className={cn(inputClass, 'mt-1.5 w-full text-sm font-semibold')}
                     value={receivedBy}
+                    maxLength={200}
                     onChange={(e) => setReceivedBy(e.target.value)}
                     placeholder="Họ tên người ra kho lấy đồ"
                   />

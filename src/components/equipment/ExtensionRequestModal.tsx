@@ -77,7 +77,7 @@ export function ExtensionRequestModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:items-center">
       <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-white/[0.1]">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-white/[0.08]">
           <div className="flex items-center gap-2">
@@ -136,6 +136,7 @@ export function ExtensionRequestModal({
               required
               placeholder="VD: Đoàn quay phát sinh thêm cảnh đêm tại địa điểm, cần giữ máy đến 22:00…"
               value={reason}
+              maxLength={2000}
               onChange={(e) => setReason(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 outline-none focus:border-blue-500 dark:border-white/[0.12] dark:bg-slate-800 dark:text-white"
             />
