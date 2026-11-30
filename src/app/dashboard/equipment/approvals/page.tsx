@@ -15,6 +15,7 @@ import { StepBar } from '@/components/equipment/StepBar';
 import { WorkflowSuccessModal } from '@/components/equipment/WorkflowSuccessModal';
 import { RequireCatalogManager } from '@/components/equipment/RequireCatalogManager';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
+import { useAuthStore } from '@/store/auth-store';
 
 const cardClass =
   'rounded-xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]';
@@ -57,6 +58,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 function ApprovalsPageInner() {
   const [requests, setRequests] = useState<BorrowRequest[]>([]);
+  const user = useAuthStore((st) => st.user);
   const [current, setCurrent] = useState<BorrowRequest | null>(null);
   const [loading, setLoading] = useState(true);
   const [reason, setReason] = useState('');
@@ -111,7 +113,9 @@ function ApprovalsPageInner() {
   };
 
   const pendingCount = requests.filter((r) => r.status === 'PENDING_APPROVAL').length;
-  const decided = current ? current.status !== 'PENDING_APPROVAL' : false;
+  // Người đã ký một cấp của phiếu này thì không còn việc ở đây nữa (BE chặn ký lần hai).
+  const signedByMe = Boolean(current?.approvals?.some((a) => a.decided_by === user?.id));
+  const decided = current ? current.status !== 'PENDING_APPROVAL' || signedByMe : false;
 
   return (
     <div className="mx-auto max-w-6xl">

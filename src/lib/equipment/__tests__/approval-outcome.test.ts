@@ -39,7 +39,7 @@ describe('approvalOutcome', () => {
       next_approver_role: 'ADMIN',
     });
     expect(out.kind).toBe('waiting-next-level');
-    expect(out.message).toMatch(/ADMIN|admin/);
+    expect(out.message).toMatch(/Chờ Admin ký nốt/);
     expect(out).not.toHaveProperty('nextHref');
   });
 
