@@ -22,6 +22,8 @@ export function groupModels(assets: Asset[]): ModelOption[] {
 
   for (const asset of assets) {
     if (DEAD_STATUSES.includes(asset.status)) continue;
+    // Model hoặc danh mục đã xoá thì không mời mượn nữa, dù còn máy cũ thuộc nó.
+    if (asset.model.is_disabled || asset.model.category.is_disabled) continue;
 
     const existing = byModel.get(asset.model.id);
     if (existing) {

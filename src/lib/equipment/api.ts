@@ -7,7 +7,12 @@ export interface Asset {
   serial_number: string;
   status: string;
   condition: string;
-  model: { id: string; name: string; category: { id: string; name: string } };
+  model: {
+    id: string;
+    name: string;
+    is_disabled?: boolean;
+    category: { id: string; name: string; is_disabled?: boolean };
+  };
   location: { id: string; name: string } | null;
   /** Danh sách kho chỉ kèm ảnh đại diện; màn chi tiết trả đủ bộ. */
   photos?: AssetPhoto[];
