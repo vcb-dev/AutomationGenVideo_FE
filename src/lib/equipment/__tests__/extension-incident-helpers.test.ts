@@ -9,6 +9,7 @@ import {
   INCIDENT_STATUS_LABEL,
   isIncidentClosed,
   openIncidentCount,
+  approvalProgressText,
 } from '../extension-incident-helpers';
 import { BorrowRequest, UpcomingReturnsAlerts } from '../request-api';
 
@@ -220,5 +221,21 @@ describe('openIncidentCount', () => {
   });
   it('no incidents means zero', () => {
     expect(openIncidentCount({ incidents: undefined })).toBe(0);
+  });
+});
+
+describe('approvalProgressText', () => {
+  it('a personal request waiting for the admin says so', () => {
+    expect(
+      approvalProgressText({ status: 'PENDING_APPROVAL', approved_levels: 1, required_levels: 2, next_approver_role: 'ADMIN' }),
+    ).toBe('1/2 chữ ký · đang chờ Admin');
+  });
+  it('a work request waiting for the first signature', () => {
+    expect(approvalProgressText({ status: 'PENDING_APPROVAL', approved_levels: 0, required_levels: 1, next_approver_role: 'LEADER' })).toBe(
+      '0/1 chữ ký · đang chờ Leader Media',
+    );
+  });
+  it('an approved request just shows the count', () => {
+    expect(approvalProgressText({ status: 'APPROVED', approved_levels: 1, required_levels: 1 })).toBe('1/1 chữ ký');
   });
 });

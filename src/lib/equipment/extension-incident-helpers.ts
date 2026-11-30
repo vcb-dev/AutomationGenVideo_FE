@@ -142,3 +142,17 @@ export const isIncidentClosed = (status: string) => status === 'RESOLVED' || sta
 export function openIncidentCount(request: { incidents?: { status: string }[] | null }): number {
   return (request.incidents ?? []).filter((i) => !isIncidentClosed(i.status)).length;
 }
+
+/** Tiến độ chữ ký của phiếu, để người mượn biết phiếu đang chờ ai. */
+export function approvalProgressText(request: {
+  status: string;
+  approved_levels?: number;
+  required_levels?: number;
+  next_approver_role?: string | null;
+}): string {
+  const required = request.required_levels ?? 1;
+  const approved = Math.min(request.approved_levels ?? 0, required);
+  if (request.status !== 'PENDING_APPROVAL') return `${approved}/${required} chữ ký`;
+  const who = request.next_approver_role === 'ADMIN' ? 'Admin' : 'Leader Media';
+  return `${approved}/${required} chữ ký · đang chờ ${who}`;
+}
