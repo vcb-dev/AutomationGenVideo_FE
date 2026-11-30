@@ -153,6 +153,13 @@ describe('quick-filters — Bộ lọc nhanh 1 chạm trên màn lịch sử mư
       expect(res.length).toBe(6);
     });
 
+    it('HAS_INCIDENT ignores requests whose incidents are all resolved', () => {
+      const resolvedOnly = [
+        { ...sampleRequests[0], id: 'r-x', request_code: 'REQ-X', incidents: [{ ...(sampleRequests.find((r) => r.incidents?.length)!.incidents![0]), status: 'RESOLVED' }] },
+      ];
+      expect(filterRequestsByQuickFilter(resolvedOnly as any, 'HAS_INCIDENT', fixedNow)).toHaveLength(0);
+    });
+
     it('lọc HAS_INCIDENT chỉ trả về phiếu có sự cố', () => {
       const res = filterRequestsByQuickFilter(sampleRequests, 'HAS_INCIDENT', fixedNow);
       expect(res.length).toBe(1);

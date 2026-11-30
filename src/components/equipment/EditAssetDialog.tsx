@@ -263,7 +263,11 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
               id="edit-status"
               className={inputClass}
               value={form.status}
-              onChange={(e) => set('status', e.target.value)}
+              onChange={(e) => {
+                set('status', e.target.value);
+                // Khớp BE: đổi sang Hỏng thì tình trạng theo luôn, để form không hiện "Tốt" trái với cái sẽ lưu.
+                if (e.target.value === 'BROKEN') set('condition', 'BROKEN');
+              }}
             >
               {manualStatusOptionsFor(asset.status).map((s) => (
                 <option key={s.value} value={s.value}>

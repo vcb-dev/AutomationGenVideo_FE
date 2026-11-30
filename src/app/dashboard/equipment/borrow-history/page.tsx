@@ -790,11 +790,11 @@ function BorrowHistoryLogPageInner() {
                               {row.project ?? '—'}
                             </td>
                             <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
-                              {fmt(row.handedOverAt)}
+                              {fmtDateTime(row.handedOverAt)}
                             </td>
                             <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
                               {row.returnedAt ? (
-                                <span>{fmt(row.returnedAt)}</span>
+                                <span>{fmtDateTime(row.returnedAt)}</span>
                               ) : row.dueAt ? (
                                 <span className="text-slate-500">Hạn: {fmtDateTime(row.dueAt)}</span>
                               ) : (

@@ -85,7 +85,7 @@ describe('conclusionProblem', () => {
   });
 
   it('a broken unit cannot go back on the shelf', () => {
-    expect(conclusionProblem({ result: 'AVAILABLE', condition: 'BROKEN', note: '' })).toMatch(/Tốt hoặc Đã dùng/);
+    expect(conclusionProblem({ result: 'AVAILABLE', condition: 'BROKEN', note: '' })).toMatch(/GOOD hoặc USED/);
     expect(conclusionProblem({ result: 'AVAILABLE', condition: '', note: '' })).toMatch(/Chọn tình trạng/);
   });
 

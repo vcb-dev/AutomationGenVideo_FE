@@ -356,10 +356,8 @@ export default function NewRequestPage() {
                 <DateTimePicker className="mt-2" value={toTime} onChange={setToTime} />
               </div>
             </div>
-            {fromTime && toTime && !rangeValid && (
-              <p className="text-sm font-semibold text-red-600 dark:text-red-400">
-                Thời điểm trả phải sau thời điểm nhận.
-              </p>
+            {timeProblem && (
+              <p className="text-sm font-semibold text-red-600 dark:text-red-400">{timeProblem}</p>
             )}
 
             <div className="border-t border-slate-100 pt-4 dark:border-white/[0.06]">

@@ -92,7 +92,7 @@ export function conclusionProblem(draft: ConclusionDraft): string | null {
   if (!draft.result) return 'Chọn kết luận cho máy này.';
   if (!draft.condition) return 'Chọn tình trạng sau kiểm.';
   if (draft.result === 'AVAILABLE' && !SHELF_READY_CONDITIONS.includes(draft.condition)) {
-    return 'Cho về kệ thì tình trạng phải là Tốt hoặc Đã dùng.';
+    return 'Cho về kệ thì tình trạng phải là Tốt (GOOD hoặc USED).';
   }
   if (requiresNote(draft.result) && !draft.note.trim()) {
     return 'Kết luận Bảo trì phải nêu lý do, nó thành nội dung của lệnh bảo trì.';

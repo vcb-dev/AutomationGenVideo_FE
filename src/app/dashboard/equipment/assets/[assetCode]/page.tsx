@@ -233,9 +233,8 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
                   </div>
                 </dl>
                 <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
-                  Giữ chỗ ghi ở mức model chứ không ghim máy cụ thể. Kho còn {siblings} máy{' '}
-                  {asset.model.name} sẵn sàng nên phiếu này chưa bị ảnh hưởng nếu{' '}
-                  {asset.asset_code} về trễ.
+                  Phiếu này đã ghim đúng máy {asset.asset_code}. Máy về trễ hoặc hỏng thì kho phải
+                  gán máy khác — hiện còn {siblings} máy {asset.model.name} sẵn sàng.
                 </p>
               </>
             ) : (
