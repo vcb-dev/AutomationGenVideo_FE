@@ -1,4 +1,9 @@
-import { buildUpdatePayload, deleteBlockReason } from '../asset-edit';
+import {
+  buildUpdatePayload,
+  composeAssetEditNote,
+  deleteBlockReason,
+  syncConditionForStatusChange,
+} from '../asset-edit';
 
 const ASSET = {
   asset_code: 'CAM-001',
@@ -64,6 +69,36 @@ describe('buildUpdatePayload', () => {
   it('serial thừa khoảng trắng hai đầu không tính là đã đổi', () => {
     // Copy serial từ Excel hay dính khoảng trắng; coi là đổi thì lần nào lưu cũng đụng BR-04.
     expect(buildUpdatePayload(ASSET, { ...FORM, serialNumber: '  SN-CU  ' })).toEqual({});
+  });
+
+  it('tách riêng % độ mới với ghi chú: chỉnh % độ mới không bao giờ xoá mất ghi chú bên dưới', () => {
+    expect(composeAssetEditNote('Thay cao su báng cầm', 95, true)).toBe(
+      'Độ mới: 95% · Thay cao su báng cầm',
+    );
+    expect(composeAssetEditNote('Thay cao su báng cầm', 99, false)).toBe(
+      'Thay cao su báng cầm',
+    );
+    expect(composeAssetEditNote('', 88, true)).toBe('Độ mới: 88%');
+
+    expect(
+      buildUpdatePayload(ASSET, {
+        ...FORM,
+        note: 'Vệ sinh cảm biến',
+        conditionPercent: 92,
+        conditionPercentTouched: true,
+      }),
+    ).toEqual({
+      note: 'Độ mới: 92% · Vệ sinh cảm biến',
+    });
+  });
+
+  it('đồng bộ tình trạng vật lý khi đổi trạng thái thủ công khớp luật BE', () => {
+    expect(syncConditionForStatusChange('BROKEN', 'GOOD')).toBe('BROKEN');
+    expect(syncConditionForStatusChange('AVAILABLE', 'IN_MAINTENANCE')).toBe('USED');
+    expect(syncConditionForStatusChange('AVAILABLE', 'BROKEN')).toBe('USED');
+    expect(syncConditionForStatusChange('AVAILABLE', 'NEEDS_CHECK')).toBe('USED');
+    expect(syncConditionForStatusChange('AVAILABLE', 'GOOD')).toBe('GOOD');
+    expect(syncConditionForStatusChange('AVAILABLE', 'USED')).toBe('USED');
   });
 });
 

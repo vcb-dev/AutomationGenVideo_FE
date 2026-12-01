@@ -25,6 +25,8 @@ import { useAuthStore } from '@/store/auth-store';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { CONDITION_OPTIONS } from '@/lib/equipment/status-label';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { compressImage } from '@/lib/equipment/image-compressor';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 
 const inputClass =
   'w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-white';
@@ -83,6 +85,23 @@ export function generateSerialNumber(prefix: string, quantity: number = 1): stri
   return Array.from({ length: quantity }, (_, i) => `${baseSerial}-${String(i + 1).padStart(2, '0')}`).join('\n');
 }
 
+/** Chỉ tái sử dụng bản ghi vừa tạo nếu khoá nhận diện (tên/mã/danh mục) không thay đổi. */
+export function resolveCachedCreated<T>(
+  cached: { key: string; data: T } | undefined,
+  currentKey: string,
+): T | undefined {
+  if (!cached || cached.key !== currentKey) return undefined;
+  return cached.data;
+}
+
+/** Gợi ý trạng thái máy sau khi nhập kho khớp đúng với tình trạng vật lý đã chọn. */
+export function intakeStatusHint(condition: string): string {
+  if (condition === 'GOOD' || condition === 'USED') {
+    return 'Khai đúng ngay từ đầu để đối chiếu khi bàn giao và nhận trả. Thiết bị sau khi lưu sẽ ở trạng thái Sẵn sàng để cho mượn ngay.';
+  }
+  return 'Khai đúng ngay từ đầu để đối chiếu về sau. Vì tình trạng chưa đạt mức Tốt, thiết bị sau khi lưu sẽ vào mục Chờ kiểm tra (chưa cho mượn ngay).';
+}
+
 interface AddAssetDialogProps {
   onClose: () => void;
   onCreated: () => void;
@@ -133,21 +152,22 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [saving, setSaving] = useState(false);
+  const busyRef = useRef(false);
+  const deleteBusyRef = useRef(false);
   const [stage, setStage] = useState('');
   const [error, setError] = useState('');
 
-  /**
-   * Những gì lần bấm Lưu trước đã kịp tạo ra.
-   *
-   * Nhập kho là bốn lời gọi nối nhau (danh mục → model → vị trí → thiết bị) và KHÔNG nằm trong
-   * một giao dịch nào. Hỏng ở bước cuối — trùng serial chẳng hạn — thì ba thứ đầu vẫn ở lại
-   * trên máy chủ. Không nhớ chúng thì lần thử lại đi tạo tiếp lần nữa và ăn "Model X đã có
-   * trong danh mục này", tức là người dùng bị chặn bởi chính rác mình vừa tạo.
-   */
+  const { onBackdropClick } = useEquipmentModal({
+    open: !confirmDelete.isOpen,
+    busy: saving || deletingItem,
+    allowBackdropClose: false,
+    onClose,
+  });
+
   const created = useRef<{
-    category?: EquipmentCategory;
-    model?: EquipmentModel;
-    location?: StorageLocation;
+    category?: { key: string; data: EquipmentCategory };
+    model?: { key: string; data: EquipmentModel };
+    location?: { key: string; data: StorageLocation };
   }>({});
 
   /**
@@ -249,12 +269,27 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
     // Chọn "thêm vị trí mới" mà bỏ trống tên thì `NEW_LOCATION` sẽ bị gửi lên như một uuid.
     (!isCreatingLocation || newLocationName.trim() !== '');
 
-  const addPhotos = (files: FileList | null) => {
+  const addPhotos = async (files: FileList | null) => {
     if (!files?.length) return;
     const picked = Array.from(files);
-    setPhotos((prev) => [...prev, ...picked]);
-    setPreviews((prev) => [...prev, ...picked.map((f) => URL.createObjectURL(f))]);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    setError('');
+
+    const validFiles: File[] = [];
+    const validPreviews: string[] = [];
+    for (const raw of picked) {
+      try {
+        const compressed = await compressImage(raw);
+        validFiles.push(compressed);
+        validPreviews.push(URL.createObjectURL(compressed));
+      } catch (err: unknown) {
+        setError(apiErrorMessage(err, 'Ảnh đã chọn không hợp lệ.'));
+      }
+    }
+    if (validFiles.length > 0) {
+      setPhotos((prev) => [...prev, ...validFiles]);
+      setPreviews((prev) => [...prev, ...validPreviews]);
+    }
   };
 
   const dropPhoto = (index: number) => {
@@ -264,7 +299,8 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
   };
 
   const executeDelete = async () => {
-    if (!confirmDelete.id) return;
+    if (!confirmDelete.id || deleteBusyRef.current) return;
+    deleteBusyRef.current = true;
     setDeletingItem(true);
     try {
       if (confirmDelete.type === 'model') {
@@ -290,36 +326,40 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
         }
       }
       setConfirmDelete({ isOpen: false, type: 'model', id: '', name: '' });
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || 'Không thể xóa.';
-      toast.error(msg);
+    } catch (err: unknown) {
+      toast.error(apiErrorMessage(err, 'Không thể xóa.'));
     } finally {
+      deleteBusyRef.current = false;
       setDeletingItem(false);
     }
   };
 
   const submit = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setSaving(true);
     setError('');
     try {
       let targetCategoryId = selectedCategoryId;
 
-      // 1. Tạo danh mục mới nếu được chọn
+      // 1. Tạo danh mục mới nếu được chọn (chỉ tái sử dụng nếu tên & mã không đổi)
       if (isCreatingCategory) {
         setStage('Đang tạo danh mục mới…');
-        const code = newCatCode.trim() || suggestCode(newCatName);
+        const cleanCatName = newCatName.trim();
+        const code = (newCatCode.trim() || suggestCode(newCatName)).toUpperCase();
+        const catKey = `${cleanCatName.toLowerCase()}::${code}`;
         const cat =
-          created.current.category ??
+          resolveCachedCreated(created.current.category, catKey) ??
           (await createCategory({
-            name: newCatName.trim(),
-            code: code.toUpperCase(),
+            name: cleanCatName,
+            code,
             bufferMinutes: 0,
           }));
-        created.current.category = cat;
+        created.current.category = { key: catKey, data: cat };
         targetCategoryId = cat.id;
       }
 
-      // 2. Tạo model mới nếu được chọn (hoặc tái sử dụng model đã có nếu trùng tên)
+      // 2. Tạo model mới nếu được chọn (chỉ tái sử dụng nếu danh mục & tên model không đổi)
       let targetModelId = modelId;
       if (isCreatingModel) {
         const cleanName = newModelName.trim();
@@ -332,9 +372,10 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
           targetModelId = existing.id;
         } else {
           setStage('Đang tạo model thiết bị…');
+          const modelKey = `${targetCategoryId}::${cleanName.toLowerCase()}`;
           try {
             const model =
-              created.current.model ??
+              resolveCachedCreated(created.current.model, modelKey) ??
               (await createModel({
                 categoryId: targetCategoryId,
                 name: cleanName,
@@ -342,10 +383,9 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
                 accessories: splitAccessoryNames(newAccessories),
                 optionalAccessories: splitAccessoryNames(newOptionalAccessories),
               }));
-            created.current.model = model;
+            created.current.model = { key: modelKey, data: model };
             targetModelId = model.id;
           } catch (err: unknown) {
-            // Nếu vẫn báo lỗi đã có trong danh mục (do vừa tạo hoặc race condition), tự động gắn vào model đã có
             const latestModels = await fetchModels().catch(() => []);
             const fallback = findExistingModel(latestModels, targetCategoryId, cleanName);
             if (fallback) {
@@ -357,14 +397,16 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
         }
       }
 
-      // 3. Tạo vị trí kho mới nếu được chọn
+      // 3. Tạo vị trí kho mới nếu được chọn (chỉ tái sử dụng nếu tên vị trí không đổi)
       let targetLocationId = locationId;
       if (isCreatingLocation) {
         setStage('Đang tạo vị trí kho mới…');
+        const cleanLocName = newLocationName.trim();
+        const locKey = cleanLocName.toLowerCase();
         const loc =
-          created.current.location ??
-          (await createLocation({ name: newLocationName.trim() }));
-        created.current.location = loc;
+          resolveCachedCreated(created.current.location, locKey) ??
+          (await createLocation({ name: cleanLocName }));
+        created.current.location = { key: locKey, data: loc };
         targetLocationId = loc.id;
       }
 
@@ -407,8 +449,6 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
           `Đã nhập kho ${createdAssets.map((a) => a.asset_code).join(', ')}, nhưng ${failed.length} ảnh không tải lên được: ` +
             `${failed.join(', ')}. Thêm lại ở màn chi tiết máy.`,
         );
-        setSaving(false);
-        setStage('');
         return;
       }
       onClose();
@@ -417,6 +457,7 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
         apiErrorMessage(e, 'Không nhập kho được thiết bị.'),
       );
     } finally {
+      busyRef.current = false;
       setSaving(false);
       setStage('');
     }
@@ -425,7 +466,7 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm animate-in fade-in duration-200"
-      onClick={onClose}
+      onClick={onBackdropClick}
     >
       <div
         className="w-full max-w-xl max-h-[92vh] sm:max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/[0.1] dark:bg-slate-900 overflow-hidden"
@@ -442,8 +483,11 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
             </p>
           </div>
           <button
+            type="button"
+            disabled={saving}
             onClick={onClose}
-            className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-slate-300"
+            aria-label="Đóng"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 disabled:opacity-50 dark:bg-white/[0.08] dark:text-slate-300"
           >
             ✕
           </button>
@@ -882,9 +926,7 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
 
             <label className="block">
               <span className={labelClass}>Tình trạng lúc nhập kho</span>
-              <span className={hintClass}>
-                Khai đúng ngay từ đầu để đối chiếu khi bàn giao và nhận trả. Thiết bị sau khi lưu sẽ ở trạng thái Sẵn sàng để cho mượn ngay.
-              </span>
+              <span className={hintClass}>{intakeStatusHint(condition)}</span>
               <select
                 className={cn(inputClass, 'mt-2')}
                 value={condition}
@@ -939,7 +981,9 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
                 accept="image/*"
                 multiple
                 className="hidden"
-                onChange={(e) => addPhotos(e.target.files)}
+                onChange={(e) => {
+                  void addPhotos(e.target.files);
+                }}
               />
 
               {photos.length === 0 ? (
@@ -1010,8 +1054,10 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
         {/* FOOTER (Sticky) */}
         <div className="sticky bottom-0 z-20 flex items-center justify-end gap-2.5 border-t border-slate-100 bg-white/95 px-4 py-3 sm:px-5 sm:py-3.5 backdrop-blur dark:border-white/[0.06] dark:bg-slate-900/95">
           <button
+            type="button"
+            disabled={saving}
             onClick={onClose}
-            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 active:scale-95 transition-all dark:border-white/[0.12] dark:text-slate-300 dark:hover:bg-white/[0.05]"
+            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 active:scale-95 transition-all disabled:opacity-50 dark:border-white/[0.12] dark:text-slate-300 dark:hover:bg-white/[0.05]"
           >
             Huỷ
           </button>

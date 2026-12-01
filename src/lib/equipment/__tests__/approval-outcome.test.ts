@@ -66,7 +66,10 @@ describe('approvalOutcome', () => {
     expect(approvalOutcome({ ...APPROVED, status: 'PREPARING' }).kind).toBe('ready-to-prepare');
   });
 
-  it('trạng thái lạ thì không đoán bừa', () => {
-    expect(approvalOutcome({ ...APPROVED, status: 'ON_LOAN' }).kind).toBe('unknown');
+  it('trạng thái lạ thì không đoán bừa và hiển thị nhãn tiếng Việt từ requestStatusBadge', () => {
+    const out = approvalOutcome({ ...APPROVED, status: 'ON_LOAN' });
+    expect(out.kind).toBe('unknown');
+    expect(out.message).toContain('Đang mượn');
+    expect(out.message).not.toContain('ON_LOAN');
   });
 });

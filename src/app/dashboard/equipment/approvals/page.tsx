@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { photoSrc } from '@/lib/equipment/api';
 import {
   BorrowRequest,
   approveRequest,
@@ -64,13 +65,23 @@ function ApprovalsPageInner() {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const busyRef = useRef(false);
+  const loadSeq = useRef(0);
   const [outcome, setOutcome] = useState<ApprovalOutcome | null>(null);
 
   const load = useCallback(async (keepId?: string) => {
+    const seq = ++loadSeq.current;
     const list = await fetchRequests('PENDING_APPROVAL');
+    if (seq !== loadSeq.current) return;
     setRequests(list);
     const target = keepId ? list.find((r) => r.id === keepId) : list[0];
-    setCurrent(target ?? null);
+    if (target) {
+      const detail = await fetchRequest(target.id).catch(() => target);
+      if (seq !== loadSeq.current) return;
+      setCurrent(detail);
+    } else {
+      setCurrent(null);
+    }
   }, []);
 
   useEffect(() => {
@@ -80,18 +91,26 @@ function ApprovalsPageInner() {
   }, [load]);
 
   const select = async (id: string) => {
+    const seq = ++loadSeq.current;
     setReason('');
     setError('');
-    // Gọi chi tiết riêng vì danh sách không kèm máy đã ghim ở từng dòng.
-    setCurrent(await fetchRequest(id));
+    try {
+      const detail = await fetchRequest(id);
+      if (seq !== loadSeq.current) return;
+      setCurrent(detail);
+    } catch (e: unknown) {
+      if (seq !== loadSeq.current) return;
+      setError(apiErrorMessage(e, 'Không đọc được chi tiết phiếu mượn.'));
+    }
   };
 
   const decide = async (kind: 'approve' | 'reject') => {
-    if (!current) return;
+    if (!current || busyRef.current) return;
     if (kind === 'reject' && !reason.trim()) {
       setError('Phải nhập lý do khi từ chối.');
       return;
     }
+    busyRef.current = true;
     setSaving(true);
     setError('');
     try {
@@ -101,13 +120,13 @@ function ApprovalsPageInner() {
       setReason('');
       const refreshed = await fetchRequest(targetId);
       setOutcome(approvalOutcome(refreshed));
-      // Phiếu còn chờ chữ ký sau thì giữ nguyên trên màn; đã quyết xong thì chuyển sang phiếu kế tiếp.
       await load(refreshed.status === 'PENDING_APPROVAL' ? targetId : undefined);
     } catch (e: unknown) {
       setError(
         apiErrorMessage(e, 'Không ghi được quyết định.'),
       );
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   };
@@ -137,7 +156,12 @@ function ApprovalsPageInner() {
           )}
         >
           <p className="leading-relaxed">{outcome.message}</p>
-          <button type="button" onClick={() => setOutcome(null)} className="shrink-0 px-1 text-xs opacity-70 hover:opacity-100">
+          <button
+            type="button"
+            onClick={() => setOutcome(null)}
+            aria-label="Đóng thông báo"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs opacity-70 hover:opacity-100"
+          >
             ✕
           </button>
         </div>
@@ -309,21 +333,25 @@ function ApprovalsPageInner() {
                       )}
                       {current.photos && current.photos.length > 0 && (
                         <div className="mt-3 flex flex-wrap gap-2">
-                          {current.photos.map((src, idx) => (
-                            <a
-                              key={idx}
-                              href={src}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="group relative block h-20 w-20 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 hover:ring-2 hover:ring-blue-500 dark:border-white/10 dark:bg-slate-800"
-                            >
-                              <img
-                                src={src}
-                                alt={`Ảnh đính kèm ${idx + 1}`}
-                                className="h-full w-full object-cover transition group-hover:scale-105"
-                              />
-                            </a>
-                          ))}
+                          {current.photos.map((src, idx) => {
+                            const fullUrl = photoSrc(src);
+                            return (
+                              <a
+                                key={idx}
+                                href={fullUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="group relative block h-20 w-20 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 hover:ring-2 hover:ring-blue-500 dark:border-white/10 dark:bg-slate-800"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={fullUrl}
+                                  alt={`Ảnh đính kèm ${idx + 1}`}
+                                  className="h-full w-full object-cover transition group-hover:scale-105"
+                                />
+                              </a>
+                            );
+                          })}
                         </div>
                       )}
                     </div>

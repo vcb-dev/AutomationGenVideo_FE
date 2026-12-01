@@ -97,3 +97,47 @@ export function handoverAccessorySummary(missingAtHandover: boolean[]): string {
   const missing = missingAtHandover.filter(Boolean).length;
   return missing === 0 ? `Đủ ${total} món` : `Thiếu ${missing}/${total} món`;
 }
+
+/** Ghép gọn ghi chú nhận trả của từng máy với chuỗi Độ mới (nếu người dùng có chỉnh). */
+export function buildReturnUnitNote(
+  note: string,
+  conditionPercent: number,
+  conditionPercentTouched: boolean,
+): string | undefined {
+  const cleanNote = note.trim();
+  const hasPercent =
+    conditionPercentTouched &&
+    Number.isFinite(conditionPercent) &&
+    conditionPercent >= 1 &&
+    conditionPercent <= 100;
+  const percentText = hasPercent ? `Độ mới: ${Math.round(conditionPercent)}%` : '';
+
+  if (percentText && cleanNote) return `${percentText} · ${cleanNote}`;
+  if (percentText) return percentText;
+  if (cleanNote) return cleanNote;
+  return undefined;
+}
+
+/** Định dạng nhãn nút chọn phiếu trên bàn Nhận trả: Mã phiếu · Tên người mượn · Dự án. */
+export function formatReturnCandidateLabel(req: {
+  request_code: string;
+  owner_name?: string | null;
+  project?: string | null;
+}): string {
+  const owner = (req.owner_name || '').trim() || 'Người mượn';
+  const project = (req.project || '').trim();
+  return project ? `${req.request_code} · ${owner} · ${project}` : `${req.request_code} · ${owner}`;
+}
+
+/** Chọn phiếu tiếp theo trên bàn Nhận trả sau khi lưu biên bản. */
+export function pickNextReturnCandidate<T extends { id: string }>(
+  candidates: T[],
+  currentId: string,
+  wasClosed: boolean,
+): T | null {
+  if (candidates.length === 0) return null;
+  if (!wasClosed) {
+    return candidates.find((c) => c.id === currentId) ?? candidates[0];
+  }
+  return candidates.find((c) => c.id !== currentId) ?? candidates[0];
+}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Asset, AvailabilityResponse, BorrowPurpose } from '@/lib/equipment/api';
 import { BorrowFormContext } from '@/lib/equipment/borrow-form-context';
@@ -10,21 +10,25 @@ import { availabilityLabel } from '@/lib/equipment/availability-label';
 import { allLinesHaveEnough, rangeProblem } from '@/lib/equipment/submit-readiness';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { DateTimePicker } from '@/components/ui/DateTimePicker';
+import FilterSelect from '@/app/dashboard/externalChannels/components/FilterSelect';
 import dynamic from 'next/dynamic';
 import { isMobileBrowser } from '@/lib/equipment/mobile-borrow-helpers';
+import { compressImage } from '@/lib/equipment/image-compressor';
+import { isQrUnauthorizedError } from '@/lib/equipment/qr-ticket';
+import {
+  QR_SESSION_EXPIRED_MESSAGE,
+  clearQrBorrowDraft,
+  loadQrBorrowDraft,
+  saveQrBorrowDraft,
+} from '@/lib/equipment/qr-draft';
+import { BorrowRequest, fetchRequest } from '@/lib/equipment/request-api';
+import { buildClonedRequestDraft, buildQuickShiftPresets } from '@/lib/equipment/quick-borrow';
 import { useAuthStore } from '@/store/auth-store';
 
-// Khung QR chỉ tải JS khi người dùng mở.
 const MobileBorrowQRModal = dynamic(() =>
   import('@/components/equipment/MobileBorrowQRModal').then((m) => m.MobileBorrowQRModal),
 );
 
-/**
- * Mục đích mượn — thứ quyết định phiếu cần một hay hai chữ ký.
- *
- * Luật cũ xét theo ĐỊA ĐIỂM: mang máy ra khỏi công ty là phải qua admin. Bỏ vì đi quay ngoại
- * cảnh và đi sự kiện là việc thường ngày của cả kho, bắt qua admin thì nghẽn khâu duyệt.
- */
 const PURPOSE_OPTIONS: { value: BorrowPurpose; label: string; hint: string }[] = [
   {
     value: 'WORK',
@@ -39,9 +43,10 @@ const PURPOSE_OPTIONS: { value: BorrowPurpose; label: string; hint: string }[] =
 ];
 
 interface Line {
+  uid: string;
   modelId: string;
   quantity: number;
-  /** null nghĩa là chưa hỏi được (thiếu model hoặc thiếu mốc thời gian), khác hẳn với "còn 0 máy". */
+  note?: string;
   availability: AvailabilityResponse | null;
   checking: boolean;
 }
@@ -52,9 +57,14 @@ const TONE_CLASS: Record<string, string> = {
   none: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
 };
 
-/** Ngày giờ không kèm giây cho ô tóm tắt. */
 const fmtNoSeconds = (value: string) =>
-  new Date(value).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+  new Date(value).toLocaleString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
 
 const inputClass =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-white';
@@ -66,23 +76,37 @@ interface RequestPhotoItem {
   file: File;
   previewUrl: string;
   name: string;
+  uploadedId?: string;
 }
 
-export default function NewRequestPage() {
+function NewRequestPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const user = useAuthStore((s) => s.user);
   const { api, requester, onCreated } = useContext(BorrowFormContext);
-  // Vào bằng vé QR thì không có phiên đăng nhập: ẩn nút mở QR, xong phiếu không chuyển trang dashboard.
   const ticketMode = !!onCreated;
   const fromQr = ticketMode || searchParams?.get('from_qr') === '1';
-  const creator = requester ?? (user ? { fullName: user.full_name, email: user.email, team: user.team } : null);
+  const cloneId = !ticketMode ? searchParams?.get('clone') ?? '' : '';
+  const creator =
+    requester ?? (user ? { fullName: user.full_name, email: user.email, team: user.team } : null);
+
+  const lineUidCounter = useRef(1);
+  const makeLine = useCallback(
+    (over: Partial<Omit<Line, 'uid'>> = {}): Line => ({
+      uid: `line-${lineUidCounter.current++}`,
+      modelId: '',
+      quantity: 1,
+      availability: null,
+      checking: false,
+      ...over,
+    }),
+    [],
+  );
 
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [assetsLoaded, setAssetsLoaded] = useState(false);
   const [project, setProject] = useState('');
   const [place, setPlace] = useState('');
-  // Mặc định việc công ty: đó là phần lớn phiếu, và chọn nhầm sang cá nhân thì phiếu kẹt chờ
-  // thêm chữ ký admin mà người tạo không hiểu vì sao.
   const [purpose, setPurpose] = useState<BorrowPurpose>('WORK');
   const [fromTime, setFromTime] = useState('');
   const [toTime, setToTime] = useState('');
@@ -92,30 +116,102 @@ export default function NewRequestPage() {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [infoBanner, setInfoBanner] = useState<{ tone: 'info' | 'warn'; text: string } | null>(null);
 
-  useEffect(() => {
-    setIsMobile(Boolean(fromQr || (typeof navigator !== 'undefined' && isMobileBrowser(navigator.userAgent))));
-  }, [fromQr]);
-
-  const [lines, setLines] = useState<Line[]>([
-    { modelId: '', quantity: 1, availability: null, checking: false },
+  const [lines, setLines] = useState<Line[]>(() => [
+    { uid: 'line-0', modelId: '', quantity: 1, availability: null, checking: false },
   ]);
   const [submitting, setSubmitting] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState('');
-  // Số thứ tự lần hỏi khả dụng của từng dòng: câu trả lời cũ về muộn không được đè câu mới.
-  const availabilitySeq = useRef<Record<number, number>>({});
+  const availabilitySeq = useRef<Record<string, number>>({});
 
-  const onPickPhotos = (files: FileList | null) => {
+  // Dữ liệu nguồn khi bấm "Mượn lại"
+  const [cloneSource, setCloneSource] = useState<BorrowRequest | null>(null);
+  const cloneAppliedRef = useRef<string | null>(null);
+  const qrDraftHydratedRef = useRef(false);
+
+  const photosRef = useRef<RequestPhotoItem[]>([]);
+  photosRef.current = photos;
+  useEffect(
+    () => () => {
+      photosRef.current.forEach((p) => {
+        if (p.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
+      });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    setIsMobile(
+      Boolean(fromQr || (typeof navigator !== 'undefined' && isMobileBrowser(navigator.userAgent))),
+    );
+  }, [fromQr]);
+
+  // Khôi phục bản nháp tự động khi mở lại luồng QR trên điện thoại
+  useEffect(() => {
+    if (!ticketMode || qrDraftHydratedRef.current) return;
+    qrDraftHydratedRef.current = true;
+    const draft = loadQrBorrowDraft();
+    if (!draft) return;
+
+    setProject(draft.project);
+    setPlace(draft.place);
+    setPurpose(draft.purpose);
+    setFromTime(draft.fromTime);
+    setToTime(draft.toTime);
+    setNote(draft.note);
+    if (draft.lines.length > 0) {
+      setLines(
+        draft.lines.map((l) =>
+          makeLine({ modelId: l.modelId, quantity: l.quantity, note: l.note }),
+        ),
+      );
+    }
+    setInfoBanner({
+      tone: 'info',
+      text: 'Đã khôi phục thông tin phiếu mượn bạn vừa nhập trước đó.',
+    });
+  }, [ticketMode, makeLine]);
+
+  // Tự động lưu nháp vào sessionStorage trong chế độ QR
+  useEffect(() => {
+    if (!ticketMode || !qrDraftHydratedRef.current) return;
+    saveQrBorrowDraft({
+      project,
+      place,
+      purpose,
+      fromTime,
+      toTime,
+      note,
+      lines: lines.map((l) => ({ modelId: l.modelId, quantity: l.quantity, note: l.note })),
+    });
+  }, [ticketMode, project, place, purpose, fromTime, toTime, note, lines]);
+
+  const onPickPhotos = async (files: FileList | null) => {
     if (!files?.length) return;
     const remainingSlots = Math.max(0, 5 - photos.length);
     const picked = Array.from(files).slice(0, remainingSlots);
-    const newItems: RequestPhotoItem[] = picked.map((f) => ({
-      file: f,
-      previewUrl: URL.createObjectURL(f),
-      name: f.name,
-    }));
-    setPhotos((prev) => [...prev, ...newItems]);
     if (photoInputRef.current) photoInputRef.current.value = '';
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+    setError('');
+
+    const newItems: RequestPhotoItem[] = [];
+    for (const raw of picked) {
+      try {
+        const compressed = await compressImage(raw);
+        newItems.push({
+          file: compressed,
+          previewUrl: URL.createObjectURL(compressed),
+          name: compressed.name,
+        });
+      } catch (err: unknown) {
+        setError(apiErrorMessage(err, 'Ảnh đính kèm không hợp lệ.'));
+      }
+    }
+    if (newItems.length > 0) {
+      setPhotos((prev) => [...prev, ...newItems].slice(0, 5));
+    }
   };
 
   const removePhoto = (index: number) => {
@@ -127,25 +223,80 @@ export default function NewRequestPage() {
   };
 
   useEffect(() => {
-    api.fetchAssets().then(setAssets).catch((e: unknown) => setError(apiErrorMessage(e, 'Không đọc được danh sách thiết bị.')));
-  }, [api]);
+    api
+      .fetchAssets()
+      .then((rows) => {
+        setAssets(rows);
+        setAssetsLoaded(true);
+      })
+      .catch((e: unknown) => {
+        if (ticketMode && isQrUnauthorizedError(e)) {
+          setError(QR_SESSION_EXPIRED_MESSAGE);
+          return;
+        }
+        setError(apiErrorMessage(e, 'Không đọc được danh sách thiết bị.'));
+      });
+  }, [api, ticketMode]);
+
+  // Tải thông tin phiếu gốc khi có ?clone=<requestId>
+  useEffect(() => {
+    if (!cloneId || ticketMode) return;
+    let cancelled = false;
+    fetchRequest(cloneId)
+      .then((detail) => {
+        if (!cancelled) setCloneSource(detail);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) {
+          setError(apiErrorMessage(e, 'Không đọc được phiếu gốc để sao chép.'));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cloneId, ticketMode]);
 
   const models = useMemo(() => groupModels(assets), [assets]);
+
+  // Áp dụng dữ liệu sao chép ngay khi cả phiếu gốc lẫn danh sách model kho đã sẵn sàng
+  useEffect(() => {
+    if (!cloneSource || !assetsLoaded) return;
+    if (cloneAppliedRef.current === cloneSource.id) return;
+    cloneAppliedRef.current = cloneSource.id;
+
+    const cloned = buildClonedRequestDraft(cloneSource, models);
+    setProject(cloned.project);
+    setPlace(cloned.place);
+    setPurpose(cloned.purpose);
+    setNote(cloned.note);
+    setLines(
+      cloned.lines.length > 0
+        ? cloned.lines.map((l) =>
+            makeLine({ modelId: l.modelId, quantity: l.quantity, note: l.note }),
+          )
+        : [makeLine()],
+    );
+    setInfoBanner({
+      tone: cloned.hasSkippedModels ? 'warn' : 'info',
+      text: cloned.notice,
+    });
+  }, [cloneSource, assetsLoaded, models, makeLine]);
+
+  const quickShiftPresets = useMemo(() => buildQuickShiftPresets(new Date()), []);
   const timeProblem = rangeProblem(fromTime, toTime);
   const rangeValid = !!fromTime && !!toTime && !timeProblem;
 
-  // BR-11: không hỏi "còn hay hết" chung chung — chỉ gọi khi đã đủ model và cả hai mốc thời gian.
   const refreshLine = useCallback(
-    async (index: number, modelId: string, quantity: number) => {
+    async (uid: string, modelId: string, quantity: number) => {
       if (!modelId || !rangeValid) {
         setLines((prev) =>
-          prev.map((l, i) => (i === index ? { ...l, availability: null, checking: false } : l)),
+          prev.map((l) => (l.uid === uid ? { ...l, availability: null, checking: false } : l)),
         );
         return;
       }
-      const seq = (availabilitySeq.current[index] ?? 0) + 1;
-      availabilitySeq.current[index] = seq;
-      setLines((prev) => prev.map((l, i) => (i === index ? { ...l, checking: true } : l)));
+      const seq = (availabilitySeq.current[uid] ?? 0) + 1;
+      availabilitySeq.current[uid] = seq;
+      setLines((prev) => prev.map((l) => (l.uid === uid ? { ...l, checking: true } : l)));
       try {
         const availability = await api.checkAvailability({
           modelId,
@@ -153,37 +304,53 @@ export default function NewRequestPage() {
           toTime: new Date(toTime).toISOString(),
           quantity,
         });
-        if (availabilitySeq.current[index] !== seq) return;
+        if (availabilitySeq.current[uid] !== seq) return;
         setLines((prev) =>
-          prev.map((l, i) => (i === index ? { ...l, availability, checking: false } : l)),
+          prev.map((l) => (l.uid === uid ? { ...l, availability, checking: false } : l)),
         );
-      } catch {
-        if (availabilitySeq.current[index] !== seq) return;
+      } catch (err: unknown) {
+        if (availabilitySeq.current[uid] !== seq) return;
+        if (ticketMode && isQrUnauthorizedError(err)) {
+          setError(QR_SESSION_EXPIRED_MESSAGE);
+        }
         setLines((prev) =>
-          prev.map((l, i) => (i === index ? { ...l, availability: null, checking: false } : l)),
+          prev.map((l) => (l.uid === uid ? { ...l, availability: null, checking: false } : l)),
         );
       }
     },
-    [fromTime, toTime, rangeValid, api],
+    [fromTime, toTime, rangeValid, api, ticketMode],
   );
 
-  // Đổi khoảng thời gian là mọi dòng phải hỏi lại: số khả dụng chỉ có nghĩa trong đúng khoảng đó.
+  // Đổi khoảng thời gian hoặc danh sách model sao chép là tự động kiểm tra khả dụng ngay
   useEffect(() => {
-    lines.forEach((l, i) => refreshLine(i, l.modelId, l.quantity));
+    lines.forEach((l) => {
+      void refreshLine(l.uid, l.modelId, l.quantity);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshLine]);
 
-  const setLine = (index: number, patch: Partial<Line>) => {
-    setLines((prev) => prev.map((l, i) => (i === index ? { ...l, ...patch } : l)));
-    const next = { ...lines[index], ...patch };
-    refreshLine(index, next.modelId, next.quantity);
+  const setLine = (uid: string, patch: Partial<Omit<Line, 'uid'>>) => {
+    const current = lines.find((l) => l.uid === uid);
+    if (!current) return;
+    const next = { ...current, ...patch };
+    setLines((prev) => prev.map((l) => (l.uid === uid ? next : l)));
+    if ('modelId' in patch || 'quantity' in patch) {
+      void refreshLine(uid, next.modelId, next.quantity);
+    }
   };
 
-  const addLine = () =>
-    setLines((prev) => [...prev, { modelId: '', quantity: 1, availability: null, checking: false }]);
+  const addLine = () => setLines((prev) => [...prev, makeLine()]);
 
-  const removeLine = (index: number) =>
-    setLines((prev) => (prev.length === 1 ? prev : prev.filter((_, i) => i !== index)));
+  const removeLine = (uid: string) => {
+    delete availabilitySeq.current[uid];
+    setLines((prev) => (prev.length === 1 ? prev : prev.filter((l) => l.uid !== uid)));
+  };
+
+  const applyShiftPreset = (presetFrom: string, presetTo: string) => {
+    setError('');
+    setFromTime(presetFrom);
+    setToTime(presetTo);
+  };
 
   const filledLines = lines.filter((l) => l.modelId);
   const totalUnits = filledLines.reduce((sum, l) => sum + l.quantity, 0);
@@ -194,12 +361,19 @@ export default function NewRequestPage() {
     !!project.trim() && !!place.trim() && rangeValid && allLinesHaveEnough(lines) && !submitting;
 
   const onSubmit = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setError('');
     setSubmitting(true);
     try {
       const photoIds: string[] = [];
       for (const p of photos) {
+        if (p.uploadedId) {
+          photoIds.push(p.uploadedId);
+          continue;
+        }
         const saved = await api.uploadRequestPhoto(p.file);
+        p.uploadedId = saved.id;
         photoIds.push(saved.id);
       }
 
@@ -209,17 +383,28 @@ export default function NewRequestPage() {
         purpose,
         fromTime: new Date(fromTime).toISOString(),
         toTime: new Date(toTime).toISOString(),
-        lines: filledLines.map((l) => ({ modelId: l.modelId, quantity: l.quantity })),
+        lines: filledLines.map((l) => ({
+          modelId: l.modelId,
+          quantity: l.quantity,
+          ...(l.note?.trim() ? { note: l.note.trim() } : {}),
+        })),
         note: note.trim() || undefined,
         photoIds: photoIds.length > 0 ? photoIds : undefined,
       });
+
+      if (ticketMode) {
+        clearQrBorrowDraft();
+      }
       if (onCreated) onCreated(created.request_code);
       else router.push(`/dashboard/equipment/borrow-history?created=${created.request_code}`);
     } catch (e: unknown) {
-      setError(
-        apiErrorMessage(e, 'Gửi phiếu không thành công.'),
-      );
+      if (ticketMode && isQrUnauthorizedError(e)) {
+        setError(QR_SESSION_EXPIRED_MESSAGE);
+      } else {
+        setError(apiErrorMessage(e, 'Gửi phiếu không thành công.'));
+      }
     } finally {
+      busyRef.current = false;
       setSubmitting(false);
     }
   };
@@ -246,22 +431,43 @@ export default function NewRequestPage() {
           )}
         </header>
 
-        {/* THÔNG BÁO KHI VÀO QUA MÃ QR TRÊN ĐIỆN THOẠI */}
         {fromQr && (
           <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50/95 p-3.5 text-xs text-blue-900 shadow-2xs dark:border-blue-500/30 dark:bg-blue-950/20 dark:text-blue-300 flex items-center gap-2.5">
             <span className="text-2xl">📱</span>
             <div>
               <strong className="block font-bold">Chế độ tạo phiếu mượn trên điện thoại</strong>
               <span>
-                Bạn có thể bấm nút <b>"📷 Chụp ảnh bằng Camera"</b> ở phần đính kèm ảnh bên dưới để chụp trực tiếp thiết bị và phụ kiện tại chỗ!
+                Bạn có thể bấm nút <b>&quot;📷 Chụp ảnh bằng Camera&quot;</b> ở phần đính kèm ảnh bên dưới để chụp trực tiếp thiết bị và phụ kiện tại chỗ!
               </span>
             </div>
           </div>
         )}
 
-        {/* THÔNG TIN DANH TÍNH NGƯỜI MƯỢN */}
+        {infoBanner && (
+          <div
+            className={`mb-4 flex items-start justify-between gap-3 rounded-xl border p-3.5 text-xs shadow-2xs ${
+              infoBanner.tone === 'warn'
+                ? 'border-amber-200 bg-amber-50/95 text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-200'
+                : 'border-emerald-200 bg-emerald-50/95 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/20 dark:text-emerald-200'
+            }`}
+          >
+            <span>
+              {infoBanner.tone === 'warn' ? '⚠️ ' : '🔁 '}
+              {infoBanner.text}
+            </span>
+            <button
+              type="button"
+              onClick={() => setInfoBanner(null)}
+              aria-label="Đóng thông báo"
+              className="grid h-6 w-6 shrink-0 place-items-center rounded opacity-70 hover:opacity-100"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {creator?.fullName && (
-          <div className="mb-4 flex items-center justify-between rounded-xl bg-slate-100/90 px-3.5 py-2 text-xs text-slate-700 border border-slate-200 dark:bg-white/[0.04] dark:border-white/[0.08] dark:text-slate-300">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100/90 px-3.5 py-2 text-xs text-slate-700 border border-slate-200 dark:bg-white/[0.04] dark:border-white/[0.08] dark:text-slate-300">
             <div className="flex items-center gap-2">
               <span>👤</span>
               <span>
@@ -294,7 +500,6 @@ export default function NewRequestPage() {
               />
             </label>
 
-            {/* Mục đích quyết định SỐ CẤP DUYỆT nên đặt ngay trước địa điểm, không giấu cuối form. */}
             <fieldset className="block">
               <legend className={labelClass}>
                 Mục đích mượn <em className="not-italic text-red-600">*</em>
@@ -349,19 +554,44 @@ export default function NewRequestPage() {
               />
             </label>
 
-            {/* Bộ chọn tự vẽ thay cho `datetime-local`: lịch của trình duyệt chỉ có ngày, không
-                có đồng hồ, nên người dùng tưởng màn hình không cho chọn giờ và để nguyên 00:00 —
-                trong khi giờ nhận/trả quyết định cả phép tính khả dụng lẫn hạn trả của phiếu. */}
-            <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
-              <div className="block">
-                <span className={labelClass}>Thời điểm nhận</span>
-                <DateTimePicker className="mt-2" value={fromTime} onChange={setFromTime} />
+            {/* DẢI CHIP CHỌN NHANH CA QUAY 1 CHẠM */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  ⚡ Chọn nhanh ca quay:
+                </span>
+                {quickShiftPresets.map((preset) => {
+                  const isActive =
+                    fromTime === preset.fromTime && toTime === preset.toTime;
+                  return (
+                    <button
+                      key={preset.key}
+                      type="button"
+                      onClick={() => applyShiftPreset(preset.fromTime, preset.toTime)}
+                      className={`rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                        isActive
+                          ? 'border-blue-600 bg-blue-600 text-white shadow-2xs'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-blue-500/10 dark:hover:text-blue-300'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
               </div>
-              <div className="block">
-                <span className={labelClass}>Thời điểm trả</span>
-                <DateTimePicker className="mt-2" value={toTime} onChange={setToTime} />
+
+              <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
+                <div className="block">
+                  <span className={labelClass}>Thời điểm nhận</span>
+                  <DateTimePicker className="mt-2" value={fromTime} onChange={setFromTime} />
+                </div>
+                <div className="block">
+                  <span className={labelClass}>Thời điểm trả</span>
+                  <DateTimePicker className="mt-2" value={toTime} onChange={setToTime} />
+                </div>
               </div>
             </div>
+
             {timeProblem && (
               <p className="text-sm font-semibold text-red-600 dark:text-red-400">{timeProblem}</p>
             )}
@@ -383,7 +613,7 @@ export default function NewRequestPage() {
               </label>
 
               <div className="mt-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className={labelClass}>Ảnh đính kèm từ người mượn (Tùy chọn)</span>
                     <span className={hintClass}>
@@ -396,7 +626,9 @@ export default function NewRequestPage() {
                     accept="image/*"
                     multiple
                     className="hidden"
-                    onChange={(e) => onPickPhotos(e.target.files)}
+                    onChange={(e) => {
+                      void onPickPhotos(e.target.files);
+                    }}
                   />
                   <input
                     ref={cameraInputRef}
@@ -404,7 +636,9 @@ export default function NewRequestPage() {
                     accept="image/*"
                     capture="environment"
                     className="hidden"
-                    onChange={(e) => onPickPhotos(e.target.files)}
+                    onChange={(e) => {
+                      void onPickPhotos(e.target.files);
+                    }}
                   />
                   {photos.length < 5 && (
                     <div className="flex flex-wrap items-center gap-2">
@@ -434,13 +668,15 @@ export default function NewRequestPage() {
                           >
                             🖼️ Thêm ảnh từ máy tính
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setQrModalOpen(true)}
-                            className="flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 shadow-2xs hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300 transition-all"
-                          >
-                            <span>📱</span> Quét QR để chụp bằng điện thoại
-                          </button>
+                          {!ticketMode && (
+                            <button
+                              type="button"
+                              onClick={() => setQrModalOpen(true)}
+                              className="flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 shadow-2xs hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300 transition-all"
+                            >
+                              <span>📱</span> Quét QR để chụp bằng điện thoại
+                            </button>
+                          )}
                         </>
                       )}
                     </div>
@@ -451,9 +687,10 @@ export default function NewRequestPage() {
                   <div className="mt-3 flex flex-wrap gap-3">
                     {photos.map((p, idx) => (
                       <div
-                        key={idx}
+                        key={p.previewUrl || idx}
                         className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-white/10 dark:bg-slate-800"
                       >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={p.previewUrl}
                           alt={p.name}
@@ -476,8 +713,8 @@ export default function NewRequestPage() {
           </div>
         </section>
 
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]">
-          <div className="flex items-center justify-between border-b border-slate-100 p-5 dark:border-white/[0.06]">
+        <section className="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-5 dark:border-white/[0.06]">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
               Thiết bị cần mượn
             </h2>
@@ -493,27 +730,35 @@ export default function NewRequestPage() {
                 : null;
               const model = models.find((m) => m.id === line.modelId);
               const options = selectableModels(models, lineModelIds, i);
+              const modelSelectOptions = [
+                { value: '', label: '— Chọn model thiết bị —' },
+                ...options.map((m) => ({
+                  value: m.id,
+                  label: `${m.name} · ${m.categoryName} (${m.totalUnits} máy)`,
+                })),
+              ];
               return (
-                <div key={i} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_13rem_2.5rem]">
-                  <select
-                    className={inputClass}
+                <div
+                  key={line.uid}
+                  className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_13rem_2.5rem]"
+                >
+                  <FilterSelect
+                    searchable
+                    searchPlaceholder="Gõ tên model hoặc danh mục..."
+                    placeholder="— Chọn model thiết bị —"
                     value={line.modelId}
-                    onChange={(e) => setLine(i, { modelId: e.target.value })}
-                  >
-                    <option value="">— Chọn model —</option>
-                    {options.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} · {m.categoryName} ({m.totalUnits} máy)
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setLine(line.uid, { modelId: val })}
+                    options={modelSelectOptions}
+                    className="w-full"
+                    triggerClassName="w-full h-[38px] rounded-lg [&_span]:max-w-none"
+                  />
                   <input
                     type="number"
                     min={1}
                     className={inputClass}
                     value={line.quantity}
                     onChange={(e) =>
-                      setLine(i, { quantity: Math.max(1, Number(e.target.value) || 1) })
+                      setLine(line.uid, { quantity: Math.max(1, Number(e.target.value) || 1) })
                     }
                   />
                   <div className="flex items-center">
@@ -540,9 +785,9 @@ export default function NewRequestPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => removeLine(i)}
+                    onClick={() => removeLine(line.uid)}
                     disabled={lines.length === 1}
-                    className="h-9 rounded-lg border border-slate-300 text-slate-400 hover:border-red-300 hover:text-red-600 disabled:opacity-40 dark:border-white/[0.12]"
+                    className="h-[38px] rounded-lg border border-slate-300 text-slate-400 hover:border-red-300 hover:text-red-600 disabled:opacity-40 dark:border-white/[0.12]"
                     title="Xoá dòng"
                   >
                     ×
@@ -605,7 +850,10 @@ export default function NewRequestPage() {
           )}
 
           {error && (
-            <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+            <p
+              role="alert"
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"
+            >
               {error}
             </p>
           )}
@@ -621,7 +869,6 @@ export default function NewRequestPage() {
         </div>
       </aside>
 
-      {/* MODAL QUÉT MÃ QR TẠO PHIẾU BẰNG ĐIỆN THOẠI */}
       {!ticketMode && qrModalOpen && (
         <MobileBorrowQRModal
           open={qrModalOpen}
@@ -629,5 +876,13 @@ export default function NewRequestPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function NewRequestPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Đang tải…</div>}>
+      <NewRequestPageInner />
+    </Suspense>
   );
 }

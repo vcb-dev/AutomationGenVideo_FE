@@ -69,6 +69,15 @@ export const INSPECT_RESULT_OPTIONS: InspectResultOption[] = [
 /** Tình trạng còn cho về kệ được. */
 export const SHELF_READY_CONDITIONS = ['GOOD', 'USED'];
 
+/** Nhãn tiếng Việt rõ nghĩa cho ô chọn tình trạng sau kiểm tra (không kèm mã enum tiếng Anh). */
+export const INSPECTION_CONDITION_OPTIONS: { value: string; label: string }[] = [
+  { value: 'GOOD', label: 'Tốt (Mới)' },
+  { value: 'USED', label: 'Đã qua sử dụng' },
+  { value: 'NEEDS_CHECK', label: 'Cần kiểm tra' },
+  { value: 'IN_MAINTENANCE', label: 'Đang bảo trì' },
+  { value: 'BROKEN', label: 'Hỏng' },
+];
+
 /**
  * Tình trạng điền sẵn theo kết luận, người kiểm tra vẫn sửa được.
  *

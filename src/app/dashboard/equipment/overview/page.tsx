@@ -73,14 +73,14 @@ export default function EquipmentOverviewPage() {
               label="Bảo trì hoặc hỏng"
               value={summary.maintenance}
               tone="maint"
-              href="/dashboard/equipment?status=UNDER_MAINTENANCE"
+              href="/dashboard/equipment?status=UNDER_MAINTENANCE,BROKEN"
             />
             <KpiCard
               label="Chờ kiểm tra"
               value={summary.pendingCheck}
               tone="bad"
               hint="chưa cho mượn được"
-              href="/dashboard/equipment?status=PENDING_INSPECTION"
+              href="/dashboard/equipment?status=PENDING_INSPECTION,POST_RETURN_CHECK"
             />
           </div>
 

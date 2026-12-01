@@ -2,6 +2,8 @@ import {
   statusLabel,
   conditionLabel,
   conditionOptionsFor,
+  matchesStatusFilter,
+  STATUS_GROUP_FILTER_OPTIONS,
   STATUS_OPTIONS,
   CONDITION_OPTIONS,
 } from '../status-label';
@@ -95,5 +97,16 @@ describe('conditionOptionsFor', () => {
     for (const option of conditionOptionsFor('USED')) {
       expect(option.label).not.toMatch(/^[A-Z_]+$/);
     }
+  });
+});
+
+describe('matchesStatusFilter & STATUS_GROUP_FILTER_OPTIONS', () => {
+  it('hỗ trợ lọc nhóm trạng thái phân tách bằng dấu phẩy từ thẻ KPI /overview', () => {
+    expect(STATUS_GROUP_FILTER_OPTIONS).toHaveLength(2);
+    expect(matchesStatusFilter('UNDER_MAINTENANCE', 'UNDER_MAINTENANCE,BROKEN')).toBe(true);
+    expect(matchesStatusFilter('BROKEN', 'UNDER_MAINTENANCE,BROKEN')).toBe(true);
+    expect(matchesStatusFilter('AVAILABLE', 'UNDER_MAINTENANCE,BROKEN')).toBe(false);
+    expect(matchesStatusFilter('POST_RETURN_CHECK', 'PENDING_INSPECTION,POST_RETURN_CHECK')).toBe(true);
+    expect(matchesStatusFilter('AVAILABLE', '')).toBe(true);
   });
 });

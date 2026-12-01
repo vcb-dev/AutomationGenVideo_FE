@@ -13,6 +13,7 @@ export interface RequestLine {
   model_id: string;
   quantity: number;
   status: string;
+  note?: string | null;
   model: {
     id: string;
     name: string;
@@ -175,7 +176,9 @@ export interface PendingReturnUnit {
   asset_id: string;
   condition: string;
   asset: Asset & { model: { id: string; name: string; accessories: Accessory[] } };
-  photos: { id: string; storage_key: string }[];
+  photos: { id: string; storage_key: string; url?: string }[];
+  /** Mảng URL ảnh lúc bàn giao đã ký từ BE để đối chiếu vết trầy tại bàn */
+  handover_photo_urls?: string[];
   accessories: { accessory_id: string; is_present: boolean }[];
 }
 

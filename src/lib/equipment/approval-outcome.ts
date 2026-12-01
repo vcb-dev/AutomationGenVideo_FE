@@ -10,6 +10,8 @@
  * duyệt hỏng — đúng cái đang xảy ra trước khi có hàm này.
  */
 
+import { requestStatusBadge } from './request-status';
+
 export interface DecidedRequest {
   id: string;
   request_code: string;
@@ -56,6 +58,6 @@ export function approvalOutcome(request: DecidedRequest): ApprovalOutcome {
 
   return {
     kind: 'unknown',
-    message: `Phiếu ${request.request_code} đang ở trạng thái ${request.status}.`,
+    message: `Phiếu ${request.request_code} đang ở trạng thái ${requestStatusBadge(request.status).label}.`,
   };
 }

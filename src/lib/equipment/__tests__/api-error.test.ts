@@ -95,4 +95,17 @@ describe('apiErrorMessage — máy chủ không phản hồi', () => {
   it('Error thường không bị nhận nhầm thành lỗi mạng', () => {
     expect(apiErrorMessage(new Error('Network Error'), 'dự phòng')).toBe('dự phòng');
   });
+
+  it('dịch chuỗi thô "Network Error" và "timeout of ...ms exceeded" sang tiếng Việt chuẩn', () => {
+    expect(
+      apiErrorMessage({ response: { status: 502, data: { message: 'Network Error' } } }, 'dự phòng'),
+    ).toMatch(/không kết nối được máy chủ/i);
+
+    expect(
+      apiErrorMessage(
+        loiMang({ message: 'timeout of 45000ms exceeded' }),
+        'dự phòng',
+      ),
+    ).toMatch(/quá lâu/i);
+  });
 });

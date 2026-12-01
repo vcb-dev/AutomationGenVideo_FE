@@ -1,4 +1,14 @@
-import { QrTicketSession, createTicketClient, fetchQrCodeStatus, loadTicketSession, saveTicketSession } from '../qr-ticket';
+import {
+  QR_TICKET_TIMEOUT_MS,
+  QrTicketSession,
+  createTicketClient,
+  fetchQrCodeStatus,
+  formatTicketCountdown,
+  getTicketRemainingSeconds,
+  isQrUnauthorizedError,
+  loadTicketSession,
+  saveTicketSession,
+} from '../qr-ticket';
 import { apiClient } from '../../api-client';
 
 jest.mock('../../api-client', () => ({
@@ -33,15 +43,28 @@ describe('Vé tạo phiếu lưu trong tab', () => {
 });
 
 describe('createTicketClient', () => {
-  it('gắn vé vào Bearer, không gửi cookie, dùng chung base URL với apiClient', () => {
+  it('gắn vé vào Bearer, không gửi cookie, dùng chung base URL với apiClient và có timeout 45s', () => {
     const client = createTicketClient('t1');
     expect(client.defaults.headers.Authorization).toBe('Bearer t1');
     expect(client.defaults.withCredentials).toBe(false);
     expect(client.defaults.baseURL).toBe('https://api.test/api');
+    expect(client.defaults.timeout).toBe(QR_TICKET_TIMEOUT_MS);
+    expect(client.defaults.timeout).toBe(45_000);
   });
 
   it('chưa có vé thì không có header Authorization', () => {
     expect(createTicketClient().defaults.headers.Authorization).toBeUndefined();
+  });
+
+  it('tính bộ đếm ngược thời gian còn lại và nhận diện lỗi 401 hết hạn vé QR', () => {
+    expect(getTicketRemainingSeconds(new Date(NOW + 95_400).toISOString(), NOW)).toBe(95);
+    expect(formatTicketCountdown(95)).toBe('01:35');
+    expect(getTicketRemainingSeconds(new Date(NOW - 5_000).toISOString(), NOW)).toBe(0);
+    expect(formatTicketCountdown(0)).toBe('00:00');
+
+    expect(isQrUnauthorizedError({ response: { status: 401 } })).toBe(true);
+    expect(isQrUnauthorizedError({ response: { status: 500 } })).toBe(false);
+    expect(isQrUnauthorizedError(new Error('Network Error'))).toBe(false);
   });
 });
 

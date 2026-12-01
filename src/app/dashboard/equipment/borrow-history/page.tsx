@@ -39,11 +39,13 @@ import {
   openIncidentCount,
 } from '@/lib/equipment/extension-incident-helpers';
 import { DatePicker } from '@/components/ui/DatePicker';
+import FilterSelect from '@/app/dashboard/externalChannels/components/FilterSelect';
 import dynamic from 'next/dynamic';
 import { EquipmentAlertBanner } from '@/components/equipment/EquipmentAlertBanner';
 import { useAuthStore } from '@/store/auth-store';
 import { canManageCatalog } from '@/lib/equipment/catalog-permissions';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 import {
   DEFAULT_BORROW_LOG_VIEW,
   HOLDING_STATUSES,
@@ -195,11 +197,20 @@ function BorrowHistoryLogPageInner() {
   const [rejectingExtension, setRejectingExtension] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [decidingExtension, setDecidingExtension] = useState(false);
+  const decidingExtRef = useRef(false);
   const [cancelling, setCancelling] = useState(false);
+  const cancellingRef = useRef(false);
   const [deletingRequest, setDeletingRequest] = useState<BorrowRequest | null>(null);
   const [deleting, setDeleting] = useState(false);
   const deletingRef = useRef(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+
+  const { onBackdropClick: onDetailBackdropClick } = useEquipmentModal({
+    open: Boolean(selectedRequest && !confirmingCancel && !deletingRequest && !resolvingIncident),
+    busy: cancelling || decidingExtension,
+    allowBackdropClose: true,
+    onClose: () => setSelectedRequest(null),
+  });
 
   // Mỗi lần tải mang một số thứ tự; chỉ lần mới nhất được ghi vào màn hình. Không có thì lượt tải
   // cũ (lúc thông tin đăng nhập chưa kịp nạp, hay trước khi đổi tab) về sau và đè lên dữ liệu đúng.
@@ -295,6 +306,8 @@ function BorrowHistoryLogPageInner() {
   }, [load]);
 
   const cancel = async (request: BorrowRequest) => {
+    if (cancellingRef.current) return;
+    cancellingRef.current = true;
     setCancelling(true);
     setModalError('');
     setNotice(null);
@@ -308,11 +321,14 @@ function BorrowHistoryLogPageInner() {
       setConfirmingCancel(null);
       setModalError(apiErrorMessage(e, 'Không huỷ được phiếu.'));
     } finally {
+      cancellingRef.current = false;
       setCancelling(false);
     }
   };
 
   const handleDecideExtension = async (request: BorrowRequest, decision: 'APPROVED' | 'REJECTED') => {
+    if (decidingExtRef.current) return;
+    decidingExtRef.current = true;
     setDecidingExtension(true);
     setModalError('');
     setNotice(null);
@@ -332,6 +348,7 @@ function BorrowHistoryLogPageInner() {
     } catch (e: unknown) {
       setModalError(apiErrorMessage(e, 'Không xử lý được quyết định gia hạn.'));
     } finally {
+      decidingExtRef.current = false;
       setDecidingExtension(false);
     }
   };
@@ -545,7 +562,8 @@ function BorrowHistoryLogPageInner() {
                 url.searchParams.delete('created');
                 window.history.replaceState({}, '', url.toString());
               }}
-              className="grid h-7 w-7 place-items-center rounded-lg text-emerald-700 hover:bg-emerald-100 hover:text-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-500/20 transition-colors cursor-pointer"
+              aria-label="Đóng thông báo"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-emerald-700 hover:bg-emerald-100 hover:text-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-500/20 transition-colors cursor-pointer"
               title="Đóng thông báo"
             >
               ✕
@@ -693,19 +711,16 @@ function BorrowHistoryLogPageInner() {
 
             {/* BỘ LỌC TRẠNG THÁI */}
             <div>
-              <select
-                className={cn(inputClass, 'w-full')}
+              <FilterSelect
                 value={status}
-                onChange={(e) => changeFilter(() => setStatus(e.target.value))}
-              >
-                {(viewMode === 'ASSET' ? ASSET_STATUS_OPTIONS : REQUEST_STATUS_OPTIONS).map(
-                  (o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ),
-                )}
-              </select>
+                onChange={(val) => changeFilter(() => setStatus(val))}
+                options={viewMode === 'ASSET' ? ASSET_STATUS_OPTIONS : REQUEST_STATUS_OPTIONS}
+                placeholder={
+                  viewMode === 'ASSET' ? '⚡ Tất cả trạng thái' : '⚡ Tất cả trạng thái phiếu'
+                }
+                className="w-full"
+                triggerClassName="w-full h-[38px] rounded-xl [&_span]:max-w-none"
+              />
             </div>
 
             {/* KHOẢNG NGÀY: TỪ */}
@@ -975,8 +990,16 @@ function BorrowHistoryLogPageInner() {
                               </div>
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
+                              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                <Link
+                                  href={`/dashboard/equipment/new-request?clone=${encodeURIComponent(req.id)}`}
+                                  title="Tạo phiếu mới với cùng bộ thiết bị này"
+                                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-500/25 dark:bg-blue-500/10 dark:text-blue-300 transition-colors"
+                                >
+                                  <span>🔁</span> Mượn lại
+                                </Link>
                                 <button
+                                  type="button"
                                   onClick={() => setSelectedRequest(req)}
                                   className="rounded-lg border border-slate-200 min-h-9 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-600 dark:border-white/[0.1] dark:text-slate-300 dark:hover:bg-blue-500/10 dark:hover:text-blue-400 transition-colors"
                                 >
@@ -984,9 +1007,10 @@ function BorrowHistoryLogPageInner() {
                                 </button>
                                 {canDeleteRequest(req, { isCatalogManager: isManager }) && (
                                   <button
+                                    type="button"
                                     onClick={() => setDeletingRequest(req)}
                                     title={`Xoá phiếu ${req.request_code}`}
-                                    className="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10 transition-colors"
+                                    className="rounded-lg border border-red-200 min-h-9 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10 transition-colors"
                                   >
                                     Xoá
                                   </button>
@@ -1006,15 +1030,23 @@ function BorrowHistoryLogPageInner() {
 
         {/* MODAL XEM NHANH CHI TIẾT PHIẾU MƯỢN */}
         {selectedRequest && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm">
-            <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto break-words rounded-2xl bg-white p-5 shadow-xl dark:bg-slate-900 border border-slate-200 dark:border-white/[0.1]">
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm"
+            onClick={onDetailBackdropClick}
+          >
+            <div
+              className="max-h-[90vh] w-full max-w-lg overflow-y-auto break-words rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-white/[0.1] dark:bg-slate-900"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-white/[0.06]">
                 <h3 className="font-bold text-base text-slate-900 dark:text-white">
                   Chi tiết phiếu mượn: {selectedRequest.request_code}
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setSelectedRequest(null)}
-                  className="rounded-lg p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                  aria-label="Đóng"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-white/[0.08] dark:hover:text-white"
                 >
                   ✕
                 </button>
@@ -1103,11 +1135,45 @@ function BorrowHistoryLogPageInner() {
                   </div>
                 </div>
 
-                {/* THÔNG TIN GHI CHÚ TỪ NGƯỜI TẠO NẾU CÓ */}
-                {selectedRequest.note && (
+                {/* THÔNG TIN GHI CHÚ & ẢNH ĐÍNH KÈM TỪ NGƯỜI TẠO NẾU CÓ */}
+                {(selectedRequest.note || (selectedRequest.photos && selectedRequest.photos.length > 0)) && (
                   <div className="rounded-xl bg-slate-50 p-2.5 border border-slate-200 dark:bg-white/[0.03] dark:border-white/[0.08]">
-                    <span className="block text-[11px] font-semibold text-slate-500">Ghi chú mượn:</span>
-                    <p className="text-xs text-slate-800 dark:text-slate-200 mt-0.5">{selectedRequest.note}</p>
+                    {selectedRequest.note && (
+                      <>
+                        <span className="block text-[11px] font-semibold text-slate-500">Ghi chú mượn:</span>
+                        <p className="text-xs text-slate-800 dark:text-slate-200 mt-0.5 whitespace-pre-wrap">
+                          {selectedRequest.note}
+                        </p>
+                      </>
+                    )}
+                    {selectedRequest.photos && selectedRequest.photos.length > 0 && (
+                      <div className={selectedRequest.note ? 'mt-2.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.06]' : ''}>
+                        <span className="block text-[11px] font-semibold text-slate-500 mb-1.5">
+                          Ảnh đính kèm ({selectedRequest.photos.length}):
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {selectedRequest.photos.map((src, idx) => {
+                            const fullUrl = photoSrc(src);
+                            return (
+                              <a
+                                key={`${src}-${idx}`}
+                                href={fullUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="group block h-16 w-16 overflow-hidden rounded-lg border border-slate-200 bg-white hover:ring-2 hover:ring-blue-500 dark:border-white/[0.1] dark:bg-slate-800"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={fullUrl}
+                                  alt={`Ảnh phiếu ${selectedRequest.request_code} #${idx + 1}`}
+                                  className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                                />
+                              </a>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1239,9 +1305,17 @@ function BorrowHistoryLogPageInner() {
                 )}
               </div>
 
-              {/* NÚT THAO TÁC SỰ CỐ & GIA HẠN KHI ĐANG MƯỢN */}
+              {/* NÚT THAO TÁC NHẬN TRẢ, SỰ CỐ & GIA HẠN KHI ĐANG MƯỢN */}
               {HOLDING_STATUSES.includes(selectedRequest.status) && (
                 <div className="mt-4 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-white/[0.08]">
+                  {isManager && (
+                    <Link
+                      href={`/dashboard/equipment/returns?request=${encodeURIComponent(selectedRequest.id)}`}
+                      className="flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 transition-colors"
+                    >
+                      <span>📦</span> Nhận trả ngay →
+                    </Link>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1309,19 +1383,29 @@ function BorrowHistoryLogPageInner() {
                 </p>
               )}
 
-              <div className="mt-5 flex items-center justify-between">
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={`/dashboard/equipment/new-request?clone=${encodeURIComponent(selectedRequest.id)}`}
+                    className="flex items-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300 transition-all"
+                  >
+                    <span>🔁</span> Mượn lại bộ này
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const req = selectedRequest;
+                      setSelectedRequest(null);
+                      setPrintingRequest(req);
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 active:scale-95 transition-all"
+                  >
+                    <span>🖨️</span>
+                    In phiếu mượn
+                  </button>
+                </div>
                 <button
-                  onClick={() => {
-                    const req = selectedRequest;
-                    setSelectedRequest(null);
-                    setPrintingRequest(req);
-                  }}
-                  className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 active:scale-95 transition-all"
-                >
-                  <span>🖨️</span>
-                  In phiếu mượn (A4 / Mọi khổ)
-                </button>
-                <button
+                  type="button"
                   onClick={() => setSelectedRequest(null)}
                   className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-slate-200"
                 >

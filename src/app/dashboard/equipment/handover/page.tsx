@@ -14,7 +14,7 @@ import {
   fetchHandoverSheet,
   fetchRequests,
 } from '@/lib/equipment/request-api';
-import { handoverReadiness } from '@/lib/equipment/handover-readiness';
+import { findDuplicateAssignedAssets, handoverReadiness } from '@/lib/equipment/handover-readiness';
 import { ConditionDot } from '@/components/equipment/ConditionDot';
 import { StepBar } from '@/components/equipment/StepBar';
 import { WorkflowSuccessModal } from '@/components/equipment/WorkflowSuccessModal';
@@ -64,6 +64,9 @@ function HandoverPageInner() {
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const busyRef = useRef(false);
+  const quickAddBusyRef = useRef(false);
+  const loadSeq = useRef(0);
   const [printing, setPrinting] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
@@ -72,6 +75,7 @@ function HandoverPageInner() {
   const [quickAddError, setQuickAddError] = useState<Record<number, string>>({});
 
   const loadRequest = useCallback(async (detail: BorrowRequest) => {
+    const seq = ++loadSeq.current;
     setError('');
     try {
       setRequest(detail);
@@ -79,7 +83,6 @@ function HandoverPageInner() {
       setConfirmed(false);
       setReceivedBy(detail.owner_name || '');
 
-      // Ảnh người mượn chỉ để xem trước; máy không có ảnh riêng thì BE tự dùng chính ảnh này làm chứng cứ
       setCommonPhotos(
         (detail.photos ?? []).map((src, idx) => ({
           previewUrl: photoSrc(src),
@@ -90,6 +93,7 @@ function HandoverPageInner() {
 
       if (detail.status === 'PREPARING') {
         const sheet = await fetchHandoverSheet(detail.id);
+        if (seq !== loadSeq.current) return;
         setUnits(
           sheet.units.map((u: HandoverSheetUnit) => ({
             assetId: u.asset.id,
@@ -106,19 +110,12 @@ function HandoverPageInner() {
           })),
         );
       } else {
-        // Phiếu mới duyệt xong (APPROVED) — tải danh sách máy khả dụng để gán và bàn giao luôn
         const newUnits: UnitForm[] = [];
-        // Máy đã chọn cho dòng trước KHÔNG được chọn lại cho dòng sau.
-        //
-        // Hai chỗ cùng sinh ra trùng lặp: phiếu có hai dòng cùng một model thì cả hai dòng đều
-        // hỏi và nhận về đúng danh sách máy rảnh như nhau; còn trong một dòng thì `|| assignable[0]`
-        // lặp lại chiếc đầu tiên mỗi khi hết máy. Cả hai đều khiến bước gán serial bị BE từ chối
-        // bằng "Một máy được gán cho nhiều dòng trong cùng phiếu", và người dùng không hiểu vì sao
-        // vì màn hình vừa tự điền sẵn cho họ.
         const pickedAssetIds = new Set<string>();
         const assignableByLine = await Promise.all(
           detail.lines.map((line) => fetchAssignableAssets(line.id).catch(() => [] as Asset[])),
         );
+        if (seq !== loadSeq.current) return;
         for (let lineIndex = 0; lineIndex < detail.lines.length; lineIndex++) {
           const line = detail.lines[lineIndex];
           const assignable = assignableByLine[lineIndex];
@@ -158,6 +155,7 @@ function HandoverPageInner() {
         setUnits(newUnits);
       }
     } catch (e: unknown) {
+      if (seq !== loadSeq.current) return;
       setError(apiErrorMessage(e, 'Không đọc được thông tin phiếu mượn.'));
     }
   }, []);
@@ -216,25 +214,32 @@ function HandoverPageInner() {
   const onPickUnitPhotos = async (index: number, files: FileList | null) => {
     if (!files?.length) return;
     const picked = Array.from(files);
+    setError('');
     const newItems: PhotoItem[] = [];
     for (const f of picked) {
-      const compressed = await compressImage(f).catch(() => f);
-      newItems.push({
-        file: compressed,
-        previewUrl: URL.createObjectURL(compressed),
-        name: f.name,
-      });
+      try {
+        const compressed = await compressImage(f);
+        newItems.push({
+          file: compressed,
+          previewUrl: URL.createObjectURL(compressed),
+          name: compressed.name,
+        });
+      } catch (err: unknown) {
+        setError(apiErrorMessage(err, 'Ảnh bàn giao không hợp lệ.'));
+      }
     }
-    setUnits((prev) =>
-      prev.map((u, i) =>
-        i === index
-          ? {
-              ...u,
-              photos: [...(u.photos || []), ...newItems],
-            }
-          : u,
-      ),
-    );
+    if (newItems.length > 0) {
+      setUnits((prev) =>
+        prev.map((u, i) =>
+          i === index
+            ? {
+                ...u,
+                photos: [...(u.photos || []), ...newItems],
+              }
+            : u,
+        ),
+      );
+    }
   };
 
   const removeUnitPhoto = (unitIndex: number, photoIndex: number) => {
@@ -256,17 +261,24 @@ function HandoverPageInner() {
   const onPickCommonPhotos = async (files: FileList | null) => {
     if (!files?.length) return;
     const picked = Array.from(files);
+    if (commonFileInputRef.current) commonFileInputRef.current.value = '';
+    setError('');
     const newItems: PhotoItem[] = [];
     for (const f of picked) {
-      const compressed = await compressImage(f).catch(() => f);
-      newItems.push({
-        file: compressed,
-        previewUrl: URL.createObjectURL(compressed),
-        name: f.name,
-      });
+      try {
+        const compressed = await compressImage(f);
+        newItems.push({
+          file: compressed,
+          previewUrl: URL.createObjectURL(compressed),
+          name: compressed.name,
+        });
+      } catch (err: unknown) {
+        setError(apiErrorMessage(err, 'Ảnh bàn giao không hợp lệ.'));
+      }
     }
-    setCommonPhotos((prev) => [...prev, ...newItems]);
-    if (commonFileInputRef.current) commonFileInputRef.current.value = '';
+    if (newItems.length > 0) {
+      setCommonPhotos((prev) => [...prev, ...newItems]);
+    }
   };
 
   const removeCommonPhoto = (index: number) => {
@@ -278,6 +290,7 @@ function HandoverPageInner() {
   };
 
   const handleQuickAddAsset = async (index: number) => {
+    if (quickAddBusyRef.current) return;
     const targetUnit = units[index];
     const serial = quickSerials[index]?.trim();
     if (!targetUnit || !serial) return;
@@ -285,6 +298,7 @@ function HandoverPageInner() {
       setQuickAddError((prev) => ({ ...prev, [index]: 'Không tìm thấy thông tin dòng máy.' }));
       return;
     }
+    quickAddBusyRef.current = true;
     setAddingAssetIndex(index);
     setQuickAddError((prev) => ({ ...prev, [index]: '' }));
     try {
@@ -318,9 +332,12 @@ function HandoverPageInner() {
         [index]: apiErrorMessage(err, 'Không thể nhập nhanh thiết bị mới vào kho.'),
       }));
     } finally {
+      quickAddBusyRef.current = false;
       setAddingAssetIndex(null);
     }
   };
+
+  const duplicatedCodes = findDuplicateAssignedAssets(units);
 
   const readiness = handoverReadiness(
     units.map((u) => ({
@@ -329,11 +346,21 @@ function HandoverPageInner() {
         u.photos && u.photos.length > 0 ? u.photos.length : commonPhotos.length,
       accessories: u.present,
     })),
-    confirmed && receivedBy.trim() !== '' && units.every((u) => Boolean(u.assetId)),
+    confirmed &&
+      receivedBy.trim() !== '' &&
+      units.every((u) => Boolean(u.assetId)) &&
+      duplicatedCodes.length === 0,
   );
 
   const submit = async () => {
-    if (!request) return;
+    if (!request || busyRef.current) return;
+    if (duplicatedCodes.length > 0) {
+      setError(
+        `Không thể bàn giao: Mã máy ${duplicatedCodes.join(', ')} đang bị chọn trùng cho nhiều dòng. Hãy chọn máy riêng cho từng dòng.`,
+      );
+      return;
+    }
+    busyRef.current = true;
     setSaving(true);
     setError('');
     try {
@@ -344,16 +371,23 @@ function HandoverPageInner() {
           assetIds: units.filter((u) => u.lineId === line.id).map((u) => u.assetId),
         }));
         await assignSerials(request.id, assignmentsPayload);
+        setRequest((prev) => (prev ? { ...prev, status: 'PREPARING' } : prev));
+        setCandidates((prev) =>
+          prev.map((c) => (c.id === request.id ? { ...c, status: 'PREPARING' } : c)),
+        );
       }
 
-      // 2. Tải ảnh lên TRƯỚC và giữ lại ID máy chủ trả về.
-      //
-      // Ảnh chụp chung cả dàn máy vẫn tải riêng cho từng máy: mỗi máy cần chứng cứ của chính nó.
+      // 2. Tải ảnh lên TRƯỚC và giữ lại ID máy chủ trả về (nhớ bộ đệm nếu thử lại)
       const photoIdsByUnit: string[][] = [];
       for (const u of units) {
         const photosToUpload = u.photos && u.photos.length > 0 ? u.photos : commonPhotos;
         const uploadedIds: string[] = [];
         for (const item of photosToUpload) {
+          const cachedId = item.uploadedIdsByAsset?.[u.code] ?? item.uploadedId;
+          if (cachedId) {
+            uploadedIds.push(cachedId);
+            continue;
+          }
           if (!item.file) continue;
           try {
             const saved = await uploadAssetPhoto(
@@ -362,14 +396,13 @@ function HandoverPageInner() {
               `Ảnh bàn giao phiếu ${request.request_code}`,
               'HANDOVER',
             );
+            item.uploadedIdsByAsset = { ...(item.uploadedIdsByAsset || {}), [u.code]: saved.id };
             uploadedIds.push(saved.id);
           } catch (uploadErr) {
-            // Kho đã chụp mà tải lỗi thì dừng, không lặng lẽ dùng ảnh người mượn thay.
             setError(`Máy ${u.code}: ${apiErrorMessage(uploadErr, 'Lỗi tải ảnh lên máy chủ.')} Thử lại.`);
             return;
           }
         }
-        // Chỉ dùng ảnh người mượn khi kho không chụp tấm nào cho máy này.
         const hasInherited = Boolean(request.photos && request.photos.length > 0);
         if (uploadedIds.length === 0 && !hasInherited) {
           setError(`Máy ${u.code} chưa có ảnh tình trạng nào được lưu. Chụp hoặc chọn ảnh rồi thử lại.`);
@@ -389,7 +422,7 @@ function HandoverPageInner() {
             accessoryId: a.id,
             isPresent: u.present[j],
           })),
-          note: u.note || undefined,
+          note: u.note.trim() || undefined,
         })),
       });
 
@@ -397,6 +430,7 @@ function HandoverPageInner() {
     } catch (e: unknown) {
       setError(apiErrorMessage(e, 'Không lập được biên bản bàn giao.'));
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   };
@@ -603,10 +637,19 @@ function HandoverPageInner() {
                 </div>
 
                 {/* DANH SÁCH THIẾT BỊ BÀN GIAO */}
-                {units.map((unit, i) => (
+                {units.map((unit, i) => {
+                  const isDuplicatedUnit =
+                    Boolean(unit.assetId) &&
+                    units.filter((other) => other.assetId === unit.assetId).length > 1;
+                  return (
                   <div
-                    key={unit.assetId || i}
-                    className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-white/[0.08] dark:bg-white/[0.01]"
+                    key={`${unit.lineId ?? 'u'}-${i}`}
+                    className={cn(
+                      'overflow-hidden rounded-xl border bg-white dark:bg-white/[0.01]',
+                      isDuplicatedUnit
+                        ? 'border-red-400 ring-1 ring-red-400/30 dark:border-red-500/50'
+                        : 'border-slate-200 dark:border-white/[0.08]',
+                    )}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 p-3.5 sm:p-4 dark:border-white/[0.06] dark:bg-white/[0.03]">
                       <div className="flex items-center gap-2.5">
@@ -828,7 +871,11 @@ function HandoverPageInner() {
                                 accept="image/*"
                                 multiple
                                 className="hidden"
-                                onChange={(e) => onPickUnitPhotos(i, e.target.files)}
+                                onChange={(e) => {
+                                  const files = e.target.files;
+                                  void onPickUnitPhotos(i, files);
+                                  e.target.value = '';
+                                }}
                               />
                             </label>
                           </div>
@@ -869,6 +916,7 @@ function HandoverPageInner() {
                           <input
                             className={cn(inputClass, 'w-full text-xs')}
                             value={unit.note}
+                            maxLength={500}
                             onChange={(e) => patch(i, { note: e.target.value })}
                             placeholder="Ghi chú thêm (nếu có)..."
                           />
@@ -876,7 +924,8 @@ function HandoverPageInner() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
 
@@ -933,6 +982,12 @@ function HandoverPageInner() {
                     </dd>
                   </div>
                 </dl>
+
+                {duplicatedCodes.length > 0 && (
+                  <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+                    ⚠️ Trùng số Serial bàn giao: Mã máy {duplicatedCodes.join(', ')} đang được chọn cho nhiều dòng. Mỗi dòng phải gán một máy riêng biệt.
+                  </p>
+                )}
 
                 {units.some((u) => !u.assetId) && (
                   <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">

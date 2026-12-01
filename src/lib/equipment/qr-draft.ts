@@ -1,0 +1,107 @@
+import { BorrowPurpose } from './api';
+
+export const QR_DRAFT_STORAGE_KEY = 'mems_qr_draft_v1';
+
+export const QR_SESSION_EXPIRED_MESSAGE =
+  'Phiên tạo phiếu qua QR đã hết hạn. Hãy quét lại mã QR mới trên máy tính — thông tin bạn vừa nhập đã được lưu tự động!';
+
+export interface QrBorrowDraftLine {
+  modelId: string;
+  quantity: number;
+  note?: string;
+}
+
+export interface QrBorrowDraftInput {
+  project: string;
+  place: string;
+  purpose: BorrowPurpose;
+  fromTime: string;
+  toTime: string;
+  note: string;
+  lines: QrBorrowDraftLine[];
+}
+
+export interface QrBorrowDraft extends QrBorrowDraftInput {
+  savedAt: number;
+}
+
+/** Kiểm tra nháp có chứa dữ liệu người dùng đã nhập hay chưa. */
+export function hasMeaningfulQrDraft(draft: QrBorrowDraftInput): boolean {
+  if (draft.project.trim() || draft.place.trim() || draft.note.trim()) return true;
+  if (draft.fromTime || draft.toTime) return true;
+  if (draft.purpose === 'PERSONAL') return true;
+  return draft.lines.some(
+    (line) => Boolean(line.modelId) || line.quantity > 1 || Boolean(line.note?.trim()),
+  );
+}
+
+/** Tự động lưu nháp phiếu mượn trên điện thoại vào sessionStorage. */
+export function saveQrBorrowDraft(draft: QrBorrowDraftInput, now: number = Date.now()): void {
+  try {
+    if (!hasMeaningfulQrDraft(draft)) {
+      sessionStorage.removeItem(QR_DRAFT_STORAGE_KEY);
+      return;
+    }
+    const payload: QrBorrowDraft = {
+      project: draft.project,
+      place: draft.place,
+      purpose: draft.purpose === 'PERSONAL' ? 'PERSONAL' : 'WORK',
+      fromTime: draft.fromTime,
+      toTime: draft.toTime,
+      note: draft.note,
+      lines: draft.lines.map((l) => ({
+        modelId: l.modelId || '',
+        quantity: Math.max(1, Number(l.quantity) || 1),
+        ...(l.note?.trim() ? { note: l.note.trim() } : {}),
+      })),
+      savedAt: now,
+    };
+    sessionStorage.setItem(QR_DRAFT_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn quyền ghi bộ nhớ tạm.
+  }
+}
+
+/** Đọc lại bản nháp phiếu mượn QR đã lưu trong tab hiện tại. */
+export function loadQrBorrowDraft(): QrBorrowDraft | null {
+  try {
+    const raw = sessionStorage.getItem(QR_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<QrBorrowDraft>;
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    const draft: QrBorrowDraft = {
+      project: typeof parsed.project === 'string' ? parsed.project : '',
+      place: typeof parsed.place === 'string' ? parsed.place : '',
+      purpose: parsed.purpose === 'PERSONAL' ? 'PERSONAL' : 'WORK',
+      fromTime: typeof parsed.fromTime === 'string' ? parsed.fromTime : '',
+      toTime: typeof parsed.toTime === 'string' ? parsed.toTime : '',
+      note: typeof parsed.note === 'string' ? parsed.note : '',
+      lines: Array.isArray(parsed.lines)
+        ? parsed.lines.map((l) => ({
+            modelId: typeof l?.modelId === 'string' ? l.modelId : '',
+            quantity: Math.max(1, Number(l?.quantity) || 1),
+            ...(typeof l?.note === 'string' && l.note.trim() ? { note: l.note.trim() } : {}),
+          }))
+        : [],
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
+    };
+
+    if (!hasMeaningfulQrDraft(draft)) {
+      sessionStorage.removeItem(QR_DRAFT_STORAGE_KEY);
+      return null;
+    }
+    return draft;
+  } catch {
+    return null;
+  }
+}
+
+/** Xoá nháp QR sau khi đã gửi phiếu thành công. */
+export function clearQrBorrowDraft(): void {
+  try {
+    sessionStorage.removeItem(QR_DRAFT_STORAGE_KEY);
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn bộ nhớ.
+  }
+}

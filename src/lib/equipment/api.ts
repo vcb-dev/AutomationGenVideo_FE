@@ -302,7 +302,7 @@ export async function uploadAssetPhoto(
   caption?: string,
   purpose?: PhotoPurpose,
 ) {
-  const compressed = await compressImage(file).catch(() => file);
+  const compressed = await compressImage(file);
   const form = new FormData();
   form.append('photo', compressed);
   if (caption) form.append('caption', caption);
@@ -325,7 +325,7 @@ export async function deleteAssetPhoto(photoId: string) {
 }
 
 export async function uploadRequestPhoto(file: File) {
-  const compressed = await compressImage(file).catch(() => file);
+  const compressed = await compressImage(file);
   const form = new FormData();
   form.append('photo', compressed);
   const { data } = await apiClient.post<{ id: string; url: string }>('/mems/request-photos', form, {

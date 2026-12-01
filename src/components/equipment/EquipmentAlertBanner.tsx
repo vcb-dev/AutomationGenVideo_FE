@@ -132,15 +132,25 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
                         {req.owner_name || 'Người mượn'} · {req.project}
                       </div>
                     </div>
-                    {onSelectRequest && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectRequest(req.id)}
-                        className="mt-2 text-left text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                      >
-                        {isManager ? 'Xử lý phiếu này →' : 'Xem chi tiết & xin gia hạn →'}
-                      </button>
-                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      {isManager && (
+                        <Link
+                          href={`/dashboard/equipment/returns?request=${encodeURIComponent(req.id)}`}
+                          className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs hover:bg-amber-700 transition-colors"
+                        >
+                          Nhận trả ngay →
+                        </Link>
+                      )}
+                      {onSelectRequest && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectRequest(req.id)}
+                          className="text-left text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                        >
+                          {isManager ? 'Xem chi tiết →' : 'Xem chi tiết & xin gia hạn →'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -172,15 +182,25 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
                         {req.owner_name || 'Người mượn'} · {req.project}
                       </div>
                     </div>
-                    {onSelectRequest && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectRequest(req.id)}
-                        className="mt-2 text-left text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                      >
-                        {isManager ? 'Xử lý phiếu này →' : 'Xem chi tiết & xin gia hạn →'}
-                      </button>
-                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      {isManager && (
+                        <Link
+                          href={`/dashboard/equipment/returns?request=${encodeURIComponent(req.id)}`}
+                          className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs hover:bg-amber-700 transition-colors"
+                        >
+                          Nhận trả ngay →
+                        </Link>
+                      )}
+                      {onSelectRequest && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectRequest(req.id)}
+                          className="text-left text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                        >
+                          {isManager ? 'Xem chi tiết →' : 'Xem chi tiết & xin gia hạn →'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

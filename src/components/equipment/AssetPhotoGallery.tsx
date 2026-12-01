@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 import {
   AssetPhoto,
   deleteAssetPhoto,
@@ -34,11 +35,21 @@ export function AssetPhotoGallery({
 }: AssetPhotoGalleryProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState('');
   const [zoomed, setZoomed] = useState<AssetPhoto | null>(null);
   const [pendingDelete, setPendingDelete] = useState<AssetPhoto | null>(null);
 
+  useEquipmentModal({
+    open: Boolean(zoomed),
+    busy: false,
+    allowBackdropClose: true,
+    onClose: () => setZoomed(null),
+  });
+
   const run = async (task: () => Promise<AssetPhoto[]>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
@@ -48,20 +59,22 @@ export function AssetPhotoGallery({
         apiErrorMessage(e, 'Không thao tác được với ảnh.'),
       );
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const onPick = async (files: FileList | null) => {
     if (!files?.length) return;
+    const picked = Array.from(files);
+    if (inputRef.current) inputRef.current.value = '';
     await run(async () => {
       const added: AssetPhoto[] = [];
-      for (const file of Array.from(files)) {
+      for (const file of picked) {
         added.push(await uploadAssetPhoto(assetCode, file));
       }
       return [...photos, ...added];
     });
-    if (inputRef.current) inputRef.current.value = '';
   };
 
   const makePrimary = (photo: AssetPhoto) =>
@@ -158,7 +171,7 @@ export function AssetPhotoGallery({
               )}
 
               {canEdit && (
-                <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                <div className="absolute right-2 top-2 flex gap-1 opacity-100 sm:opacity-0 transition-opacity sm:group-hover:opacity-100">
                   {!photo.is_primary && (
                     <button
                       disabled={busy}

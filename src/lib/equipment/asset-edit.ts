@@ -1,14 +1,6 @@
 import { UpdateAssetPayload } from './api';
 
-/**
- * Dựng payload sửa thiết bị và quyết định máy nào xoá được.
- *
- * Tách khỏi dialog để test được mà không phải dựng React: đây là chỗ dễ sai nhất của cả màn —
- * gửi thừa một trường thì ghi đè giá trị người khác vừa sửa, gửi thiếu thì người dùng bấm Lưu
- * mà không thấy gì đổi.
- */
-
-/** Ảnh chụp máy ở mức mà form sửa cần biết. Trùng phần lõi của `Asset` trong `api.ts`. */
+/** Ảnh chụp máy ở mức mà form sửa cần biết. */
 export interface EditableAsset {
   asset_code: string;
   serial_number: string;
@@ -26,15 +18,40 @@ export interface AssetEditForm {
   condition: string;
   status: string;
   note: string;
+  conditionPercent?: number | null;
+  conditionPercentTouched?: boolean;
 }
 
-/**
- * Chỉ gửi những trường THẬT SỰ đổi.
- *
- * Gửi cả form thì mỗi lần bấm Lưu đều ghi đè mọi cột bằng chính giá trị cũ — vô hại khi chỉ có
- * một người sửa, nhưng hai thủ kho mở cùng một máy thì người lưu sau xoá mất sửa của người
- * lưu trước dù hai người động vào hai ô khác nhau.
- */
+/** Ghép gọn % độ mới (khi người dùng có chỉnh) với ghi chú tự do mà không ghi đè mất ghi chú. */
+export function composeAssetEditNote(
+  note: string,
+  conditionPercent?: number | null,
+  conditionPercentTouched?: boolean,
+): string {
+  const cleanNote = note.trim();
+  const hasPercent =
+    Boolean(conditionPercentTouched) &&
+    typeof conditionPercent === 'number' &&
+    Number.isFinite(conditionPercent) &&
+    conditionPercent >= 1 &&
+    conditionPercent <= 100;
+  const percentText = hasPercent ? `Độ mới: ${Math.round(conditionPercent!)}%` : '';
+
+  if (percentText && cleanNote) return `${percentText} · ${cleanNote}`;
+  if (percentText) return percentText;
+  return cleanNote;
+}
+
+/** Đồng bộ tình trạng vật lý khi đổi trạng thái thủ công để khớp quy tắc kiểm tra của BE. */
+export function syncConditionForStatusChange(nextStatus: string, currentCondition: string): string {
+  if (nextStatus === 'BROKEN') return 'BROKEN';
+  if (nextStatus === 'AVAILABLE' && !['GOOD', 'USED'].includes(currentCondition)) {
+    return 'USED';
+  }
+  return currentCondition;
+}
+
+/** Chỉ gửi những trường thật sự thay đổi lên API sửa thiết bị. */
 export function buildUpdatePayload(
   asset: EditableAsset,
   form: AssetEditForm,
@@ -46,25 +63,18 @@ export function buildUpdatePayload(
   const serial = form.serialNumber.trim();
   if (serial && serial !== asset.serial_number) payload.serialNumber = serial;
 
-  // Vị trí so theo id hiện tại; máy chưa xếp chỗ mà vẫn để trống thì không có gì để gửi.
   const currentLocationId = asset.location?.id ?? '';
   if (form.locationId !== currentLocationId) payload.locationId = form.locationId;
 
   if (form.condition && form.condition !== asset.condition) payload.condition = form.condition;
   if (form.status && form.status !== asset.status) payload.status = form.status;
 
-  const note = form.note.trim();
+  const note = composeAssetEditNote(form.note, form.conditionPercent, form.conditionPercentTouched);
   if (note) payload.note = note;
 
   return payload;
 }
 
-/**
- * Trạng thái không cho xoá, kèm câu giải thích hiện thẳng cho người dùng.
- *
- * Cửa canh thật nằm ở BE (`deleteAsset` ném 409). Chặn thêm ở đây là để nói được LÝ DO ngay
- * lúc người ta định bấm, thay vì để họ xác nhận xong mới ăn lỗi.
- */
 const DELETE_BLOCKERS: Record<string, string> = {
   ON_LOAN: 'Thiết bị đang được mượn, phải nhận lại trước khi xoá.',
   POST_RETURN_CHECK:

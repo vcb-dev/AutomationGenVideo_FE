@@ -1,4 +1,4 @@
-import { handoverReadiness } from '../handover-readiness';
+import { findDuplicateAssignedAssets, handoverReadiness } from '../handover-readiness';
 
 const device = (code: string, photoCount: number, accessories: boolean[] = [true, true]) => ({
   code,
@@ -42,5 +42,28 @@ describe('handoverReadiness', () => {
       true,
     );
     expect(result.uncheckedAccessoryCount).toBe(3);
+  });
+});
+
+describe('findDuplicateAssignedAssets', () => {
+  it('phát hiện đúng mã máy khi cùng 1 serial được chọn cho 2 dòng trở lên', () => {
+    expect(
+      findDuplicateAssignedAssets([
+        { assetId: 'a1', code: 'CAM-001' },
+        { assetId: 'a2', code: 'CAM-002' },
+        { assetId: 'a1', code: 'CAM-001' },
+        { assetId: '', code: 'Chưa có máy' },
+      ]),
+    ).toEqual(['CAM-001']);
+  });
+
+  it('trả mảng rỗng khi mọi dòng chọn máy khác nhau hoặc chưa gán', () => {
+    expect(
+      findDuplicateAssignedAssets([
+        { assetId: 'a1', code: 'CAM-001' },
+        { assetId: 'a2', code: 'CAM-002' },
+        { assetId: '', code: 'Chưa có máy' },
+      ]),
+    ).toEqual([]);
   });
 });

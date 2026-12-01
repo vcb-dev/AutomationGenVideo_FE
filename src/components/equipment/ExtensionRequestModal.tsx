@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BorrowRequest, requestExtension } from '@/lib/equipment/request-api';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { toLocalDateTimeValue } from '@/lib/equipment/datetime-value';
 import { DateTimePicker } from '@/components/ui/DateTimePicker';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 
 interface ExtensionRequestModalProps {
   open: boolean;
@@ -22,13 +23,20 @@ export function ExtensionRequestModal({
   const [toTime, setToTime] = useState('');
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState('');
 
-  // Modal gắn sẵn lúc chưa có phiếu nên phải đặt lại giá trị mỗi lần mở
+  const { onBackdropClick } = useEquipmentModal({
+    open: Boolean(open && request),
+    busy: loading,
+    allowBackdropClose: false,
+    onClose,
+  });
+
   useEffect(() => {
     if (!open || !request) return;
-    // Mặc định đề xuất thêm 4 tiếng so với hạn hiện tại, theo giờ máy
-    setToTime(toLocalDateTimeValue(new Date(new Date(request.to_time).getTime() + 4 * 3600 * 1000)));
+    const baseMs = Math.max(new Date(request.to_time).getTime(), Date.now());
+    setToTime(toLocalDateTimeValue(new Date(baseMs + 4 * 3600 * 1000)));
     setReason('');
     setError('');
   }, [open, request]);
@@ -45,13 +53,23 @@ export function ExtensionRequestModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busyRef.current) return;
+
     if (!toTime) {
       setError('Vui lòng chọn thời gian trả mới.');
       return;
     }
     const newDate = new Date(toTime);
+    if (Number.isNaN(newDate.getTime())) {
+      setError('Định dạng ngày giờ không hợp lệ.');
+      return;
+    }
     if (newDate <= new Date(request.to_time)) {
       setError('Thời gian trả mới phải sau thời gian trả hiện tại.');
+      return;
+    }
+    if (newDate.getTime() <= Date.now()) {
+      setError('Thời gian trả mới phải ở tương lai.');
       return;
     }
     if (!reason.trim()) {
@@ -59,6 +77,7 @@ export function ExtensionRequestModal({
       return;
     }
 
+    busyRef.current = true;
     setLoading(true);
     setError('');
 
@@ -72,13 +91,20 @@ export function ExtensionRequestModal({
     } catch (err: unknown) {
       setError(apiErrorMessage(err, 'Không gửi được yêu cầu gia hạn.'));
     } finally {
+      busyRef.current = false;
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:items-center">
-      <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-white/[0.1]">
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:items-center"
+      onClick={onBackdropClick}
+    >
+      <div
+        className="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-white/[0.1] dark:bg-slate-900"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-white/[0.08]">
           <div className="flex items-center gap-2">
             <span className="text-xl">🔄</span>
@@ -93,8 +119,10 @@ export function ExtensionRequestModal({
           </div>
           <button
             type="button"
+            disabled={loading}
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white"
+            aria-label="Đóng"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50 dark:hover:bg-white/[0.08] dark:hover:text-white"
           >
             ✕
           </button>
@@ -107,7 +135,6 @@ export function ExtensionRequestModal({
         )}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4 text-xs sm:text-sm">
-          {/* THỜI GIAN HIỆN TẠI */}
           <div className="rounded-xl bg-slate-50 p-3 border border-slate-200 dark:bg-white/[0.04] dark:border-white/[0.08]">
             <span className="block text-xs text-slate-500 dark:text-slate-400">Hạn trả hiện tại:</span>
             <strong className="text-sm font-mono text-slate-900 dark:text-white">
@@ -115,7 +142,6 @@ export function ExtensionRequestModal({
             </strong>
           </div>
 
-          {/* HẠN TRẢ MỚI MONG MUỐN */}
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Thời gian trả mới mong muốn <span className="text-red-500">*</span>
@@ -126,7 +152,6 @@ export function ExtensionRequestModal({
             </p>
           </div>
 
-          {/* LÝ DO GIA HẠN */}
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Lý do xin gia hạn <span className="text-red-500">*</span>

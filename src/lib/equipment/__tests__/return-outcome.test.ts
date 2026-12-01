@@ -1,4 +1,11 @@
-import { handoverAccessorySummary, returnOutcome, ReturnItem } from '../return-outcome';
+import {
+  buildReturnUnitNote,
+  formatReturnCandidateLabel,
+  handoverAccessorySummary,
+  pickNextReturnCandidate,
+  returnOutcome,
+  ReturnItem,
+} from '../return-outcome';
 
 const NAMES = {
   'CAM-001': ['Pin', 'Sạc', 'Dây đeo'],
@@ -125,5 +132,31 @@ describe('handoverAccessorySummary', () => {
   });
   it('a model without accessories', () => {
     expect(handoverAccessorySummary([])).toBe('Không có phụ kiện');
+  });
+});
+
+describe('buildReturnUnitNote, formatReturnCandidateLabel & pickNextReturnCandidate', () => {
+  it('ghép gọn ghi chú nhận trả và Độ mới (%) khi người dùng có chỉnh', () => {
+    expect(buildReturnUnitNote('  Trầy nhẹ nắp pin  ', 90, false)).toBe('Trầy nhẹ nắp pin');
+    expect(buildReturnUnitNote('  Lỏng ngàm  ', 85, true)).toBe('Độ mới: 85% · Lỏng ngàm');
+    expect(buildReturnUnitNote('   ', 92, true)).toBe('Độ mới: 92%');
+    expect(buildReturnUnitNote('   ', 90, false)).toBeUndefined();
+  });
+
+  it('hiển thị nhãn chọn phiếu đầy đủ Mã phiếu · Người mượn · Dự án', () => {
+    expect(
+      formatReturnCandidateLabel({
+        request_code: 'REQ-01',
+        owner_name: 'Hoàng Nam',
+        project: 'Quay MV',
+      }),
+    ).toBe('REQ-01 · Hoàng Nam · Quay MV');
+  });
+
+  it('tự chuyển sang phiếu đang mượn kế tiếp khi phiếu hiện tại vừa đóng (CLOSED)', () => {
+    const list = [{ id: 'r1' }, { id: 'r2' }];
+    expect(pickNextReturnCandidate(list, 'r1', false)?.id).toBe('r1');
+    expect(pickNextReturnCandidate([{ id: 'r2' }], 'r1', true)?.id).toBe('r2');
+    expect(pickNextReturnCandidate([], 'r1', true)).toBeNull();
   });
 });

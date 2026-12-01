@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   EquipmentCategory,
@@ -10,10 +10,13 @@ import {
   fetchCategories,
   fetchModels,
 } from '@/lib/equipment/api';
+import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { formatCategoryName } from '@/components/equipment/AddAssetDialog';
 import { canDeleteCatalog } from '@/lib/equipment/catalog-permissions';
 import { useAuthStore } from '@/store/auth-store';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import FilterSelect from '@/app/dashboard/externalChannels/components/FilterSelect';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 import { Trash2, Folder, Layers, Search, AlertCircle, X, ShieldAlert } from 'lucide-react';
 
 interface ManageCatalogDialogProps {
@@ -47,6 +50,14 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
     name: '',
   });
   const [deleting, setDeleting] = useState(false);
+  const busyRef = useRef(false);
+
+  const { onBackdropClick } = useEquipmentModal({
+    open: !confirmDelete.isOpen,
+    busy: deleting,
+    allowBackdropClose: false,
+    onClose,
+  });
 
   const loadData = () => {
     setLoading(true);
@@ -55,9 +66,8 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
         setCategories(c);
         setModels(m);
       })
-      .catch((err) => {
-        console.error(err);
-        toast.error('Lỗi khi tải dữ liệu danh mục & model.');
+      .catch((err: unknown) => {
+        toast.error(apiErrorMessage(err, 'Lỗi khi tải dữ liệu danh mục & model.'));
       })
       .finally(() => setLoading(false));
   };
@@ -103,7 +113,8 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
   }, [categories, searchQuery]);
 
   const executeDelete = async () => {
-    if (!confirmDelete.id) return;
+    if (!confirmDelete.id || busyRef.current) return;
+    busyRef.current = true;
     setDeleting(true);
     try {
       if (confirmDelete.type === 'model') {
@@ -116,26 +127,34 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
       setConfirmDelete({ isOpen: false, type: 'model', id: '', name: '' });
       loadData();
       onChanged?.();
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || 'Không thể xóa.';
-      toast.error(msg);
+    } catch (err: unknown) {
+      toast.error(apiErrorMessage(err, 'Không thể xóa.'));
     } finally {
+      busyRef.current = false;
       setDeleting(false);
     }
   };
+
+  const categoryFilterOptions = useMemo(
+    () => [
+      { value: '', label: 'Tất cả danh mục' },
+      ...categories.map((c) => ({ value: c.id, label: c.name })),
+    ],
+    [categories],
+  );
 
   return (
     <>
       <div
         className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 backdrop-blur-xs animate-in fade-in duration-200"
-        onClick={onClose}
+        onClick={onBackdropClick}
       >
         <div
-          className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/[0.1] dark:bg-slate-900 overflow-hidden"
+          className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/[0.1] dark:bg-slate-900"
           onClick={(e) => e.stopPropagation()}
         >
           {/* HEADER */}
-          <div className="flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4 dark:border-white/[0.06] dark:bg-slate-900">
+          <div className="flex items-center justify-between rounded-t-2xl border-b border-slate-100 bg-white px-5 py-4 dark:border-white/[0.06] dark:bg-slate-900">
             <div className="flex items-center gap-2.5">
               <div className="grid h-9 w-9 place-items-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">
                 <Layers className="h-5 w-5" />
@@ -150,8 +169,11 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
               </div>
             </div>
             <button
+              type="button"
+              disabled={deleting}
               onClick={onClose}
-              className="grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-white/[0.08] dark:hover:text-slate-200 transition-colors"
+              aria-label="Đóng"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50 dark:hover:bg-white/[0.08] dark:hover:text-slate-200 transition-colors"
             >
               <X className="h-4 w-4" />
             </button>
@@ -196,20 +218,15 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
               </button>
             </div>
 
-            <div className="flex flex-1 items-center gap-2 max-w-sm">
+            <div className="flex flex-1 flex-wrap items-center gap-2 max-w-sm">
               {activeTab === 'models' && (
-                <select
+                <FilterSelect
                   value={selectedCatFilter}
-                  onChange={(e) => setSelectedCatFilter(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-500 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-slate-200"
-                >
-                  <option value="">Tất cả danh mục</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedCatFilter}
+                  options={categoryFilterOptions}
+                  placeholder="Tất cả danh mục"
+                  triggerClassName="h-8 rounded-xl text-xs"
+                />
               )}
 
               <div className="relative flex-1">
@@ -394,7 +411,7 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
           </div>
 
           {/* FOOTER */}
-          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-5 py-3 dark:border-white/[0.06] dark:bg-white/[0.02]">
+          <div className="flex items-center justify-between rounded-b-2xl border-t border-slate-100 bg-slate-50/70 px-5 py-3 dark:border-white/[0.06] dark:bg-white/[0.02]">
             <div className="flex items-center gap-1.5 text-xs text-slate-400">
               <AlertCircle className="h-4 w-4" />
               <span>Chỉ có thể xóa model/danh mục khi đã dọn hết thiết bị vật lý bên trong (0 máy).</span>

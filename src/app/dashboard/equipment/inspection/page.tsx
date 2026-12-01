@@ -11,7 +11,7 @@
  * Phần thuần (nhãn, hệ quả, tình trạng gợi ý) nằm ở `src/lib/equipment/inspection.ts`.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import {
@@ -21,6 +21,7 @@ import {
   photoSrc,
 } from '@/lib/equipment/api';
 import {
+  INSPECTION_CONDITION_OPTIONS,
   INSPECT_RESULT_OPTIONS,
   affectedRequestsNotice,
   conclusionProblem,
@@ -31,6 +32,7 @@ import {
   suggestedCondition,
 } from '@/lib/equipment/inspection';
 import { conditionLabel } from '@/lib/equipment/status-label';
+import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { RequireCatalogManager } from '@/components/equipment/RequireCatalogManager';
 
 const cardClass =
@@ -47,28 +49,12 @@ const REASON_TONE: Record<string, string> = {
 
 type DraftConclusion = ConclusionDraft;
 
-/**
- * Câu lỗi đọc được từ phản hồi API.
- *
- * NestJS trả `message` ở hai dạng: chuỗi với lỗi nghiệp vụ, MẢNG chuỗi với lỗi validate DTO.
- * Gán thẳng mảng vào state kiểu string thì React nối các phần tử không dấu phân cách.
- */
-function readApiMessage(error: unknown, fallback: string): string {
-  const message = (error as { response?: { data?: { message?: unknown } } })?.response?.data
-    ?.message;
-  if (Array.isArray(message)) {
-    const parts = message.filter((p): p is string => typeof p === 'string' && !!p.trim());
-    if (parts.length > 0) return parts.join('; ');
-  }
-  if (typeof message === 'string' && message.trim()) return message;
-  return fallback;
-}
-
 function InspectionPageInner() {
   const [assets, setAssets] = useState<PendingInspectionAsset[]>([]);
   const [drafts, setDrafts] = useState<Record<string, DraftConclusion>>({});
   const [loading, setLoading] = useState(true);
   const [savingCode, setSavingCode] = useState('');
+  const busyRef = useRef(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
 
@@ -82,13 +68,12 @@ function InspectionPageInner() {
           Object.fromEntries(
             rows.map((a) => [
               a.asset_code,
-              // Không chọn sẵn kết luận: người kiểm phải tự quyết máy về kệ, đi sửa hay hỏng.
               { result: null, condition: a.condition, note: '' },
             ]),
           ),
         );
       })
-      .catch((e: unknown) => setError(readApiMessage(e, 'Không đọc được danh sách chờ kiểm tra.')))
+      .catch((e: unknown) => setError(apiErrorMessage(e, 'Không đọc được danh sách chờ kiểm tra.')))
       .finally(() => setLoading(false));
   }, []);
 
@@ -97,11 +82,11 @@ function InspectionPageInner() {
   const patch = (code: string, next: Partial<DraftConclusion>) =>
     setDrafts((prev) => ({ ...prev, [code]: { ...prev[code], ...next } }));
 
-  // Đổi kết luận thì tình trạng gợi ý đổi theo, nhưng vẫn sửa tay được sau đó.
   const changeResult = (asset: PendingInspectionAsset, result: InspectResult) =>
     patch(asset.asset_code, { result, condition: suggestedCondition(result, asset.condition) });
 
   const submit = async (asset: PendingInspectionAsset) => {
+    if (busyRef.current) return;
     const draft = drafts[asset.asset_code];
     if (!draft) return;
 
@@ -111,6 +96,7 @@ function InspectionPageInner() {
       return;
     }
 
+    busyRef.current = true;
     setSavingCode(asset.asset_code);
     setError('');
     try {
@@ -122,8 +108,9 @@ function InspectionPageInner() {
       setDone(`Đã kết luận cho máy ${asset.asset_code}.${affectedRequestsNotice(updated.affected_requests)}`);
       load();
     } catch (e: unknown) {
-      setError(readApiMessage(e, 'Không ghi được kết luận kiểm tra.'));
+      setError(apiErrorMessage(e, 'Không ghi được kết luận kiểm tra.'));
     } finally {
+      busyRef.current = false;
       setSavingCode('');
     }
   };
@@ -279,9 +266,9 @@ function InspectionPageInner() {
                       onChange={(e) => patch(asset.asset_code, { condition: e.target.value })}
                     >
                       {!draft.condition && <option value="">— Chọn tình trạng —</option>}
-                      {['GOOD', 'USED', 'NEEDS_CHECK', 'IN_MAINTENANCE', 'BROKEN'].map((c) => (
-                        <option key={c} value={c}>
-                          {conditionLabel(c).label} ({c})
+                      {INSPECTION_CONDITION_OPTIONS.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
                         </option>
                       ))}
                     </select>

@@ -10,9 +10,12 @@ import {
   QrTicketSession,
   createTicketApi,
   exchangeQrCode,
+  formatTicketCountdown,
+  getTicketRemainingSeconds,
   loadTicketSession,
   saveTicketSession,
 } from '@/lib/equipment/qr-ticket';
+import { QR_SESSION_EXPIRED_MESSAGE } from '@/lib/equipment/qr-draft';
 
 /** Trang mở từ mã QR trên máy tính: nằm ngoài /dashboard nên không đòi đăng nhập, chỉ dùng vé tạo phiếu. */
 export default function EquipmentQrPage() {
@@ -27,47 +30,70 @@ function EquipmentQrContent() {
   const searchParams = useSearchParams();
   const started = useRef(false);
   const [session, setSession] = useState<QrTicketSession | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [error, setError] = useState('');
   const [createdCode, setCreatedCode] = useState('');
   const [formKey, setFormKey] = useState(0);
 
   useEffect(() => {
-    // Mã chỉ đổi được một lần; chặn effect chạy hai lần ở chế độ dev.
     if (started.current) return;
     started.current = true;
     const code = searchParams?.get('code');
     const stored = loadTicketSession();
     if (!code) {
-      if (stored) setSession(stored);
-      else setError('Link này thiếu mã. Mở "Quét QR tạo phiếu" trên máy tính rồi quét lại.');
+      if (stored) {
+        setSession(stored);
+        setRemainingSeconds(getTicketRemainingSeconds(stored.expiresAt));
+      } else {
+        setError('Link này thiếu mã hoặc phiên đã hết hạn. Mở "Quét QR tạo phiếu" trên máy tính rồi quét lại.');
+      }
       return;
     }
-    // Bỏ mã khỏi thanh địa chỉ để tải lại trang dùng vé đã lưu thay vì mã đã dùng.
     window.history.replaceState(null, '', '/equipment-qr');
     exchangeQrCode(code)
       .then((fresh) => {
         saveTicketSession(fresh);
         setSession(fresh);
+        setRemainingSeconds(getTicketRemainingSeconds(fresh.expiresAt));
       })
       .catch((e: unknown) => {
-        // Mã đã dùng hoặc hết hạn thì báo lỗi, không mở form bằng vé cũ còn lưu trong tab.
         setError(apiErrorMessage(e, 'Không mở được phiếu từ mã QR này. Quét lại mã trên máy tính.'));
       });
   }, [searchParams]);
 
+  // Đếm ngược thời hạn phiên QR theo từng giây
+  useEffect(() => {
+    if (!session) return;
+    const tick = () => setRemainingSeconds(getTicketRemainingSeconds(session.expiresAt));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [session]);
+
   const mode = useMemo<BorrowFormMode | null>(
-    () => (session ? { api: createTicketApi(session.ticket), requester: session.user, onCreated: setCreatedCode } : null),
+    () =>
+      session
+        ? { api: createTicketApi(session.ticket), requester: session.user, onCreated: setCreatedCode }
+        : null,
     [session],
   );
 
   if (error) return <QrMessage text={error} />;
-  if (!mode) return <QrMessage text="Đang mở phiếu mượn…" />;
+  if (!mode || !session) return <QrMessage text="Đang mở phiếu mượn…" />;
+
   if (createdCode) {
     return (
       <QrMessage text={`Đã gửi phiếu ${createdCode}. Phiếu đang chờ duyệt, bạn có thể đóng trang này.`}>
         <button
           type="button"
           onClick={() => {
+            const valid = loadTicketSession();
+            if (!valid || getTicketRemainingSeconds(valid.expiresAt) <= 0) {
+              setSession(null);
+              setCreatedCode('');
+              setError('Phiên QR đã hết hạn. Hãy mở "Quét QR tạo phiếu" trên máy tính và quét mã mới.');
+              return;
+            }
             setCreatedCode('');
             setFormKey((k) => k + 1);
           }}
@@ -79,8 +105,35 @@ function EquipmentQrContent() {
     );
   }
 
+  const isExpired = remainingSeconds <= 0;
+  const isExpiringSoon = remainingSeconds > 0 && remainingSeconds <= 120;
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 dark:bg-slate-950">
+      <div className="mx-auto mb-4 max-w-6xl">
+        {isExpired ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800 shadow-xs dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-200"
+          >
+            🚨 {QR_SESSION_EXPIRED_MESSAGE}
+          </div>
+        ) : (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium ${
+              isExpiringSoon
+                ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200'
+                : 'border-emerald-200 bg-emerald-50/90 text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-950/20 dark:text-emerald-200'
+            }`}
+          >
+            <span>⏱️ Phiên QR điện thoại đang hoạt động (tự động lưu nháp khi bạn nhập)</span>
+            <span className="font-mono font-bold">
+              Còn {formatTicketCountdown(remainingSeconds)}
+            </span>
+          </div>
+        )}
+      </div>
+
       <BorrowFormContext.Provider value={mode}>
         <NewRequestPage key={formKey} />
       </BorrowFormContext.Provider>

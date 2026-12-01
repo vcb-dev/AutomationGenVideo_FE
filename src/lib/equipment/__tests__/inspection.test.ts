@@ -1,4 +1,5 @@
 import {
+  INSPECTION_CONDITION_OPTIONS,
   INSPECT_RESULT_OPTIONS,
   pendingReason,
   requiresNote,
@@ -106,5 +107,20 @@ describe('affectedRequestsNotice', () => {
   it('says nothing when no request was affected', () => {
     expect(affectedRequestsNotice([])).toBe('');
     expect(affectedRequestsNotice(undefined)).toBe('');
+  });
+});
+
+describe('INSPECTION_CONDITION_OPTIONS', () => {
+  it('hiển thị đủ 5 mức tình trạng tiếng Việt rõ nghĩa, không lộ mã enum tiếng Anh trong ngoặc', () => {
+    expect(INSPECTION_CONDITION_OPTIONS.map((o) => o.label)).toEqual([
+      'Tốt (Mới)',
+      'Đã qua sử dụng',
+      'Cần kiểm tra',
+      'Đang bảo trì',
+      'Hỏng',
+    ]);
+    for (const opt of INSPECTION_CONDITION_OPTIONS) {
+      expect(opt.label).not.toMatch(/\([A-Z_]+\)/);
+    }
   });
 });
