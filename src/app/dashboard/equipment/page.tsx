@@ -5,13 +5,20 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Asset, fetchAssets, photoSrc } from '@/lib/equipment/api';
 import { listCategories } from '@/lib/equipment/group-models';
-import { CONDITION_OPTIONS, STATUS_OPTIONS } from '@/lib/equipment/status-label';
+import {
+  CONDITION_OPTIONS,
+  STATUS_GROUP_FILTER_OPTIONS,
+  STATUS_OPTIONS,
+  matchesStatusFilter,
+} from '@/lib/equipment/status-label';
 import { StatusPill } from '@/components/equipment/StatusPill';
 import { ConditionDot } from '@/components/equipment/ConditionDot';
 import dynamic from 'next/dynamic';
 import { EquipmentAlertBanner } from '@/components/equipment/EquipmentAlertBanner';
 import { canManageCatalog } from '@/lib/equipment/catalog-permissions';
 import { useAuthStore } from '@/store/auth-store';
+import FilterSelect from '@/app/dashboard/externalChannels/components/FilterSelect';
+import { matchesFoldedSearch } from '@/lib/utils/fold-vietnamese';
 
 // Hộp thoại chỉ tải JS khi người dùng mở.
 const AddAssetDialog = dynamic(() => import('@/components/equipment/AddAssetDialog').then((m) => m.AddAssetDialog));
@@ -58,6 +65,13 @@ function EquipmentTable() {
   const searchParams = useSearchParams();
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Đi từ thẻ ở Tổng quan (#asset-table): cuộn thẳng tới bảng, không để khung cảnh báo che mất.
+  useEffect(() => {
+    if (!loading && window.location.hash === '#asset-table') {
+      document.getElementById('asset-table')?.scrollIntoView({ block: 'start' });
+    }
+  }, [loading]);
   const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Asset | null>(null);
@@ -74,9 +88,13 @@ function EquipmentTable() {
 
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  // Chỉ số ở màn Bảng điều khiển dẫn sang đây kèm ?status=, lọc phải nhận được ngay từ URL.
-  const [status, setStatus] = useState(searchParams?.get('status') ?? '');
+  const urlStatus = searchParams?.get('status') ?? '';
+  const [status, setStatus] = useState(urlStatus);
   const [condition, setCondition] = useState('');
+
+  useEffect(() => {
+    setStatus(urlStatus);
+  }, [urlStatus]);
 
   const load = () => {
     setLoading(true);
@@ -91,17 +109,42 @@ function EquipmentTable() {
 
   const categories = useMemo(() => listCategories(assets), [assets]);
 
-  // Lọc tại chỗ chứ không gọi lại API: cả kho chỉ vài chục máy, gọi lại mỗi lần gõ phím là phí.
+  const categoryOptions = useMemo(
+    () => [
+      { value: '', label: '📁 Mọi danh mục' },
+      ...categories.map((c) => ({ value: c.id, label: c.name })),
+    ],
+    [categories],
+  );
+
+  const statusFilterOptions = useMemo(
+    () => [
+      { value: '', label: '⚡ Mọi trạng thái' },
+      ...STATUS_GROUP_FILTER_OPTIONS,
+      ...STATUS_OPTIONS,
+    ],
+    [],
+  );
+
+  const conditionFilterOptions = useMemo(
+    () => [
+      { value: '', label: '🔍 Mọi tình trạng' },
+      ...CONDITION_OPTIONS,
+    ],
+    [],
+  );
+
   const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return assets.filter(
       (a) =>
-        (!q ||
-          a.asset_code.toLowerCase().includes(q) ||
-          a.model.name.toLowerCase().includes(q) ||
-          a.serial_number.toLowerCase().includes(q)) &&
+        matchesFoldedSearch(query, [
+          a.asset_code,
+          a.model.name,
+          a.serial_number,
+          a.model.category?.name,
+        ]) &&
         (!categoryId || a.model.category.id === categoryId) &&
-        (!status || a.status === status) &&
+        matchesStatusFilter(a.status, status) &&
         (!condition || a.condition === condition),
     );
   }, [assets, query, categoryId, status, condition]);
@@ -146,7 +189,7 @@ function EquipmentTable() {
             type="button"
             onClick={() => setMobileQrOpen(true)}
             title="Quét QR bằng điện thoại để tạo phiếu và chụp ảnh trực tiếp"
-            className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 active:scale-95 transition-all dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300 shrink-0"
+            className="hidden sm:flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 active:scale-95 transition-all dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300 shrink-0"
           >
             <span>📱</span> Quét QR tạo phiếu
           </button>
@@ -168,7 +211,10 @@ function EquipmentTable() {
       {/* CẢNH BÁO QUÁ HẠN & SẮP ĐẾN HẠN TRẢ */}
       <EquipmentAlertBanner className="mb-4 sm:mb-6" />
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]">
+      <div
+        id="asset-table"
+        className="scroll-mt-20 rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]"
+      >
         {/* BỘ LỌC TÌM KIẾM */}
         <div className="grid grid-cols-1 gap-2.5 border-b border-slate-100 p-3.5 sm:p-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-white/[0.06]">
           <input
@@ -177,42 +223,30 @@ function EquipmentTable() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <select
-            className={inputClass}
+          <FilterSelect
             value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
-          >
-            <option value="">📁 Mọi danh mục</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <select
-            className={inputClass}
+            onChange={setCategoryId}
+            options={categoryOptions}
+            placeholder="📁 Mọi danh mục"
+            className="w-full"
+            triggerClassName="w-full h-[42px] rounded-xl [&_span]:max-w-none"
+          />
+          <FilterSelect
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
-          >
-            <option value="">⚡ Mọi trạng thái</option>
-            {STATUS_OPTIONS.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-          <select
-            className={inputClass}
+            onChange={setStatus}
+            options={statusFilterOptions}
+            placeholder="⚡ Mọi trạng thái"
+            className="w-full"
+            triggerClassName="w-full h-[42px] rounded-xl [&_span]:max-w-none"
+          />
+          <FilterSelect
             value={condition}
-            onChange={(e) => setCondition(e.target.value)}
-          >
-            <option value="">🔍 Mọi tình trạng</option>
-            {CONDITION_OPTIONS.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+            onChange={setCondition}
+            options={conditionFilterOptions}
+            placeholder="🔍 Mọi tình trạng"
+            className="w-full"
+            triggerClassName="w-full h-[42px] rounded-xl [&_span]:max-w-none"
+          />
         </div>
 
         {loading ? (
@@ -251,7 +285,7 @@ function EquipmentTable() {
                       </span>
                       <StatusPill status={a.status} />
                     </div>
-                    <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                    <div className="font-semibold text-sm text-slate-900 dark:text-white line-clamp-2 break-words">
                       {a.model.name}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
@@ -346,7 +380,7 @@ function EquipmentTable() {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="block truncate font-semibold text-slate-900 dark:text-white">
+                        <span className="block line-clamp-2 break-words font-semibold text-slate-900 dark:text-white">
                           {a.model.name}
                         </span>
                         <span className="mt-0.5 block font-mono text-xs text-slate-400">

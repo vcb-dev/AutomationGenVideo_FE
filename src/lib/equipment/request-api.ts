@@ -13,6 +13,7 @@ export interface RequestLine {
   model_id: string;
   quantity: number;
   status: string;
+  note?: string | null;
   model: {
     id: string;
     name: string;
@@ -47,7 +48,7 @@ export interface RequestExtensionInfo {
   rejection_reason: string | null;
 }
 
-export type IncidentKind = 'CONDITION_WORSENED' | 'MISSING_ACCESSORY' | 'OVERDUE';
+export type IncidentKind = 'CONDITION_WORSENED' | 'MISSING_ACCESSORY' | 'OVERDUE' | 'LOST';
 
 export interface RequestIncidentItem {
   id: string;
@@ -59,6 +60,8 @@ export interface RequestIncidentItem {
   reported_by: string | null;
   asset: { id: string; asset_code: string; serial_number: string | null };
   photos: string[];
+  resolution_note?: string | null;
+  resolved_at?: string | null;
 }
 
 export interface BorrowRequest {
@@ -79,7 +82,8 @@ export interface BorrowRequest {
   lines: RequestLine[];
   approvals: ApprovalRecord[];
   /** BE tính sẵn để FE không phải dựng lại BR-22 lần thứ hai. */
-  total_value: number;
+  /** null với nhân viên: giá là dữ liệu nội bộ của kho. */
+  total_value: number | null;
   required_levels: 1 | 2;
   approval_reasons: string[];
   approved_levels: number;
@@ -93,6 +97,19 @@ export interface BorrowRequest {
   extension?: RequestExtensionInfo | null;
   /** Danh sách sự cố được báo trong quá trình mượn */
   incidents?: RequestIncidentItem[];
+  /** Các lượt nhận trả, kèm tình trạng và ghi chú kho của từng máy (chỉ có ở chi tiết phiếu). */
+  returns?: RequestReturnRecord[];
+}
+
+export interface RequestReturnRecord {
+  returned_at: string;
+  lines: {
+    condition_before: string;
+    condition_after: string;
+    resulting_status: string;
+    note: string | null;
+    asset: { asset_code: string };
+  }[];
 }
 
 export async function fetchRequests(status?: string) {
@@ -173,7 +190,9 @@ export interface PendingReturnUnit {
   asset_id: string;
   condition: string;
   asset: Asset & { model: { id: string; name: string; accessories: Accessory[] } };
-  photos: { id: string; storage_key: string }[];
+  photos: { id: string; storage_key: string; url?: string }[];
+  /** Mảng URL ảnh lúc bàn giao đã ký từ BE để đối chiếu vết trầy tại bàn */
+  handover_photo_urls?: string[];
   accessories: { accessory_id: string; is_present: boolean }[];
 }
 
@@ -194,6 +213,8 @@ export async function createReturn(
       photoKeys: string[];
       accessories?: AccessoryCheckPayload[];
       note?: string;
+      /** Chốt mất máy: không cần ảnh, máy giữ trạng thái Mất. */
+      lost?: boolean;
     }[];
   },
 ) {
@@ -209,6 +230,8 @@ export interface AssetEvent {
   title: string;
   detail: string | null;
   occurred_at: string;
+  /** Tên người thao tác; chỉ quản lý kho nhận được. */
+  actor_name?: string | null;
 }
 
 export interface AssetDetail {
@@ -222,7 +245,8 @@ export interface AssetDetail {
     | {
         from_time: string;
         to_time: string;
-        request_line: { request: { request_code: string; project: string } };
+        /** Null khi phiếu là của người khác và người xem không phải quản lý kho. */
+        request_line: { request: { request_code: string | null; project: string | null } };
       }
     | null;
   siblings_available: number;
@@ -243,6 +267,11 @@ export interface AssetBorrowHistoryRow {
   handedOverAt: string | null;
   dueAt: string | null;
   returnedAt: string | null;
+  /** Ghi chú kho lúc nhận lại máy (gồm Độ mới). */
+  returnNote?: string | null;
+  returnCondition?: string | null;
+  returnStatus?: string | null;
+  requestCode?: string | null;
   status: 'HOLDING' | 'OVERDUE' | 'RETURNED' | 'UNKNOWN';
   heldDays: number | null;
   lateDays: number | null;
@@ -337,5 +366,12 @@ export interface UpcomingReturnsAlerts {
 
 export async function fetchUpcomingReturnsAlerts() {
   const { data } = await apiClient.get<UpcomingReturnsAlerts>('/mems/return-alerts');
+  return data;
+}
+
+export type IncidentResolution = 'UNDER_REVIEW' | 'RESOLVED' | 'WRITTEN_OFF';
+
+export async function resolveIncident(incidentId: string, payload: { status: IncidentResolution; note?: string }) {
+  const { data } = await apiClient.patch<RequestIncidentItem>(`/mems/incidents/${incidentId}`, payload);
   return data;
 }

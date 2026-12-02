@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 
 interface WorkflowSuccessModalProps {
   open: boolean;
@@ -31,19 +32,28 @@ export function WorkflowSuccessModal({
   onPrint,
   printLabel = 'In phiếu bàn giao (A4 / Ký nhận)',
 }: WorkflowSuccessModalProps) {
+  const { onBackdropClick } = useEquipmentModal({
+    open,
+    busy: false,
+    allowBackdropClose: true,
+    onClose,
+  });
+
   if (!open) return null;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={onBackdropClick}
     >
       <div
         className={cn(
           'relative w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl transition-all duration-200 dark:border-white/[0.1] dark:bg-slate-900',
           'animate-in zoom-in-95',
         )}
+        onClick={(e) => e.stopPropagation()}
       >
         {/* Nút đóng góc phải */}
         <button

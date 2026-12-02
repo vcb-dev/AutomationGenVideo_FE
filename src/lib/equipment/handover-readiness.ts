@@ -41,3 +41,23 @@ export function handoverReadiness(
     totalPhotoCount: devices.reduce((sum, d) => sum + d.photoCount, 0),
   };
 }
+
+/** Tìm danh sách mã máy đang bị gán trùng cho nhiều dòng trong cùng một phiếu bàn giao. */
+export function findDuplicateAssignedAssets(
+  units: { assetId: string; code: string }[],
+): string[] {
+  const counts = new Map<string, { count: number; code: string }>();
+  for (const unit of units) {
+    const id = unit.assetId.trim();
+    if (!id) continue;
+    const prev = counts.get(id);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      counts.set(id, { count: 1, code: unit.code || id });
+    }
+  }
+  return Array.from(counts.values())
+    .filter((entry) => entry.count > 1)
+    .map((entry) => entry.code);
+}

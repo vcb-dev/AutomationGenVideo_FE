@@ -2,6 +2,9 @@ import {
   statusLabel,
   conditionLabel,
   conditionOptionsFor,
+  matchesStatusFilter,
+  STATUS_GROUP_FILTER_OPTIONS,
+  IN_STOCK_STATUS_FILTER,
   STATUS_OPTIONS,
   CONDITION_OPTIONS,
 } from '../status-label';
@@ -33,11 +36,16 @@ describe('statusLabel', () => {
 });
 
 describe('conditionLabel', () => {
-  it('dịch đủ ba mức tình trạng tinh gọn (Tốt, Bảo trì, Hỏng)', () => {
-    expect(CONDITION_OPTIONS).toHaveLength(3);
+  it('dịch đủ bốn mức chọn được (Tốt, Đã qua sử dụng, Cần kiểm tra, Hỏng)', () => {
+    expect(CONDITION_OPTIONS.map((o) => o.value)).toEqual(['GOOD', 'USED', 'NEEDS_CHECK', 'BROKEN']);
     expect(conditionLabel('GOOD').label).toBe('Tốt');
-    expect(conditionLabel('NEEDS_CHECK').label).toBe('Bảo trì');
+    expect(conditionLabel('USED').label).toBe('Đã qua sử dụng');
+    expect(conditionLabel('NEEDS_CHECK').label).toBe('Cần kiểm tra');
     expect(conditionLabel('BROKEN').label).toBe('Hỏng');
+  });
+
+  it('tình trạng Cần kiểm tra không trùng nhãn với trạng thái Bảo trì', () => {
+    expect(conditionLabel('NEEDS_CHECK').label).not.toBe(statusLabel('UNDER_MAINTENANCE').label);
   });
 
   it('BROKEN ở hai trục cho ra hai tông khác nhau', () => {
@@ -59,6 +67,7 @@ describe('conditionOptionsFor', () => {
     expect(conditionOptionsFor('NEEDS_CHECK').map((o) => o.value)).toEqual([
       'NEEDS_CHECK',
       'GOOD',
+      'USED',
       'BROKEN',
     ]);
   });
@@ -66,7 +75,7 @@ describe('conditionOptionsFor', () => {
   it('máy vừa bàn giao (USED) vẫn hiện đúng tình trạng của nó', () => {
     const options = conditionOptionsFor('USED');
 
-    expect(options[0]).toEqual({ value: 'USED', label: 'Tốt' });
+    expect(options[0]).toEqual({ value: 'USED', label: 'Đã qua sử dụng' });
     expect(options.map((o) => o.value)).toContain('GOOD');
   });
 
@@ -83,9 +92,10 @@ describe('conditionOptionsFor', () => {
     expect(values).toEqual(expect.arrayContaining(['GOOD', 'NEEDS_CHECK', 'BROKEN']));
   });
 
-  it('chưa có tình trạng thì chỉ hiện ba mức chuẩn, không chèn ô rỗng', () => {
+  it('chưa có tình trạng thì chỉ hiện các mức chuẩn, không chèn ô rỗng', () => {
     expect(conditionOptionsFor('').map((o) => o.value)).toEqual([
       'GOOD',
+      'USED',
       'NEEDS_CHECK',
       'BROKEN',
     ]);
@@ -95,5 +105,22 @@ describe('conditionOptionsFor', () => {
     for (const option of conditionOptionsFor('USED')) {
       expect(option.label).not.toMatch(/^[A-Z_]+$/);
     }
+  });
+});
+
+describe('matchesStatusFilter & STATUS_GROUP_FILTER_OPTIONS', () => {
+  it('hỗ trợ lọc nhóm trạng thái phân tách bằng dấu phẩy từ thẻ KPI /overview', () => {
+    expect(STATUS_GROUP_FILTER_OPTIONS).toHaveLength(3);
+    expect(matchesStatusFilter('UNDER_MAINTENANCE', 'UNDER_MAINTENANCE,BROKEN')).toBe(true);
+    expect(matchesStatusFilter('BROKEN', 'UNDER_MAINTENANCE,BROKEN')).toBe(true);
+    expect(matchesStatusFilter('AVAILABLE', 'UNDER_MAINTENANCE,BROKEN')).toBe(false);
+    expect(matchesStatusFilter('POST_RETURN_CHECK', 'PENDING_INSPECTION,POST_RETURN_CHECK')).toBe(true);
+    expect(matchesStatusFilter('AVAILABLE', '')).toBe(true);
+  });
+
+  it('thẻ Tổng thiết bị lọc ra đúng số máy còn trong kho, không gồm Mất/thanh lý', () => {
+    expect(matchesStatusFilter('LOST', IN_STOCK_STATUS_FILTER)).toBe(false);
+    expect(matchesStatusFilter('DISPOSED', IN_STOCK_STATUS_FILTER)).toBe(false);
+    expect(matchesStatusFilter('ON_LOAN', IN_STOCK_STATUS_FILTER)).toBe(true);
   });
 });

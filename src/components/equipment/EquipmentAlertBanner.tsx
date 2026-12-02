@@ -66,23 +66,17 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="text-2xl animate-pulse">
-            {totalOverdue > 0 ? '🚨' : '⏰'}
-          </span>
+          <span className="text-2xl animate-pulse">{totalOverdue > 0 ? '🚨' : '⏰'}</span>
           <div>
             <div className="flex items-center gap-2">
-              <h4 className="font-bold text-sm sm:text-base">
-                {alertTitle}
-              </h4>
+              <h4 className="font-bold text-sm sm:text-base">{alertTitle}</h4>
               {totalOverdue > 0 && totalExpiring > 0 && (
                 <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-500/20 dark:text-amber-300">
                   +{totalExpiring} phiếu sắp đến hạn
                 </span>
               )}
             </div>
-            <p className="text-xs opacity-90 mt-0.5">
-              {alertSubtitle}
-            </p>
+            <p className="text-xs opacity-90 mt-0.5">{alertSubtitle}</p>
           </div>
         </div>
 
@@ -90,7 +84,7 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
-            className="rounded-lg px-2.5 py-1 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            className="min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
           >
             {expanded ? 'Thu gọn ▲' : 'Xem chi tiết ▼'}
           </button>
@@ -128,19 +122,32 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
                           Trễ {formatMinutes(req.overdue_minutes)}
                         </span>
                       </div>
-                      <div className="mt-1 font-medium text-slate-800 dark:text-slate-200 truncate">
+                      <div
+                        className="mt-1 font-medium text-slate-800 dark:text-slate-200 line-clamp-2 break-words"
+                        title={`${req.owner_name || 'Người mượn'} · ${req.project}`}
+                      >
                         {req.owner_name || 'Người mượn'} · {req.project}
                       </div>
                     </div>
-                    {onSelectRequest && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectRequest(req.id)}
-                        className="mt-2 text-left text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                      >
-                        {isManager ? 'Xử lý phiếu này →' : 'Xem chi tiết & xin gia hạn →'}
-                      </button>
-                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      {isManager && (
+                        <Link
+                          href={`/dashboard/equipment/returns?request=${encodeURIComponent(req.id)}`}
+                          className="inline-flex min-h-[40px] items-center rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-amber-700 transition-colors"
+                        >
+                          Nhận trả ngay →
+                        </Link>
+                      )}
+                      {onSelectRequest && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectRequest(req.id)}
+                          className="min-h-[40px] text-left text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                        >
+                          {isManager ? 'Xem chi tiết →' : 'Xem chi tiết & xin gia hạn →'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -168,19 +175,32 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
                           Còn {formatMinutes(req.remaining_minutes)}
                         </span>
                       </div>
-                      <div className="mt-1 font-medium text-slate-800 dark:text-slate-200 truncate">
+                      <div
+                        className="mt-1 font-medium text-slate-800 dark:text-slate-200 line-clamp-2 break-words"
+                        title={`${req.owner_name || 'Người mượn'} · ${req.project}`}
+                      >
                         {req.owner_name || 'Người mượn'} · {req.project}
                       </div>
                     </div>
-                    {onSelectRequest && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectRequest(req.id)}
-                        className="mt-2 text-left text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                      >
-                        {isManager ? 'Xử lý phiếu này →' : 'Xem chi tiết & xin gia hạn →'}
-                      </button>
-                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      {isManager && (
+                        <Link
+                          href={`/dashboard/equipment/returns?request=${encodeURIComponent(req.id)}`}
+                          className="inline-flex min-h-[40px] items-center rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-amber-700 transition-colors"
+                        >
+                          Nhận trả ngay →
+                        </Link>
+                      )}
+                      {onSelectRequest && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectRequest(req.id)}
+                          className="min-h-[40px] text-left text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                        >
+                          {isManager ? 'Xem chi tiết →' : 'Xem chi tiết & xin gia hạn →'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

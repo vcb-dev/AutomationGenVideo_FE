@@ -1,5 +1,7 @@
 'use client';
 
+import { IN_STOCK_STATUS_FILTER } from '@/lib/equipment/status-label';
+
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Asset, fetchAssets } from '@/lib/equipment/api';
@@ -32,8 +34,8 @@ export default function EquipmentOverviewPage() {
           Bảng điều khiển kho thiết bị
         </h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Ảnh chụp kho tại thời điểm hiện tại. Bấm vào một chỉ số để xem đúng danh sách máy
-          sinh ra nó.
+          Ảnh chụp kho tại thời điểm hiện tại. Bấm vào một chỉ số để xem đúng danh sách máy sinh ra
+          nó.
         </p>
       </header>
 
@@ -49,8 +51,8 @@ export default function EquipmentOverviewPage() {
             <KpiCard
               label="Tổng thiết bị"
               value={summary.total}
-              hint="không tính đã thanh lý"
-              href="/dashboard/equipment"
+              hint="không tính máy Mất, đã thanh lý"
+              href={`/dashboard/equipment?status=${IN_STOCK_STATUS_FILTER}#asset-table`}
             />
             <KpiCard
               label="Đang sẵn sàng"
@@ -61,26 +63,26 @@ export default function EquipmentOverviewPage() {
                   ? `${Math.round((summary.available / summary.total) * 100)}% tổng kho`
                   : undefined
               }
-              href="/dashboard/equipment?status=AVAILABLE"
+              href="/dashboard/equipment?status=AVAILABLE#asset-table"
             />
             <KpiCard
               label="Đang được mượn"
               value={summary.onLoan}
               tone="busy"
-              href="/dashboard/equipment?status=ON_LOAN"
+              href="/dashboard/equipment?status=ON_LOAN#asset-table"
             />
             <KpiCard
               label="Bảo trì hoặc hỏng"
               value={summary.maintenance}
               tone="maint"
-              href="/dashboard/equipment?status=UNDER_MAINTENANCE"
+              href="/dashboard/equipment?status=UNDER_MAINTENANCE,BROKEN#asset-table"
             />
             <KpiCard
               label="Chờ kiểm tra"
               value={summary.pendingCheck}
               tone="bad"
               hint="chưa cho mượn được"
-              href="/dashboard/equipment?status=PENDING_INSPECTION"
+              href="/dashboard/equipment?status=PENDING_INSPECTION,POST_RETURN_CHECK#asset-table"
             />
           </div>
 
@@ -101,7 +103,7 @@ export default function EquipmentOverviewPage() {
                     key={c.categoryId}
                     className="grid grid-cols-[7rem_1fr_3rem] items-center gap-3 text-sm"
                   >
-                    <span className="truncate text-slate-500 dark:text-slate-400">
+                    <span className="line-clamp-2 break-words text-slate-500 dark:text-slate-400">
                       {c.categoryName}
                     </span>
                     <span className="h-2 overflow-hidden rounded bg-slate-100 dark:bg-white/[0.07]">
@@ -119,17 +121,16 @@ export default function EquipmentOverviewPage() {
             )}
           </section>
 
-          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
-            Các khối phiếu mượn (chờ duyệt, quá hạn, sắp đến hạn) sẽ hiện ở đây khi phần thống kê
-            hoàn thành. Hiện tại bạn có thể{' '}
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-300">
+            Cần máy?{' '}
             <Link href="/dashboard/equipment/new-request" className="font-semibold underline">
-              tạo phiếu mượn
+              Tạo phiếu mượn
             </Link>
-            , theo dõi tại{' '}
+            , rồi theo dõi tại{' '}
             <Link href="/dashboard/equipment/borrow-history" className="font-semibold underline">
-              Lịch sử & Phiếu của tôi
-            </Link>{' '}
-            và tra kho.
+              Lịch sử &amp; Phiếu của tôi
+            </Link>
+            .
           </div>
         </>
       )}

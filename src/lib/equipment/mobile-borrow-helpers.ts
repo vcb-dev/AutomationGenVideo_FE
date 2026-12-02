@@ -38,6 +38,14 @@ export function qrRefreshDelayMs(expiresAtIso: string, now: number = Date.now())
   return Number.isFinite(remaining) ? Math.max(5_000, remaining) : 5_000;
 }
 
+/** Nhịp máy tính hỏi mã đã bị quét chưa. */
+export const QR_STATUS_POLL_MS = 2_000;
+
+/** Sau lượt quét đầu thì ẩn mã và thôi tự sinh mã mới. */
+export function shouldHideQr(status: { used: boolean } | null): boolean {
+  return Boolean(status?.used);
+}
+
 /**
  * Kiểm tra xem thiết bị hiện tại có phải là trình duyệt di động hay không.
  */

@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { photoSrc } from '@/lib/equipment/api';
 import {
   BorrowRequest,
   approveRequest,
@@ -15,6 +16,7 @@ import { StepBar } from '@/components/equipment/StepBar';
 import { WorkflowSuccessModal } from '@/components/equipment/WorkflowSuccessModal';
 import { RequireCatalogManager } from '@/components/equipment/RequireCatalogManager';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
+import { useAuthStore } from '@/store/auth-store';
 
 const cardClass =
   'rounded-xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]';
@@ -57,18 +59,29 @@ const STATUS_LABEL: Record<string, string> = {
 
 function ApprovalsPageInner() {
   const [requests, setRequests] = useState<BorrowRequest[]>([]);
+  const user = useAuthStore((st) => st.user);
   const [current, setCurrent] = useState<BorrowRequest | null>(null);
   const [loading, setLoading] = useState(true);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const busyRef = useRef(false);
+  const loadSeq = useRef(0);
   const [outcome, setOutcome] = useState<ApprovalOutcome | null>(null);
 
   const load = useCallback(async (keepId?: string) => {
+    const seq = ++loadSeq.current;
     const list = await fetchRequests('PENDING_APPROVAL');
+    if (seq !== loadSeq.current) return;
     setRequests(list);
     const target = keepId ? list.find((r) => r.id === keepId) : list[0];
-    setCurrent(target ?? null);
+    if (target) {
+      const detail = await fetchRequest(target.id).catch(() => target);
+      if (seq !== loadSeq.current) return;
+      setCurrent(detail);
+    } else {
+      setCurrent(null);
+    }
   }, []);
 
   useEffect(() => {
@@ -78,20 +91,26 @@ function ApprovalsPageInner() {
   }, [load]);
 
   const select = async (id: string) => {
+    const seq = ++loadSeq.current;
     setReason('');
     setError('');
-    // Kết quả của phiếu trước không được dính sang phiếu sau.
-    setOutcome(null);
-    // Gọi chi tiết riêng vì danh sách không kèm máy đã ghim ở từng dòng.
-    setCurrent(await fetchRequest(id));
+    try {
+      const detail = await fetchRequest(id);
+      if (seq !== loadSeq.current) return;
+      setCurrent(detail);
+    } catch (e: unknown) {
+      if (seq !== loadSeq.current) return;
+      setError(apiErrorMessage(e, 'Không đọc được chi tiết phiếu mượn.'));
+    }
   };
 
   const decide = async (kind: 'approve' | 'reject') => {
-    if (!current) return;
+    if (!current || busyRef.current) return;
     if (kind === 'reject' && !reason.trim()) {
       setError('Phải nhập lý do khi từ chối.');
       return;
     }
+    busyRef.current = true;
     setSaving(true);
     setError('');
     try {
@@ -101,27 +120,51 @@ function ApprovalsPageInner() {
       setReason('');
       const refreshed = await fetchRequest(targetId);
       setOutcome(approvalOutcome(refreshed));
-      await load();
+      await load(refreshed.status === 'PENDING_APPROVAL' ? targetId : undefined);
     } catch (e: unknown) {
-      setError(
-        apiErrorMessage(e, 'Không ghi được quyết định.'),
-      );
+      setError(apiErrorMessage(e, 'Không ghi được quyết định.'));
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   };
 
   const pendingCount = requests.filter((r) => r.status === 'PENDING_APPROVAL').length;
-  const decided = current ? current.status !== 'PENDING_APPROVAL' : false;
+  // Người đã ký một cấp của phiếu này thì không còn việc ở đây nữa (BE chặn ký lần hai).
+  const signedByMe = Boolean(current?.approvals?.some((a) => a.decided_by === user?.id));
+  const decided = current ? current.status !== 'PENDING_APPROVAL' || signedByMe : false;
 
   return (
     <div className="mx-auto max-w-6xl">
       <header className="mb-5">
         <h1 className="text-xl font-semibold text-slate-900 dark:text-white">Duyệt phiếu mượn</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
-          Chỉ hiển thị các phiếu đang chờ duyệt. Sau khi duyệt, phiếu sẽ chuyển sang Bước 2 (Gán máy & In phiếu).
+          Chỉ hiển thị các phiếu đang chờ duyệt. Sau khi duyệt, phiếu sẽ chuyển sang Bước 2 (Gán máy
+          & In phiếu).
         </p>
       </header>
+
+      {/* Kết quả vừa ký nằm trên đầu trang, nêu mã phiếu — không đè lên phiếu đang mở kế tiếp. */}
+      {outcome && outcome.kind !== 'ready-to-prepare' && (
+        <div
+          className={cn(
+            'mb-4 flex items-start justify-between gap-3 rounded-lg border p-3 text-sm',
+            outcome.kind === 'rejected'
+              ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200'
+              : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200',
+          )}
+        >
+          <p className="leading-relaxed">{outcome.message}</p>
+          <button
+            type="button"
+            onClick={() => setOutcome(null)}
+            aria-label="Đóng thông báo"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs opacity-70 hover:opacity-100"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       <StepBar current="approvals" />
 
@@ -134,7 +177,8 @@ function ApprovalsPageInner() {
             Hiện không có phiếu nào đang chờ duyệt
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-            Các phiếu đã duyệt được chuyển sang Bước 2 (Chuẩn bị & Bàn giao). Toàn bộ lịch sử các phiếu đã duyệt, từ chối hoặc đã huỷ được lưu đầy đủ trong mục Nhật ký mượn.
+            Các phiếu đã duyệt được chuyển sang Bước 2 (Chuẩn bị & Bàn giao). Toàn bộ lịch sử các
+            phiếu đã duyệt, từ chối hoặc đã huỷ được lưu đầy đủ trong mục Nhật ký mượn.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <Link
@@ -202,7 +246,7 @@ function ApprovalsPageInner() {
                     >
                       {r.status === 'PENDING_APPROVAL'
                         ? `${r.approved_levels}/${r.required_levels} cấp`
-                        : STATUS_LABEL[r.status] ?? r.status}
+                        : (STATUS_LABEL[r.status] ?? r.status)}
                     </span>
                   </button>
                 </li>
@@ -274,7 +318,7 @@ function ApprovalsPageInner() {
                     <div>
                       <dt className={keyClass}>Giá trị ước tính</dt>
                       <dd className={valueClass}>
-                        {current.total_value.toLocaleString('vi-VN')} đ
+                        {(current.total_value ?? 0).toLocaleString('vi-VN')} đ
                       </dd>
                     </div>
                   </dl>
@@ -289,21 +333,25 @@ function ApprovalsPageInner() {
                       )}
                       {current.photos && current.photos.length > 0 && (
                         <div className="mt-3 flex flex-wrap gap-2">
-                          {current.photos.map((src, idx) => (
-                            <a
-                              key={idx}
-                              href={src}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="group relative block h-20 w-20 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 hover:ring-2 hover:ring-blue-500 dark:border-white/10 dark:bg-slate-800"
-                            >
-                              <img
-                                src={src}
-                                alt={`Ảnh đính kèm ${idx + 1}`}
-                                className="h-full w-full object-cover transition group-hover:scale-105"
-                              />
-                            </a>
-                          ))}
+                          {current.photos.map((src, idx) => {
+                            const fullUrl = photoSrc(src);
+                            return (
+                              <a
+                                key={idx}
+                                href={fullUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="group relative block h-20 w-20 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 hover:ring-2 hover:ring-blue-500 dark:border-white/10 dark:bg-slate-800"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={fullUrl}
+                                  alt={`Ảnh đính kèm ${idx + 1}`}
+                                  className="h-full w-full object-cover transition group-hover:scale-105"
+                                />
+                              </a>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -369,22 +417,6 @@ function ApprovalsPageInner() {
               </div>
 
               <div className="p-5">
-                {/* Kết quả vừa ký. Đứng trên mọi thứ khác vì đó là thứ người dùng đang chờ thấy. */}
-                {outcome && (
-                  <div
-                    className={cn(
-                      'mb-4 rounded-lg border p-3 text-sm',
-                      outcome.kind === 'ready-to-prepare'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200'
-                        : outcome.kind === 'rejected'
-                          ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200'
-                          : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200',
-                    )}
-                  >
-                    <p className="leading-relaxed">{outcome.message}</p>
-                  </div>
-                )}
-
                 {current.required_levels === 2 && (
                   <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
                     Phiếu cần <b>2 cấp duyệt</b>: {current.approval_reasons.join(', ')}.
@@ -433,6 +465,7 @@ function ApprovalsPageInner() {
                         className={`${inputClass} mt-2`}
                         rows={2}
                         value={reason}
+                        maxLength={2000}
                         onChange={(e) => setReason(e.target.value)}
                         placeholder="Nhập lý do…"
                       />
@@ -441,14 +474,14 @@ function ApprovalsPageInner() {
                       <button
                         disabled={saving}
                         onClick={() => decide('approve')}
-                        className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:bg-slate-300"
+                        className="min-h-[40px] rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:bg-slate-300"
                       >
                         {saving ? 'Đang ghi…' : 'Duyệt'}
                       </button>
                       <button
                         disabled={saving}
                         onClick={() => decide('reject')}
-                        className="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-500/30 dark:bg-transparent dark:hover:bg-red-500/10"
+                        className="min-h-[40px] rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-500/30 dark:bg-transparent dark:hover:bg-red-500/10"
                       >
                         Từ chối
                       </button>
@@ -466,8 +499,12 @@ function ApprovalsPageInner() {
         open={outcome?.kind === 'ready-to-prepare'}
         onClose={() => setOutcome(null)}
         title="Duyệt phiếu thành công!"
-        message={outcome?.message || 'Phiếu mượn đã đủ chữ ký và sẵn sàng cho bước chuẩn bị & bàn giao.'}
-        nextHref={outcome?.kind === 'ready-to-prepare' ? outcome.nextHref : '/dashboard/equipment/handover'}
+        message={
+          outcome?.message || 'Phiếu mượn đã đủ chữ ký và sẵn sàng cho bước chuẩn bị & bàn giao.'
+        }
+        nextHref={
+          outcome?.kind === 'ready-to-prepare' ? outcome.nextHref : '/dashboard/equipment/handover'
+        }
         nextLabel="Sang bước Bàn giao ngay →"
         stayLabel="Ở lại duyệt tiếp"
       />

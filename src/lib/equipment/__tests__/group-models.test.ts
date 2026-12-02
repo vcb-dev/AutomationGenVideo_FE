@@ -80,3 +80,24 @@ describe('listCategories', () => {
     ]);
   });
 });
+
+describe('groupModels — deleted models', () => {
+  const base = { id: 'a1', asset_code: 'LENS-005', status: 'AVAILABLE' } as any;
+  it('skips units of a deleted model', () => {
+    expect(
+      groupModels([{ ...base, model: { id: 'm1', name: 'Macro 90', is_disabled: true, category: { id: 'c1', name: 'Lens' } } }]),
+    ).toEqual([]);
+  });
+  it('skips units whose category was deleted', () => {
+    expect(
+      groupModels([
+        { ...base, model: { id: 'm1', name: 'Macro 90', is_disabled: false, category: { id: 'c1', name: 'Lens', is_disabled: true } } },
+      ]),
+    ).toEqual([]);
+  });
+  it('keeps live models', () => {
+    expect(
+      groupModels([{ ...base, model: { id: 'm2', name: 'Sony 90', is_disabled: false, category: { id: 'c2', name: 'Ống kính' } } }]),
+    ).toHaveLength(1);
+  });
+});

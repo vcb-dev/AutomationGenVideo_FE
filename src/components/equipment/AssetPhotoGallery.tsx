@@ -3,6 +3,8 @@
 import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 import {
   AssetPhoto,
   deleteAssetPhoto,
@@ -25,6 +27,11 @@ interface AssetPhotoGalleryProps {
  * Ảnh đại diện luôn đứng đầu và có nhãn, vì đó là tấm hiện ở bảng kho — người sửa cần thấy ngay
  * mình đang đổi cái gì. Xoá hỏi lại một lần: ảnh đã xoá thì không lấy lại được.
  */
+/** Nhận diện một tệp đã chọn: cùng tên và kích thước là cùng một ảnh (Safari có thể đổi ngày sửa mỗi lần chọn). */
+function fileSignature(file: File): string {
+  return `${file.name}:${file.size}`;
+}
+
 export function AssetPhotoGallery({
   assetCode,
   photos,
@@ -33,33 +40,69 @@ export function AssetPhotoGallery({
 }: AssetPhotoGalleryProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const savedFilesRef = useRef(new Set<string>());
   const [error, setError] = useState('');
   const [zoomed, setZoomed] = useState<AssetPhoto | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AssetPhoto | null>(null);
+
+  useEquipmentModal({
+    open: Boolean(zoomed),
+    busy: false,
+    allowBackdropClose: true,
+    onClose: () => setZoomed(null),
+  });
 
   const run = async (task: () => Promise<AssetPhoto[]>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
       onChanged(await task());
     } catch (e: unknown) {
-      setError(
-        apiErrorMessage(e, 'Không thao tác được với ảnh.'),
-      );
+      setError(apiErrorMessage(e, 'Không thao tác được với ảnh.'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const onPick = async (files: FileList | null) => {
     if (!files?.length) return;
-    await run(async () => {
-      const added: AssetPhoto[] = [];
-      for (const file of Array.from(files)) {
-        added.push(await uploadAssetPhoto(assetCode, file));
-      }
-      return [...photos, ...added];
-    });
+    // Chọn lại cả lượt sau khi lỗi giữa chừng: bỏ qua ảnh đã lưu trong phiên này để không lưu trùng.
+    const all = Array.from(files);
+    const picked = all.filter((file) => !savedFilesRef.current.has(fileSignature(file)));
+    const skipped = all.length - picked.length;
     if (inputRef.current) inputRef.current.value = '';
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError('');
+    // Ảnh nào lên được thì hiện ngay; ảnh lỗi ghi rõ tên, không bỏ cả lượt.
+    const added: AssetPhoto[] = [];
+    const failed: string[] = [];
+    for (const file of picked) {
+      try {
+        added.push(await uploadAssetPhoto(assetCode, file));
+        savedFilesRef.current.add(fileSignature(file));
+      } catch (e: unknown) {
+        failed.push(`${file.name}: ${apiErrorMessage(e, 'không tải lên được')}`);
+      }
+    }
+    if (added.length > 0) onChanged([...photos, ...added]);
+    const skippedText = skipped > 0 ? `Bỏ qua ${skipped} ảnh đã lưu trước đó. ` : '';
+    if (failed.length > 0) {
+      setError(
+        `${skippedText}${added.length > 0 ? `Đã lưu ${added.length} ảnh. ` : ''}Chưa lưu được ${failed.length} ảnh — ${failed.join('; ')}`,
+      );
+    } else if (skipped > 0) {
+      setError(
+        `${skippedText}${added.length > 0 ? `Đã lưu thêm ${added.length} ảnh.` : ''}`.trim(),
+      );
+    }
+    busyRef.current = false;
+    setBusy(false);
   };
 
   const makePrimary = (photo: AssetPhoto) =>
@@ -68,9 +111,8 @@ export function AssetPhotoGallery({
       return photos.map((p) => ({ ...p, is_primary: p.id === photo.id }));
     });
 
-  const remove = (photo: AssetPhoto) => {
-    if (!confirm(`Xoá ảnh này của ${assetCode}? Không lấy lại được.`)) return;
-    return run(async () => {
+  const remove = (photo: AssetPhoto) =>
+    run(async () => {
       await deleteAssetPhoto(photo.id);
       const left = photos.filter((p) => p.id !== photo.id);
       // BE cho ảnh còn lại đầu tiên lên thay khi xoá ảnh đại diện — phản chiếu lại ở đây để
@@ -78,7 +120,6 @@ export function AssetPhotoGallery({
       if (photo.is_primary && left.length > 0) left[0] = { ...left[0], is_primary: true };
       return left;
     });
-  };
 
   const sorted = [...photos].sort(
     (a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order,
@@ -105,7 +146,7 @@ export function AssetPhotoGallery({
             <button
               disabled={busy}
               onClick={() => inputRef.current?.click()}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-white/[0.12] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+              className="min-h-[40px] rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-white/[0.12] dark:text-slate-200 dark:hover:bg-white/[0.05]"
             >
               {busy ? 'Đang tải…' : '+ Thêm ảnh'}
             </button>
@@ -158,7 +199,7 @@ export function AssetPhotoGallery({
               )}
 
               {canEdit && (
-                <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                <div className="absolute right-2 top-2 flex gap-1 opacity-100 sm:opacity-0 transition-opacity sm:group-hover:opacity-100">
                   {!photo.is_primary && (
                     <button
                       disabled={busy}
@@ -171,7 +212,7 @@ export function AssetPhotoGallery({
                   )}
                   <button
                     disabled={busy}
-                    onClick={() => remove(photo)}
+                    onClick={() => setPendingDelete(photo)}
                     title="Xoá ảnh"
                     className="rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-red-600 hover:bg-white"
                   >
@@ -192,7 +233,7 @@ export function AssetPhotoGallery({
 
       {zoomed && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-6"
+          className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/70 p-6"
           onClick={() => setZoomed(null)}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -203,6 +244,19 @@ export function AssetPhotoGallery({
           />
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) remove(pendingDelete);
+          setPendingDelete(null);
+        }}
+        title="Xoá ảnh thiết bị"
+        description={`Xoá ảnh này của ${assetCode}? Không lấy lại được.`}
+        confirmText="Xoá ảnh"
+        variant="danger"
+      />
     </div>
   );
 }

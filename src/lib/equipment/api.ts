@@ -1,5 +1,6 @@
 import { apiClient } from '../api-client';
 import { compressImage } from './image-compressor';
+import type { AffectedRequests } from './inspection';
 
 export interface Asset {
   id: string;
@@ -7,7 +8,12 @@ export interface Asset {
   serial_number: string;
   status: string;
   condition: string;
-  model: { id: string; name: string; category: { id: string; name: string } };
+  model: {
+    id: string;
+    name: string;
+    is_disabled?: boolean;
+    category: { id: string; name: string; is_disabled?: boolean };
+  };
   location: { id: string; name: string } | null;
   /** Danh sách kho chỉ kèm ảnh đại diện; màn chi tiết trả đủ bộ. */
   photos?: AssetPhoto[];
@@ -54,11 +60,24 @@ export interface CreateBorrowRequestPayload {
   lines: BorrowLine[];
   note?: string;
   photoIds?: string[];
+  /** Khoá chống gửi trùng, sinh một lần cho mỗi lần điền form. */
+  clientRequestId?: string;
 }
 
 export async function createBorrowRequest(payload: CreateBorrowRequestPayload) {
   const { data } = await apiClient.post('/mems/requests', payload);
   return data as { id: string; request_code: string; status: string };
+}
+
+export interface MemsLimits {
+  maxBorrowDays: number;
+  maxIntakeQuantity: number;
+}
+
+/** Giới hạn nghiệp vụ do BE cấu hình bằng biến môi trường; form đọc để chặn trước. */
+export async function fetchMemsLimits() {
+  const { data } = await apiClient.get<MemsLimits>('/mems/limits');
+  return data;
 }
 
 export interface EquipmentCategory {
@@ -132,6 +151,8 @@ export async function createModel(payload: {
   manufacturer?: string;
   referencePrice?: number;
   accessories?: string[];
+  /** Thiếu khi trả chỉ ghi chú, không mở sự cố. */
+  optionalAccessories?: string[];
 }) {
   const { data } = await apiClient.post<EquipmentModel>('/mems/models', payload);
   return data;
@@ -191,17 +212,19 @@ export interface UpdateAssetPayload {
   condition?: string;
   status?: string;
   note?: string;
+  /** Trạng thái lúc mở form; BE trả 409 nếu máy đã đổi trạng thái do thao tác khác. */
+  expectedStatus?: string;
 }
 
 export async function updateAsset(assetCode: string, payload: UpdateAssetPayload) {
-  const { data } = await apiClient.patch<Asset>(
+  const { data } = await apiClient.patch<Asset & AffectedRequests>(
     `/mems/assets/${encodeURIComponent(assetCode)}`,
     payload,
   );
   return data;
 }
 
-/** Xoá mềm — BE giữ lại hồ sơ máy, chỉ chuyển sang ngừng dùng. */
+/** Xoá hẳn máy cùng ảnh, nhật ký, biên bản và sự cố của nó; máy đang mượn/giữ chỗ thì BE chặn. */
 export async function deleteAsset(assetCode: string) {
   const { data } = await apiClient.delete<{ success: boolean; message: string }>(
     `/mems/assets/${encodeURIComponent(assetCode)}`,
@@ -218,6 +241,8 @@ export interface PendingInspectionAsset extends Asset {
     returnRecord: { returned_at: string } | null;
     incidents: { kind: string; description: string }[];
   }[];
+  /** Mốc gần nhất trong nhật ký máy, để biết máy vào bàn kiểm tra bằng đường nào. */
+  events?: { kind: string; title: string; detail: string | null }[];
 }
 
 /** NV-14: máy đang chờ kết luận kiểm tra. Chỉ quản lý kho gọi được (BE chặn bằng guard). */
@@ -236,7 +261,7 @@ export async function inspectAsset(
   assetCode: string,
   payload: { result: string; condition?: string; note?: string },
 ) {
-  const { data } = await apiClient.post<Asset>(
+  const { data } = await apiClient.post<Asset & AffectedRequests>(
     `/mems/assets/${encodeURIComponent(assetCode)}/inspect`,
     payload,
   );
@@ -295,7 +320,7 @@ export async function uploadAssetPhoto(
   caption?: string,
   purpose?: PhotoPurpose,
 ) {
-  const compressed = await compressImage(file).catch(() => file);
+  const compressed = await compressImage(file);
   const form = new FormData();
   form.append('photo', compressed);
   if (caption) form.append('caption', caption);
@@ -303,7 +328,9 @@ export async function uploadAssetPhoto(
   const { data } = await apiClient.post<AssetPhoto>(
     `/mems/assets/${encodeURIComponent(assetCode)}/photos`,
     form,
-    { headers: { 'Content-Type': 'multipart/form-data' } },
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    },
   );
   return data;
 }
@@ -318,7 +345,7 @@ export async function deleteAssetPhoto(photoId: string) {
 }
 
 export async function uploadRequestPhoto(file: File) {
-  const compressed = await compressImage(file).catch(() => file);
+  const compressed = await compressImage(file);
   const form = new FormData();
   form.append('photo', compressed);
   const { data } = await apiClient.post<{ id: string; url: string }>('/mems/request-photos', form, {
@@ -326,4 +353,3 @@ export async function uploadRequestPhoto(file: File) {
   });
   return data;
 }
-

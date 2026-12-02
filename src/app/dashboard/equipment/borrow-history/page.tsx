@@ -21,20 +21,33 @@ import {
   decideExtension,
   deleteRequest,
   fetchBorrowHistoryLog,
+  fetchRequest,
   fetchRequests,
   type BorrowLogRow,
   type BorrowRequest,
+  type RequestIncidentItem,
 } from '@/lib/equipment/request-api';
+import { conditionLabel, statusLabel } from '@/lib/equipment/status-label';
+import { ResolveIncidentModal } from '@/components/equipment/ResolveIncidentModal';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { borrowLogLoadError, viewForQuickFilter } from '@/lib/equipment/borrow-log-view';
 import { photoSrc } from '@/lib/equipment/api';
-import { incidentKindLabel } from '@/lib/equipment/extension-incident-helpers';
+import {
+  INCIDENT_STATUS_LABEL,
+  approvalProgressText,
+  incidentKindLabel,
+  isExtensionPending,
+  isIncidentClosed,
+  openIncidentCount,
+} from '@/lib/equipment/extension-incident-helpers';
 import { DatePicker } from '@/components/ui/DatePicker';
+import FilterSelect from '@/app/dashboard/externalChannels/components/FilterSelect';
 import dynamic from 'next/dynamic';
 import { EquipmentAlertBanner } from '@/components/equipment/EquipmentAlertBanner';
 import { useAuthStore } from '@/store/auth-store';
 import { canManageCatalog } from '@/lib/equipment/catalog-permissions';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 import {
   DEFAULT_BORROW_LOG_VIEW,
   HOLDING_STATUSES,
@@ -52,6 +65,7 @@ import {
   isRequestOverdue,
   isRequestExpiringSoon,
 } from '@/lib/equipment/quick-filters';
+import { matchesFoldedSearch } from '@/lib/utils/fold-vietnamese';
 
 // Hộp thoại chỉ tải JS khi người dùng mở.
 const BorrowPrintModal = dynamic(() =>
@@ -117,6 +131,18 @@ const inputClass =
 const fmt = (value: string | null | Date) =>
   value ? new Date(value).toLocaleDateString('vi-VN') : '—';
 
+/** Ngày kèm giờ cho hạn mượn/trả: người mượn cần biết trả lúc mấy giờ, không chỉ ngày nào. */
+const fmtDateTime = (value: string | null | Date) =>
+  value
+    ? new Date(value).toLocaleString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      })
+    : '—';
+
 function BorrowHistoryLogPageInner() {
   const searchParams = useSearchParams();
   const createdCode = searchParams?.get('created');
@@ -129,6 +155,15 @@ function BorrowHistoryLogPageInner() {
   // Bộ lọc
   const [quickFilter, setQuickFilter] = useState<EquipmentQuickFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  // Tab theo thiết bị tìm phía server: đợi người dùng gõ xong mới gọi.
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch]);
   const [status, setStatus] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -156,16 +191,29 @@ function BorrowHistoryLogPageInner() {
   const [selectedRequest, setSelectedRequest] = useState<BorrowRequest | null>(null);
   const [printingRequest, setPrintingRequest] = useState<BorrowRequest | null>(null);
   const [incidentModalRequest, setIncidentModalRequest] = useState<BorrowRequest | null>(null);
+  const [resolvingIncident, setResolvingIncident] = useState<RequestIncidentItem | null>(null);
   const [extensionModalRequest, setExtensionModalRequest] = useState<BorrowRequest | null>(null);
+  // Lỗi của thao tác trong cửa sổ chi tiết hiện ngay trong cửa sổ, không rơi xuống sau lớp phủ.
+  const [modalError, setModalError] = useState('');
+  const [confirmingCancel, setConfirmingCancel] = useState<BorrowRequest | null>(null);
   const [mobileQrOpen, setMobileQrOpen] = useState(false);
   const [rejectingExtension, setRejectingExtension] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [decidingExtension, setDecidingExtension] = useState(false);
+  const decidingExtRef = useRef(false);
   const [cancelling, setCancelling] = useState(false);
+  const cancellingRef = useRef(false);
   const [deletingRequest, setDeletingRequest] = useState<BorrowRequest | null>(null);
   const [deleting, setDeleting] = useState(false);
   const deletingRef = useRef(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+
+  const { onBackdropClick: onDetailBackdropClick } = useEquipmentModal({
+    open: Boolean(selectedRequest && !confirmingCancel && !deletingRequest && !resolvingIncident),
+    busy: cancelling || decidingExtension,
+    allowBackdropClose: true,
+    onClose: () => setSelectedRequest(null),
+  });
 
   // Mỗi lần tải mang một số thứ tự; chỉ lần mới nhất được ghi vào màn hình. Không có thì lượt tải
   // cũ (lúc thông tin đăng nhập chưa kịp nạp, hay trước khi đổi tab) về sau và đè lên dữ liệu đúng.
@@ -185,7 +233,7 @@ function BorrowHistoryLogPageInner() {
 
     if (isManager && viewMode === 'ASSET') {
       requestsLoad.catch(() => {});
-      fetchBorrowHistoryLog(buildBorrowLogQuery({ status, from, to, page }) as never)
+      fetchBorrowHistoryLog({ ...(buildBorrowLogQuery({ status, from, to, page }) as object), ...(debouncedSearch ? { q: debouncedSearch } : {}) } as never)
         .then((res) => {
           if (!isLatest()) return;
           setAssetRows(res.rows);
@@ -200,6 +248,14 @@ function BorrowHistoryLogPageInner() {
           if (isLatest()) setLoading(false);
         });
     } else {
+      // Tab "Theo từng thiết bị" cần con số ngay, không đợi bấm sang mới biết có bao nhiêu lượt.
+      if (isManager) {
+        fetchBorrowHistoryLog({ ...(buildBorrowLogQuery({ status, from, to, page: 1, pageSize: 1 }) as object), ...(debouncedSearch ? { q: debouncedSearch } : {}) } as never)
+          .then((res) => {
+            if (isLatest()) setTotalAssetRows(res.total);
+          })
+          .catch(() => {});
+      }
       requestsLoad
         .catch((e: unknown) => {
           if (!isLatest()) return;
@@ -211,7 +267,7 @@ function BorrowHistoryLogPageInner() {
           if (isLatest()) setLoading(false);
         });
     }
-  }, [isManager, viewMode, status, from, to, page]);
+  }, [isManager, viewMode, status, from, to, page, debouncedSearch]);
 
   // Thông báo thành công tự tắt; thông báo lỗi giữ tới khi người dùng đóng.
   useEffect(() => {
@@ -252,24 +308,46 @@ function BorrowHistoryLogPageInner() {
     load();
   }, [load]);
 
+  // Dòng danh sách thiếu phần "Kết quả nhận trả": mở ngay bằng dòng đó rồi thay bằng bản chi tiết.
+  const openRequest = useCallback((request: BorrowRequest | null) => {
+    setSelectedRequest(request);
+    if (!request) return;
+    void fetchRequest(request.id)
+      .then((full) => setSelectedRequest((current) => (current?.id === full.id ? full : current)))
+      .catch(() => undefined);
+  }, []);
+
   const cancel = async (request: BorrowRequest) => {
+    if (cancellingRef.current) return;
+    cancellingRef.current = true;
     setCancelling(true);
-    setError('');
+    setModalError('');
     setNotice(null);
     try {
       await cancelRequest(request.id);
+      setConfirmingCancel(null);
       setSelectedRequest(null);
+      setNotice({ tone: 'ok', text: `Đã huỷ phiếu ${request.request_code}, máy đã được nhả chỗ.` });
       load();
     } catch (e: unknown) {
-      setError(apiErrorMessage(e, 'Không huỷ được phiếu.'));
+      setConfirmingCancel(null);
+      setModalError(apiErrorMessage(e, 'Không huỷ được phiếu.'));
+      // Thua đua (vừa có người duyệt/huỷ): tải lại để trạng thái và nút trong hộp đúng với thực tế.
+      if ((e as { response?: { status?: number } })?.response?.status === 409) {
+        load();
+        openRequest(request);
+      }
     } finally {
+      cancellingRef.current = false;
       setCancelling(false);
     }
   };
 
   const handleDecideExtension = async (request: BorrowRequest, decision: 'APPROVED' | 'REJECTED') => {
+    if (decidingExtRef.current) return;
+    decidingExtRef.current = true;
     setDecidingExtension(true);
-    setError('');
+    setModalError('');
     setNotice(null);
     try {
       await decideExtension(request.id, {
@@ -279,13 +357,23 @@ function BorrowHistoryLogPageInner() {
       setRejectingExtension(false);
       setRejectionReason('');
       setSelectedRequest(null);
+      setNotice({
+        tone: 'ok',
+        text: decision === 'APPROVED' ? `Đã duyệt gia hạn phiếu ${request.request_code}.` : `Đã từ chối gia hạn phiếu ${request.request_code}.`,
+      });
       load();
     } catch (e: unknown) {
-      setError(apiErrorMessage(e, 'Không xử lý được quyết định gia hạn.'));
+      setModalError(apiErrorMessage(e, 'Không xử lý được quyết định gia hạn.'));
     } finally {
+      decidingExtRef.current = false;
       setDecidingExtension(false);
     }
   };
+
+  useEffect(() => {
+    setModalError('');
+    setRejectingExtension(false);
+  }, [selectedRequest?.id]);
 
   // Reset page khi thay đổi filter
   const changeFilter = (apply: () => void) => {
@@ -315,16 +403,9 @@ function BorrowHistoryLogPageInner() {
     if (quickFilter === 'OVERDUE') {
       rows = rows.filter((r) => r.status === 'OVERDUE');
     }
-    if (!searchQuery.trim()) return rows;
-    const q = searchQuery.trim().toLowerCase();
-    return rows.filter(
-      (r) =>
-        r.assetCode.toLowerCase().includes(q) ||
-        (r.borrowerName && r.borrowerName.toLowerCase().includes(q)) ||
-        (r.project && r.project.toLowerCase().includes(q)) ||
-        r.status.toLowerCase().includes(q),
-    );
-  }, [assetRows, quickFilter, searchQuery]);
+    // Tìm kiếm đã làm phía server trên toàn bộ nhật ký, ở đây không lọc lại theo trang.
+    return rows;
+  }, [assetRows, quickFilter]);
 
   // Lọc tìm kiếm đa năng, bộ lọc nhanh 1 chạm và khoảng ngày trên tập dữ liệu REQUEST
   const filteredRequests = useMemo(() => {
@@ -336,27 +417,30 @@ function BorrowHistoryLogPageInner() {
       result = filterRequestsByQuickFilter(result, quickFilter);
     }
     if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
       result = result.filter((r) => {
         const models = r.lines?.map((l) => l.model.name).join(' ') || '';
-        const dept = r.department?.name || '';
-        const owner = r.owner_name || '';
-        return (
-          r.request_code.toLowerCase().includes(q) ||
-          r.project.toLowerCase().includes(q) ||
-          r.place.toLowerCase().includes(q) ||
-          dept.toLowerCase().includes(q) ||
-          owner.toLowerCase().includes(q) ||
-          models.toLowerCase().includes(q)
-        );
+        const assetCodes =
+          r.lines
+            ?.flatMap((l) => (l.reservations ?? []).map((res) => res.asset?.asset_code ?? ''))
+            .join(' ') || '';
+        return matchesFoldedSearch(searchQuery, [
+          r.request_code,
+          r.project,
+          r.place,
+          r.department?.name,
+          r.owner_name,
+          models,
+          assetCodes,
+        ]);
       });
     }
     if (from) {
-      const fromDate = new Date(from).getTime();
+      // Ngày chọn là ngày theo giờ máy người dùng; new Date('YYYY-MM-DD') lại hiểu là nửa đêm UTC.
+      const fromDate = new Date(`${from}T00:00:00`).getTime();
       result = result.filter((r) => new Date(r.from_time).getTime() >= fromDate);
     }
     if (to) {
-      const toDate = new Date(to);
+      const toDate = new Date(`${to}T00:00:00`);
       toDate.setHours(23, 59, 59, 999);
       const toTime = toDate.getTime();
       result = result.filter((r) => new Date(r.from_time).getTime() <= toTime);
@@ -401,7 +485,7 @@ function BorrowHistoryLogPageInner() {
           <div>
             <Link
               href="/dashboard/equipment"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 transition-colors"
+              className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 transition-colors"
             >
               ← Quay lại danh sách kho
             </Link>
@@ -472,7 +556,7 @@ function BorrowHistoryLogPageInner() {
 
         {/* CẢNH BÁO QUÁ HẠN & SẮP ĐẾN HẠN TRẢ */}
         <EquipmentAlertBanner
-          onSelectRequest={(id) => setSelectedRequest(requests.find((r) => r.id === id) ?? null)}
+          onSelectRequest={(id) => openRequest(requests.find((r) => r.id === id) ?? null)}
           className="mt-4"
         />
 
@@ -496,7 +580,8 @@ function BorrowHistoryLogPageInner() {
                 url.searchParams.delete('created');
                 window.history.replaceState({}, '', url.toString());
               }}
-              className="grid h-7 w-7 place-items-center rounded-lg text-emerald-700 hover:bg-emerald-100 hover:text-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-500/20 transition-colors cursor-pointer"
+              aria-label="Đóng thông báo"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-emerald-700 hover:bg-emerald-100 hover:text-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-500/20 transition-colors cursor-pointer"
               title="Đóng thông báo"
             >
               ✕
@@ -511,7 +596,7 @@ function BorrowHistoryLogPageInner() {
           <div
             role={notice.tone === 'error' ? 'alert' : 'status'}
             className={cn(
-              'fixed top-4 left-1/2 z-[70] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-start justify-between gap-3 rounded-xl border p-3 text-sm shadow-lg',
+              'fixed top-20 left-1/2 z-[1100] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-start justify-between gap-3 rounded-xl border p-3 text-sm shadow-lg',
               notice.tone === 'ok'
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950 dark:text-emerald-200'
                 : 'border-red-200 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-950 dark:text-red-200',
@@ -524,7 +609,7 @@ function BorrowHistoryLogPageInner() {
             <button
               type="button"
               onClick={() => setNotice(null)}
-              className="grid h-6 w-6 shrink-0 place-items-center rounded-lg opacity-70 hover:opacity-100"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg opacity-70 hover:opacity-100"
               title="Đóng thông báo"
             >
               ✕
@@ -644,19 +729,16 @@ function BorrowHistoryLogPageInner() {
 
             {/* BỘ LỌC TRẠNG THÁI */}
             <div>
-              <select
-                className={cn(inputClass, 'w-full')}
+              <FilterSelect
                 value={status}
-                onChange={(e) => changeFilter(() => setStatus(e.target.value))}
-              >
-                {(viewMode === 'ASSET' ? ASSET_STATUS_OPTIONS : REQUEST_STATUS_OPTIONS).map(
-                  (o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ),
-                )}
-              </select>
+                onChange={(val) => changeFilter(() => setStatus(val))}
+                options={viewMode === 'ASSET' ? ASSET_STATUS_OPTIONS : REQUEST_STATUS_OPTIONS}
+                placeholder={
+                  viewMode === 'ASSET' ? '⚡ Tất cả trạng thái' : '⚡ Tất cả trạng thái phiếu'
+                }
+                className="w-full"
+                triggerClassName="w-full h-[38px] rounded-xl [&_span]:max-w-none"
+              />
             </div>
 
             {/* KHOẢNG NGÀY: TỪ */}
@@ -767,13 +849,20 @@ function BorrowHistoryLogPageInner() {
                               {row.project ?? '—'}
                             </td>
                             <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
-                              {fmt(row.handedOverAt)}
+                              {fmtDateTime(row.handedOverAt)}
                             </td>
                             <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
                               {row.returnedAt ? (
-                                <span>{fmt(row.returnedAt)}</span>
+                                <span>
+                                  {fmtDateTime(row.returnedAt)}
+                                  {row.returnNote && (
+                                    <span className="mt-0.5 block font-sans text-[11px] text-slate-500 line-clamp-2" title={row.returnNote}>
+                                      📝 {row.returnNote}
+                                    </span>
+                                  )}
+                                </span>
                               ) : row.dueAt ? (
-                                <span className="text-slate-500">Hạn: {fmt(row.dueAt)}</span>
+                                <span className="text-slate-500">Hạn: {fmtDateTime(row.dueAt)}</span>
                               ) : (
                                 '—'
                               )}
@@ -869,10 +958,10 @@ function BorrowHistoryLogPageInner() {
                               </span>
                             </td>
                             <td className="px-4 py-3">
-                              <span className="block font-medium text-slate-800 dark:text-slate-200">
+                              <span className="block max-w-[16rem] truncate font-medium text-slate-800 dark:text-slate-200" title={req.project}>
                                 {req.project}
                               </span>
-                              <span className="text-xs text-slate-400">
+                              <span className="block max-w-[16rem] truncate text-xs text-slate-400" title={req.place}>
                                 📍 {req.place || '—'}
                               </span>
                             </td>
@@ -889,8 +978,8 @@ function BorrowHistoryLogPageInner() {
                               </div>
                             </td>
                             <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
-                              <div>{fmt(req.from_time)}</div>
-                              <div className="text-slate-400">đến {fmt(req.to_time)}</div>
+                              <div>{fmtDateTime(req.from_time)}</div>
+                              <div className="text-slate-400">đến {fmtDateTime(req.to_time)}</div>
                             </td>
                             <td className="px-4 py-3">
                               <div className="flex flex-col gap-1 items-start">
@@ -918,26 +1007,35 @@ function BorrowHistoryLogPageInner() {
                                     ⏳ Chờ duyệt gia hạn
                                   </span>
                                 )}
-                                {req.incidents && req.incidents.length > 0 && (
+                                {openIncidentCount(req) > 0 && (
                                   <span className="text-[10px] font-bold text-red-600 dark:text-red-400">
-                                    ⚠️ Có {req.incidents.length} sự cố
+                                    ⚠️ {openIncidentCount(req)} sự cố chưa xử lý
                                   </span>
                                 )}
                               </div>
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
+                              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                <Link
+                                  href={`/dashboard/equipment/new-request?clone=${encodeURIComponent(req.id)}`}
+                                  title="Tạo phiếu mới với cùng bộ thiết bị này"
+                                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-500/25 dark:bg-blue-500/10 dark:text-blue-300 transition-colors"
+                                >
+                                  <span>🔁</span> Mượn lại
+                                </Link>
                                 <button
-                                  onClick={() => setSelectedRequest(req)}
-                                  className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-600 dark:border-white/[0.1] dark:text-slate-300 dark:hover:bg-blue-500/10 dark:hover:text-blue-400 transition-colors"
+                                  type="button"
+                                  onClick={() => openRequest(req)}
+                                  className="rounded-lg border border-slate-200 min-h-9 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-600 dark:border-white/[0.1] dark:text-slate-300 dark:hover:bg-blue-500/10 dark:hover:text-blue-400 transition-colors"
                                 >
                                   Xem
                                 </button>
                                 {canDeleteRequest(req, { isCatalogManager: isManager }) && (
                                   <button
+                                    type="button"
                                     onClick={() => setDeletingRequest(req)}
                                     title={`Xoá phiếu ${req.request_code}`}
-                                    className="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10 transition-colors"
+                                    className="rounded-lg border border-red-200 min-h-9 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10 transition-colors"
                                   >
                                     Xoá
                                   </button>
@@ -957,15 +1055,23 @@ function BorrowHistoryLogPageInner() {
 
         {/* MODAL XEM NHANH CHI TIẾT PHIẾU MƯỢN */}
         {selectedRequest && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl dark:bg-slate-900 border border-slate-200 dark:border-white/[0.1]">
+          <div
+            className="fixed inset-0 z-[1100] flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm"
+            onClick={onDetailBackdropClick}
+          >
+            <div
+              className="max-h-[90vh] w-full max-w-lg overflow-y-auto break-words rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-white/[0.1] dark:bg-slate-900"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-white/[0.06]">
                 <h3 className="font-bold text-base text-slate-900 dark:text-white">
                   Chi tiết phiếu mượn: {selectedRequest.request_code}
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setSelectedRequest(null)}
-                  className="rounded-lg p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                  aria-label="Đóng"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-white/[0.08] dark:hover:text-white"
                 >
                   ✕
                 </button>
@@ -997,8 +1103,23 @@ function BorrowHistoryLogPageInner() {
                 <div>
                   <span className="block text-xs text-slate-400">Thời gian mượn</span>
                   <span className="font-mono text-xs text-slate-700 dark:text-slate-300">
-                    {fmt(selectedRequest.from_time)} → {fmt(selectedRequest.to_time)}
+                    {fmtDateTime(selectedRequest.from_time)} → {fmtDateTime(selectedRequest.to_time)}
                   </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className="block text-xs text-slate-400">Mục đích</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200">
+                      {selectedRequest.purpose === 'PERSONAL' ? 'Việc riêng' : 'Việc công ty'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-xs text-slate-400">Tiến độ duyệt</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200">
+                      {approvalProgressText(selectedRequest)}
+                    </span>
+                  </div>
                 </div>
 
                 <div>
@@ -1039,11 +1160,45 @@ function BorrowHistoryLogPageInner() {
                   </div>
                 </div>
 
-                {/* THÔNG TIN GHI CHÚ TỪ NGƯỜI TẠO NẾU CÓ */}
-                {selectedRequest.note && (
+                {/* THÔNG TIN GHI CHÚ & ẢNH ĐÍNH KÈM TỪ NGƯỜI TẠO NẾU CÓ */}
+                {(selectedRequest.note || (selectedRequest.photos && selectedRequest.photos.length > 0)) && (
                   <div className="rounded-xl bg-slate-50 p-2.5 border border-slate-200 dark:bg-white/[0.03] dark:border-white/[0.08]">
-                    <span className="block text-[11px] font-semibold text-slate-500">Ghi chú mượn:</span>
-                    <p className="text-xs text-slate-800 dark:text-slate-200 mt-0.5">{selectedRequest.note}</p>
+                    {selectedRequest.note && (
+                      <>
+                        <span className="block text-[11px] font-semibold text-slate-500">Ghi chú mượn:</span>
+                        <p className="text-xs text-slate-800 dark:text-slate-200 mt-0.5 whitespace-pre-wrap">
+                          {selectedRequest.note}
+                        </p>
+                      </>
+                    )}
+                    {selectedRequest.photos && selectedRequest.photos.length > 0 && (
+                      <div className={selectedRequest.note ? 'mt-2.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.06]' : ''}>
+                        <span className="block text-[11px] font-semibold text-slate-500 mb-1.5">
+                          Ảnh đính kèm ({selectedRequest.photos.length}):
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {selectedRequest.photos.map((src, idx) => {
+                            const fullUrl = photoSrc(src);
+                            return (
+                              <a
+                                key={`${src}-${idx}`}
+                                href={fullUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="group block h-16 w-16 overflow-hidden rounded-lg border border-slate-200 bg-white hover:ring-2 hover:ring-blue-500 dark:border-white/[0.1] dark:bg-slate-800"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={fullUrl}
+                                  alt={`Ảnh phiếu ${selectedRequest.request_code} #${idx + 1}`}
+                                  className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                                />
+                              </a>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1065,7 +1220,7 @@ function BorrowHistoryLogPageInner() {
                       </span>
                     </div>
                     <div className="mt-1.5 text-xs text-amber-900 dark:text-amber-200">
-                      <div>Thời gian đề xuất: <strong className="font-mono">{fmt(selectedRequest.extension.requested_to_time)}</strong></div>
+                      <div>Thời gian đề xuất: <strong className="font-mono">{fmtDateTime(selectedRequest.extension.requested_to_time)}</strong></div>
                       <div>Lý do: <em>"{selectedRequest.extension.reason}"</em></div>
                       {selectedRequest.extension.rejection_reason && (
                         <div className="text-red-600 dark:text-red-400 mt-1">Lý do từ chối: {selectedRequest.extension.rejection_reason}</div>
@@ -1094,7 +1249,8 @@ function BorrowHistoryLogPageInner() {
                               </button>
                               <button
                                 type="button"
-                                disabled={decidingExtension}
+                                disabled={decidingExtension || !rejectionReason.trim()}
+                                title={!rejectionReason.trim() ? 'Nhập lý do từ chối trước' : undefined}
                                 onClick={() => handleDecideExtension(selectedRequest, 'REJECTED')}
                                 className="rounded-lg bg-red-600 px-3 py-1 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
                               >
@@ -1127,6 +1283,35 @@ function BorrowHistoryLogPageInner() {
                   </div>
                 )}
 
+                {/* KẾT QUẢ NHẬN TRẢ TỪNG MÁY: tình trạng và ghi chú kho */}
+                {selectedRequest.returns && selectedRequest.returns.some((r) => r.lines.length > 0) && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-500/20 dark:bg-emerald-950/20">
+                    <span className="mb-2 flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                      <span>📦</span> Kết quả nhận trả
+                    </span>
+                    <div className="space-y-1.5">
+                      {selectedRequest.returns.flatMap((ret) =>
+                        ret.lines.map((line) => (
+                          <div
+                            key={`${ret.returned_at}-${line.asset.asset_code}`}
+                            className="rounded-lg border border-emerald-100 bg-white/90 p-2 text-xs dark:border-emerald-500/20 dark:bg-slate-900/80"
+                          >
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="font-mono font-semibold text-slate-900 dark:text-white">{line.asset.asset_code}</span>
+                              <span className="text-slate-500">{fmtDateTime(ret.returned_at)}</span>
+                              <span className="text-slate-600 dark:text-slate-300">
+                                {conditionLabel(line.condition_before).label} → {conditionLabel(line.condition_after).label} ·{' '}
+                                {statusLabel(line.resulting_status).label}
+                              </span>
+                            </div>
+                            {line.note && <p className="mt-0.5 break-words text-slate-600 dark:text-slate-300">📝 {line.note}</p>}
+                          </div>
+                        )),
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* DANH SÁCH SỰ CỐ ĐÃ GHI NHẬN NẾU CÓ */}
                 {selectedRequest.incidents && selectedRequest.incidents.length > 0 && (
                   <div className="rounded-xl border border-red-200 bg-red-50/70 p-3 dark:border-red-500/20 dark:bg-red-950/20">
@@ -1136,11 +1321,28 @@ function BorrowHistoryLogPageInner() {
                     <div className="space-y-2">
                       {selectedRequest.incidents.map((inc) => (
                         <div key={inc.id} className="rounded-lg border border-red-100 bg-white/90 p-2 text-xs dark:border-red-500/20 dark:bg-slate-900/80">
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <strong className="text-red-900 dark:text-red-200">{incidentKindLabel(inc.kind)}</strong>
-                            <span className="font-mono text-[10px] font-semibold text-red-600">{inc.asset.asset_code}</span>
+                            <span className="flex items-center gap-2">
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-white/[0.06] dark:text-slate-300">
+                                {INCIDENT_STATUS_LABEL[inc.status] ?? inc.status}
+                              </span>
+                              <span className="font-mono text-[10px] font-semibold text-red-600">{inc.asset.asset_code}</span>
+                            </span>
                           </div>
                           <p className="mt-0.5 text-slate-600 dark:text-slate-300">{inc.description}</p>
+                          {inc.resolution_note && (
+                            <p className="mt-0.5 text-emerald-700 dark:text-emerald-300">Xử lý: {inc.resolution_note}</p>
+                          )}
+                          {isManager && !isIncidentClosed(inc.status) && (
+                            <button
+                              type="button"
+                              onClick={() => setResolvingIncident(inc)}
+                              className="mt-1.5 rounded-md border border-red-200 px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300"
+                            >
+                              Xử lý sự cố
+                            </button>
+                          )}
                           {inc.photos.length > 0 && (
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
                               {inc.photos.map((src) => (
@@ -1157,9 +1359,17 @@ function BorrowHistoryLogPageInner() {
                 )}
               </div>
 
-              {/* NÚT THAO TÁC SỰ CỐ & GIA HẠN KHI ĐANG MƯỢN */}
+              {/* NÚT THAO TÁC NHẬN TRẢ, SỰ CỐ & GIA HẠN KHI ĐANG MƯỢN */}
               {HOLDING_STATUSES.includes(selectedRequest.status) && (
                 <div className="mt-4 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-white/[0.08]">
+                  {isManager && (
+                    <Link
+                      href={`/dashboard/equipment/returns?request=${encodeURIComponent(selectedRequest.id)}`}
+                      className="flex min-h-[40px] items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 transition-colors"
+                    >
+                      <span>📦</span> Nhận trả ngay →
+                    </Link>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1173,14 +1383,16 @@ function BorrowHistoryLogPageInner() {
                   </button>
                   <button
                     type="button"
+                    disabled={isExtensionPending(selectedRequest)}
+                    title={isExtensionPending(selectedRequest) ? 'Đang có một yêu cầu gia hạn chờ duyệt' : undefined}
                     onClick={() => {
                       const req = selectedRequest;
                       setSelectedRequest(null);
                       setExtensionModalRequest(req);
                     }}
-                    className="flex items-center gap-1 rounded-xl border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"
+                    className="flex items-center gap-1 rounded-xl border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"
                   >
-                    <span>🔄</span> Xin gia hạn mượn
+                    <span>🔄</span> {isExtensionPending(selectedRequest) ? 'Đang chờ duyệt gia hạn' : 'Xin gia hạn mượn'}
                   </button>
                 </div>
               )}
@@ -1195,7 +1407,7 @@ function BorrowHistoryLogPageInner() {
                     vẫn nằm trong nhật ký.
                   </p>
                   <button
-                    onClick={() => cancel(selectedRequest)}
+                    onClick={() => setConfirmingCancel(selectedRequest)}
                     disabled={cancelling}
                     className="mt-2 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-500/30 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-500/10"
                   >
@@ -1219,19 +1431,35 @@ function BorrowHistoryLogPageInner() {
                 </div>
               )}
 
-              <div className="mt-5 flex items-center justify-between">
+              {modalError && (
+                <p className="mt-4 rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+                  {modalError}
+                </p>
+              )}
+
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={`/dashboard/equipment/new-request?clone=${encodeURIComponent(selectedRequest.id)}`}
+                    className="flex items-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300 transition-all"
+                  >
+                    <span>🔁</span> Mượn lại bộ này
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const req = selectedRequest;
+                      setSelectedRequest(null);
+                      setPrintingRequest(req);
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 active:scale-95 transition-all"
+                  >
+                    <span>🖨️</span>
+                    In phiếu mượn
+                  </button>
+                </div>
                 <button
-                  onClick={() => {
-                    const req = selectedRequest;
-                    setSelectedRequest(null);
-                    setPrintingRequest(req);
-                  }}
-                  className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 active:scale-95 transition-all"
-                >
-                  <span>🖨️</span>
-                  In phiếu mượn (A4 / Mọi khổ)
-                </button>
-                <button
+                  type="button"
                   onClick={() => setSelectedRequest(null)}
                   className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-slate-200"
                 >
@@ -1241,6 +1469,18 @@ function BorrowHistoryLogPageInner() {
             </div>
           </div>
         )}
+
+        <ConfirmModal
+          isOpen={Boolean(confirmingCancel)}
+          onClose={() => !cancelling && setConfirmingCancel(null)}
+          onConfirm={() => confirmingCancel && cancel(confirmingCancel)}
+          variant="danger"
+          isLoading={cancelling}
+          title={`Huỷ phiếu ${confirmingCancel?.request_code ?? ''}?`}
+          description="Phiếu chuyển sang Đã huỷ và máy được nhả chỗ ngay cho người khác. Phiếu vẫn nằm trong nhật ký."
+          confirmText={cancelling ? 'Đang huỷ…' : 'Huỷ phiếu'}
+          cancelText="Giữ phiếu"
+        />
 
         {/* XÁC NHẬN XOÁ PHIẾU — đặt sau modal chi tiết để nổi lên trên khi mở từ trong đó */}
         <ConfirmModal
@@ -1259,6 +1499,26 @@ function BorrowHistoryLogPageInner() {
           cancelText="Giữ lại"
         />
 
+        <ResolveIncidentModal
+          incident={resolvingIncident}
+          onClose={() => setResolvingIncident(null)}
+          onResolved={() => {
+            // Giữ chi tiết phiếu mở để xử lý tiếp sự cố khác, chỉ làm mới dữ liệu.
+            const openId = selectedRequest?.id;
+            setResolvingIncident(null);
+            setNotice({ tone: 'ok', text: 'Đã cập nhật sự cố.' });
+            if (openId) void fetchRequest(openId).then(setSelectedRequest).catch(() => undefined);
+            load();
+          }}
+          onConflict={(message) => {
+            const openId = selectedRequest?.id;
+            setResolvingIncident(null);
+            setNotice({ tone: 'error', text: message });
+            if (openId) void fetchRequest(openId).then(setSelectedRequest).catch(() => undefined);
+            load();
+          }}
+        />
+
         {/* MODAL BÁO CÁO SỰ CỐ */}
         {incidentModalRequest && (
           <IncidentReportModal
@@ -1266,6 +1526,7 @@ function BorrowHistoryLogPageInner() {
             onClose={() => setIncidentModalRequest(null)}
             request={incidentModalRequest}
             onSuccess={() => {
+              setNotice({ tone: 'ok', text: `Đã báo sự cố cho phiếu ${incidentModalRequest.request_code}.` });
               load();
             }}
           />
@@ -1278,6 +1539,7 @@ function BorrowHistoryLogPageInner() {
             onClose={() => setExtensionModalRequest(null)}
             request={extensionModalRequest}
             onSuccess={() => {
+              setNotice({ tone: 'ok', text: `Đã gửi yêu cầu gia hạn phiếu ${extensionModalRequest.request_code}, chờ quản lý kho duyệt.` });
               load();
             }}
           />

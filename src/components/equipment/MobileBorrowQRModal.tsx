@@ -4,8 +4,14 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { useAuthStore } from '@/store/auth-store';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
-import { buildMobileBorrowUrl, qrRefreshDelayMs } from '@/lib/equipment/mobile-borrow-helpers';
-import { issueQrCode } from '@/lib/equipment/qr-ticket';
+import {
+  buildMobileBorrowUrl,
+  qrRefreshDelayMs,
+  QR_STATUS_POLL_MS,
+  shouldHideQr,
+} from '@/lib/equipment/mobile-borrow-helpers';
+import { fetchQrCodeStatus, issueQrCode } from '@/lib/equipment/qr-ticket';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 
 interface MobileBorrowQRModalProps {
   open: boolean;
@@ -26,20 +32,34 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [useLanIp, setUseLanIp] = useState(true);
+  const [scanned, setScanned] = useState(false);
+  const [round, setRound] = useState(0);
 
-  // LAN IP máy tính phục vụ test thiết bị thật cùng mạng Wi-Fi
-  const DEFAULT_LAN_IP = '192.168.0.135';
+  const { onBackdropClick } = useEquipmentModal({
+    open,
+    busy: false,
+    allowBackdropClose: true,
+    onClose,
+  });
 
+  // Đọc IP LAN từ biến môi trường nếu chạy localhost dev, không hardcode IP cá nhân
+  const configuredLanIp = (process.env.NEXT_PUBLIC_DEV_LAN_IP || '').trim();
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001';
-  const isLocalHost = origin.includes('localhost') || origin.includes('127.0.0.1');
-  const lanIp = isLocalHost && useLanIp ? DEFAULT_LAN_IP : undefined;
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+  const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
+  const lanIp = isLocalHost && useLanIp && configuredLanIp ? configuredLanIp : undefined;
 
-  // Mã sống ngắn và chỉ dùng một lần, nên xin mã mới liên tục khi khung còn mở.
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let pollTimer: ReturnType<typeof setInterval> | undefined;
+    const stopTimers = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      if (pollTimer) clearInterval(pollTimer);
+    };
     const refresh = async () => {
+      stopTimers();
       try {
         const { code, expiresAt } = await issueQrCode();
         const url = buildMobileBorrowUrl({ origin, lanIp, code });
@@ -47,8 +67,17 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
         if (cancelled) return;
         setTargetUrl(url);
         setQrDataUrl(dataUrl);
+        setScanned(false);
         setError('');
-        timer = setTimeout(refresh, qrRefreshDelayMs(expiresAt));
+        refreshTimer = setTimeout(refresh, qrRefreshDelayMs(expiresAt));
+        pollTimer = setInterval(async () => {
+          const status = await fetchQrCodeStatus(code).catch(() => null);
+          if (cancelled || !shouldHideQr(status)) return;
+          stopTimers();
+          setQrDataUrl('');
+          setTargetUrl('');
+          setScanned(true);
+        }, QR_STATUS_POLL_MS);
       } catch (e: unknown) {
         if (cancelled) return;
         setQrDataUrl('');
@@ -59,9 +88,9 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
     refresh();
     return () => {
       cancelled = true;
-      if (timer) clearTimeout(timer);
+      stopTimers();
     };
-  }, [open, origin, lanIp]);
+  }, [open, origin, lanIp, round]);
 
   if (!open) return null;
 
@@ -73,7 +102,6 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
   };
 
   const handlePrintDeskQR = async () => {
-    // Mã in dán là link thường: người quét đăng nhập bằng tài khoản của chính họ.
     const deskQr = await QRCode.toDataURL(buildMobileBorrowUrl({ origin, lanIp }), QR_OPTIONS);
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
@@ -117,17 +145,14 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
           <div class="company">VCBI MEDIA & ENTERTAINMENT</div>
           <h1 class="title">ĐIỂM TẠO PHIẾU MƯỢN THIẾT BỊ</h1>
           <p class="sub">Quét mã QR bằng điện thoại để tạo phiếu và chụp ảnh thiết bị tại chỗ</p>
-          
           <div class="qr-box">
             <img class="qr-img" src="${deskQr}" alt="QR Quầy kho" />
           </div>
-
           <div class="steps">
             <div class="step-item"><strong>Bước 1:</strong> Mở Camera trên điện thoại và quét mã QR ở trên. Lần đầu cần đăng nhập tài khoản của bạn.</div>
             <div class="step-item"><strong>Bước 2:</strong> Nhập dự án, thời gian và chọn model thiết bị cần mượn.</div>
             <div class="step-item"><strong>Bước 3:</strong> Bấm <em>"📷 Chụp ảnh bằng Camera"</em> để chụp thực tế máy và gửi phiếu!</div>
           </div>
-
           <div class="footer">
             * Mọi thắc mắc và sự cố vui lòng liên hệ Thủ kho / Quản lý Media VCBI.
           </div>
@@ -148,18 +173,23 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-white/[0.1]">
-        {/* NÚT ĐÓNG */}
+    <div
+      className="fixed inset-0 z-[1100] flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm"
+      onClick={onBackdropClick}
+    >
+      <div
+        className="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-white/[0.1] dark:bg-slate-900"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/[0.06] dark:hover:text-white transition-colors"
+          aria-label="Đóng"
+          className="absolute top-4 right-4 grid h-8 w-8 place-items-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/[0.06] dark:hover:text-white transition-colors"
         >
           ✕
         </button>
 
-        {/* HEADER */}
         <div className="text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-2xl dark:bg-blue-500/10">
             📱
@@ -172,7 +202,6 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
           </p>
         </div>
 
-        {/* THÔNG TIN NGƯỜI MƯỢN GẮN KÈM */}
         {user?.full_name && (
           <div className="mt-3.5 flex items-center justify-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/20">
             <span>👤</span>
@@ -183,10 +212,22 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
           </div>
         )}
 
-        {/* KHUNG MÃ QR */}
         <div className="mt-4 flex flex-col items-center justify-center rounded-2xl bg-slate-50 p-4 border border-slate-200 dark:bg-white/[0.03] dark:border-white/[0.08]">
-          {qrDataUrl ? (
+          {scanned ? (
+            <div className="flex h-56 w-56 flex-col items-center justify-center gap-3 px-4 text-center text-xs text-emerald-700 dark:text-emerald-300">
+              <span className="text-3xl">✅</span>
+              <span>Đã quét trên điện thoại. Mã này hết hiệu lực, không quét lại được.</span>
+              <button
+                type="button"
+                onClick={() => setRound((r) => r + 1)}
+                className="rounded-lg border border-emerald-300 px-3 py-1.5 font-semibold hover:bg-emerald-50 dark:border-emerald-500/30 dark:hover:bg-emerald-500/10"
+              >
+                Tạo mã mới
+              </button>
+            </div>
+          ) : qrDataUrl ? (
             <div className="rounded-xl bg-white p-3 shadow-md border border-slate-200">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={qrDataUrl} alt="QR Code tạo phiếu mượn" className="h-56 w-56 object-contain" />
             </div>
           ) : (
@@ -195,11 +236,10 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
             </div>
           )}
           <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
-            Mã dùng một lần và tự đổi sau ít phút. Điện thoại quét xong sẽ tạo phiếu bằng tài khoản của bạn.
+            Mã chỉ quét được một lần và tự đổi sau ít phút. Điện thoại quét xong sẽ tạo phiếu bằng tài khoản của bạn.
           </p>
 
-          {/* TOGGLE MẠNG LAN CHO LOCAL DEV */}
-          {isLocalHost && (
+          {isLocalHost && configuredLanIp && (
             <div className="mt-3 flex items-center gap-2 text-[11px] text-slate-500">
               <button
                 type="button"
@@ -210,13 +250,12 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
                     : 'bg-slate-200 text-slate-700 dark:bg-white/[0.1] dark:text-slate-300'
                 }`}
               >
-                {useLanIp ? `Dùng IP Wi-Fi (${DEFAULT_LAN_IP})` : 'Dùng Localhost'}
+                {useLanIp ? `Dùng IP Wi-Fi (${configuredLanIp})` : 'Dùng Localhost'}
               </button>
             </div>
           )}
         </div>
 
-        {/* HƯỚNG DẪN 3 BƯỚC */}
         <div className="mt-4 space-y-1.5 rounded-xl bg-slate-50 p-3 text-xs text-slate-600 border border-slate-100 dark:bg-white/[0.02] dark:border-white/[0.06] dark:text-slate-400">
           <div>
             <strong>1.</strong> Mở ứng dụng <strong>Camera</strong> trên điện thoại quét mã QR.
@@ -225,12 +264,13 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
             <strong>2.</strong> Bấm liên kết để mở màn hình tạo phiếu, không cần đăng nhập.
           </div>
           <div>
-            <strong>3.</strong> Bấm nút <strong className="text-blue-600 dark:text-blue-400">"📷 Chụp ảnh bằng Camera"</strong> để chụp trực tiếp thiết bị và gửi phiếu!
+            <strong>3.</strong> Bấm nút{' '}
+            <strong className="text-blue-600 dark:text-blue-400">&quot;📷 Chụp ảnh bằng Camera&quot;</strong> để chụp
+            trực tiếp thiết bị và gửi phiếu!
           </div>
         </div>
 
-        {/* THAO TÁC NÚT */}
-        <div className="mt-5 flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.08]">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.08]">
           <button
             type="button"
             onClick={handleCopy}
@@ -239,7 +279,7 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
             <span>{copied ? '✓ Đã chép' : '📋 Chép link'}</span>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handlePrintDeskQR}

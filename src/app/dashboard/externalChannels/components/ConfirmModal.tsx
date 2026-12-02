@@ -43,7 +43,8 @@ export default function ConfirmModal({
     switch (variant) {
       case 'danger':
         return {
-          iconBox: 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800',
+          iconBox:
+            'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800',
           btnConfirm: 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-600/20',
         };
       case 'primary':
@@ -54,7 +55,8 @@ export default function ConfirmModal({
       case 'emerald':
       default:
         return {
-          iconBox: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800',
+          iconBox:
+            'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800',
           btnConfirm: 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20',
         };
     }
@@ -63,7 +65,7 @@ export default function ConfirmModal({
   const styles = getVariantStyles();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div
         className="bg-card border border-border w-full max-w-md rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
@@ -72,7 +74,9 @@ export default function ConfirmModal({
         <div className="flex items-start justify-between p-5 pb-4">
           <div className="flex items-start gap-3.5">
             {icon && (
-              <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${styles.iconBox}`}>
+              <div
+                className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${styles.iconBox}`}
+              >
                 {icon}
               </div>
             )}

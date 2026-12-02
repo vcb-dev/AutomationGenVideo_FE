@@ -1,33 +1,43 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
+
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { Accessory, uploadAssetPhoto } from '@/lib/equipment/api';
+import { Accessory, photoSrc, uploadAssetPhoto } from '@/lib/equipment/api';
 import {
   BorrowRequest,
   createReturn,
   fetchPendingReturns,
+  fetchRequest,
   fetchRequests,
 } from '@/lib/equipment/request-api';
-import { returnOutcome } from '@/lib/equipment/return-outcome';
+import {
+  buildReturnUnitNote,
+  formatReturnCandidateLabel,
+  handoverAccessorySummary,
+  pickNextReturnCandidate,
+  returnOutcome,
+} from '@/lib/equipment/return-outcome';
+import { conditionOptionsFor } from '@/lib/equipment/status-label';
 import { StatusPill } from '@/components/equipment/StatusPill';
 import { ConditionDot } from '@/components/equipment/ConditionDot';
 import { StepBar } from '@/components/equipment/StepBar';
 import { RequireCatalogManager } from '@/components/equipment/RequireCatalogManager';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
+import { returnLinkProblem } from '@/lib/equipment/request-status';
+import { matchesFoldedSearch } from '@/lib/utils/fold-vietnamese';
+import { compressImage } from '@/lib/equipment/image-compressor';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 import type { PhotoItem } from '@/lib/equipment/photo-item';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 
 const cardClass =
   'rounded-xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]';
 const keyClass = 'text-[11px] uppercase tracking-wide text-slate-400';
 const inputClass =
   'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-white';
-
-const AFTER_OPTIONS = [
-  { value: 'GOOD', label: 'Tốt' },
-  { value: 'NEEDS_CHECK', label: 'Bảo trì' },
-  { value: 'BROKEN', label: 'Hỏng' },
-];
 
 interface ReturnForm {
   assetId: string;
@@ -37,13 +47,45 @@ interface ReturnForm {
   conditionBefore: string;
   conditionAfter: string;
   conditionPercent: number;
+  conditionPercentTouched: boolean;
+  note: string;
   photos: PhotoItem[];
   accessories: Accessory[];
   present: boolean[];
+  missingAtHandover: boolean[];
   handoverPhotoCount: number;
+  handoverPhotoUrls: string[];
+  /** Trạng thái hiện tại của máy — LOST nghĩa là đã có người báo mất. */
+  assetStatus: string;
+  /** Kho chốt mất máy: máy không về, đóng dòng không cần ảnh. */
+  lost: boolean;
+}
+
+/** Người dùng đã nhập gì ở phiếu đang mở chưa — đổi phiếu thì phải hỏi lại. */
+function hasUnsavedInput(rows: ReturnForm[], commonPhotoCount: number): boolean {
+  if (commonPhotoCount > 0) return true;
+  return rows.some(
+    (r) =>
+      r.lost ||
+      r.note.trim() !== '' ||
+      r.photos.length > 0 ||
+      r.conditionPercentTouched ||
+      r.conditionAfter !== r.conditionBefore ||
+      r.present.some((present, j) => present === r.missingAtHandover[j]),
+  );
+}
+
+function sortReturnCandidates(all: BorrowRequest[]): BorrowRequest[] {
+  return [
+    ...all.filter((r) => r.status === 'ON_LOAN'),
+    ...all.filter((r) => r.status === 'PARTIALLY_RETURNED'),
+  ];
 }
 
 function ReturnsPageInner() {
+  const searchParams = useSearchParams();
+  const wantedRequestId = searchParams?.get('request') ?? '';
+
   const [candidates, setCandidates] = useState<BorrowRequest[]>([]);
   const [request, setRequest] = useState<BorrowRequest | null>(null);
   const [rows, setRows] = useState<ReturnForm[]>([]);
@@ -51,44 +93,111 @@ function ReturnsPageInner() {
   const commonFileInputRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const busyRef = useRef(false);
+  const loadSeq = useRef(0);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
+  const [zoomedPhotoUrl, setZoomedPhotoUrl] = useState<string | null>(null);
+  const [pendingSwitchId, setPendingSwitchId] = useState<string | null>(null);
+  const [candidateQuery, setCandidateQuery] = useState('');
+  const errorRef = useRef<HTMLParagraphElement>(null);
 
-  const loadUnits = useCallback(async (id: string) => {
-    const data = await fetchPendingReturns(id);
-    setRequest(data.request);
-    setDone('');
-    setCommonPhotos([]);
-    setRows(
-      data.units.map((u) => ({
-        assetId: u.asset_id,
-        code: u.asset.asset_code,
-        modelName: u.asset.model.name,
-        selected: true,
-        conditionBefore: u.condition,
-        conditionAfter: u.condition,
-        conditionPercent: u.condition === 'GOOD' ? 99 : u.condition === 'USED' ? 90 : 80,
-        photos: [],
-        accessories: u.asset.model.accessories ?? [],
-        present: (u.asset.model.accessories ?? []).map(() => true),
-        handoverPhotoCount: u.photos.length,
-      })),
-    );
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [error]);
+
+  useEquipmentModal({
+    open: Boolean(zoomedPhotoUrl),
+    busy: false,
+    allowBackdropClose: true,
+    onClose: () => setZoomedPhotoUrl(null),
+  });
+
+  const revokePhotoItems = (items: PhotoItem[]) => {
+    items.forEach((p) => {
+      if (p.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
+    });
+  };
+
+  const rowsRef = useRef<ReturnForm[]>([]);
+  rowsRef.current = rows;
+  const commonPhotosRef = useRef<PhotoItem[]>([]);
+  commonPhotosRef.current = commonPhotos;
+
+  useEffect(
+    () => () => {
+      rowsRef.current.forEach((r) => revokePhotoItems(r.photos));
+      revokePhotoItems(commonPhotosRef.current);
+    },
+    [],
+  );
+
+  const loadUnits = useCallback(async (id: string, options?: { preserveDone?: boolean }) => {
+    const seq = ++loadSeq.current;
+    setError('');
+    if (!options?.preserveDone) setDone('');
+
+    try {
+      const data = await fetchPendingReturns(id);
+      if (seq !== loadSeq.current) return;
+
+      rowsRef.current.forEach((r) => revokePhotoItems(r.photos));
+      revokePhotoItems(commonPhotosRef.current);
+
+      setRequest(data.request);
+      setCommonPhotos([]);
+      setRows(
+        data.units.map((u) => {
+          const accessories = u.asset.model.accessories ?? [];
+          const handedOver = new Map((u.accessories ?? []).map((a) => [a.accessory_id, a.is_present]));
+          const missingAtHandover = accessories.map((a) => handedOver.get(a.id) === false);
+          const handoverUrls = (u.handover_photo_urls ?? []).filter(Boolean);
+
+          return {
+            assetId: u.asset_id,
+            code: u.asset.asset_code,
+            modelName: u.asset.model.name,
+            selected: true,
+            conditionBefore: u.condition,
+            conditionAfter: u.condition,
+            conditionPercent: 0,
+            conditionPercentTouched: false,
+            note: '',
+            photos: [],
+            accessories,
+            missingAtHandover,
+            present: missingAtHandover.map((missing) => !missing),
+            handoverPhotoCount: Math.max(u.photos.length, handoverUrls.length),
+            handoverPhotoUrls: handoverUrls,
+            assetStatus: u.asset.status,
+            lost: false,
+          };
+        }),
+      );
+    } catch (e: unknown) {
+      if (seq !== loadSeq.current) return;
+      setError(apiErrorMessage(e, 'Không đọc được chi tiết thiết bị chờ nhận trả.'));
+    }
   }, []);
 
   useEffect(() => {
+    setLoading(true);
     fetchRequests('ON_LOAN,PARTIALLY_RETURNED')
       .then(async (all) => {
-        const list = [
-          ...all.filter((r) => r.status === 'ON_LOAN'),
-          ...all.filter((r) => r.status === 'PARTIALLY_RETURNED'),
-        ];
+        const list = sortReturnCandidates(all);
         setCandidates(list);
-        if (list[0]) await loadUnits(list[0].id);
+        const target = (wantedRequestId && list.find((r) => r.id === wantedRequestId)) || list[0];
+        if (target) await loadUnits(target.id);
+        if (wantedRequestId && target?.id !== wantedRequestId) {
+          // Nói rõ phiếu nào và vì sao không mở được, thay vì một câu chung cho mọi trường hợp.
+          const wanted = await fetchRequest(wantedRequestId).catch(() => null);
+          const reason = returnLinkProblem(wanted);
+          setError(target ? `${reason} Đang mở phiếu ${target.request_code}.` : reason);
+        }
       })
       .catch((e: unknown) => setError(apiErrorMessage(e, 'Không đọc được phiếu đang mượn.')))
       .finally(() => setLoading(false));
-  }, [loadUnits]);
+  }, [loadUnits, wantedRequestId]);
 
   const patch = (index: number, next: Partial<ReturnForm>) =>
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...next } : r)));
@@ -102,25 +211,36 @@ function ReturnsPageInner() {
       ),
     );
 
-  // Chọn ảnh riêng khi trả từ máy tính / camera
-  const onPickUnitPhotos = (index: number, files: FileList | null) => {
+  const onPickUnitPhotos = async (index: number, files: FileList | null) => {
     if (!files?.length) return;
     const picked = Array.from(files);
-    const newItems: PhotoItem[] = picked.map((f) => ({
-      file: f,
-      previewUrl: URL.createObjectURL(f),
-      name: f.name,
-    }));
-    setRows((prev) =>
-      prev.map((r, i) =>
-        i === index
-          ? {
-              ...r,
-              photos: [...(r.photos || []), ...newItems],
-            }
-          : r,
-      ),
-    );
+    setError('');
+
+    const newItems: PhotoItem[] = [];
+    for (const raw of picked) {
+      try {
+        const compressed = await compressImage(raw);
+        newItems.push({
+          file: compressed,
+          previewUrl: URL.createObjectURL(compressed),
+          name: compressed.name,
+        });
+      } catch (err: unknown) {
+        toast.error(`${raw.name}: ${apiErrorMessage(err, 'Ảnh nhận trả không hợp lệ.')}`, { duration: 6000 });
+      }
+    }
+    if (newItems.length > 0) {
+      setRows((prev) =>
+        prev.map((r, i) =>
+          i === index
+            ? {
+                ...r,
+                photos: [...(r.photos || []), ...newItems],
+              }
+            : r,
+        ),
+      );
+    }
   };
 
   const removeUnitPhoto = (unitIndex: number, photoIndex: number) => {
@@ -138,17 +258,28 @@ function ReturnsPageInner() {
     );
   };
 
-  // Chọn ảnh chung khi nhận máy
-  const onPickCommonPhotos = (files: FileList | null) => {
+  const onPickCommonPhotos = async (files: FileList | null) => {
     if (!files?.length) return;
     const picked = Array.from(files);
-    const newItems: PhotoItem[] = picked.map((f) => ({
-      file: f,
-      previewUrl: URL.createObjectURL(f),
-      name: f.name,
-    }));
-    setCommonPhotos((prev) => [...prev, ...newItems]);
     if (commonFileInputRef.current) commonFileInputRef.current.value = '';
+    setError('');
+
+    const newItems: PhotoItem[] = [];
+    for (const raw of picked) {
+      try {
+        const compressed = await compressImage(raw);
+        newItems.push({
+          file: compressed,
+          previewUrl: URL.createObjectURL(compressed),
+          name: compressed.name,
+        });
+      } catch (err: unknown) {
+        toast.error(`${raw.name}: ${apiErrorMessage(err, 'Ảnh nhận trả không hợp lệ.')}`, { duration: 6000 });
+      }
+    }
+    if (newItems.length > 0) {
+      setCommonPhotos((prev) => [...prev, ...newItems]);
+    }
   };
 
   const removeCommonPhoto = (index: number) => {
@@ -159,7 +290,6 @@ function ReturnsPageInner() {
     });
   };
 
-  // Kết luận tính ở FE chỉ để hiện trước cho thủ kho thấy; BE tính lại và nó mới là bản chính thức.
   const accessoryNames = Object.fromEntries(
     rows.map((r) => [r.code, r.accessories.map((a) => a.name)]),
   );
@@ -171,40 +301,59 @@ function ReturnsPageInner() {
       conditionAfter: r.conditionAfter,
       photoCount: r.photos && r.photos.length > 0 ? r.photos.length : commonPhotos.length,
       accessories: r.present,
+      accessoryRequired: r.accessories.map((a) => a.is_required !== false),
+      accessoryMissingAtHandover: r.missingAtHandover,
+      lost: r.lost,
+      assetStatus: r.assetStatus,
+      overdue: Boolean(request && new Date(request.to_time) < new Date()),
     })),
     accessoryNames,
   );
   const previewByCode = Object.fromEntries(outcome.units.map((u) => [u.code, u]));
 
   const submit = async () => {
-    if (!request) return;
+    if (!request || busyRef.current) return;
+    busyRef.current = true;
     setSaving(true);
     setError('');
+    const finishedCode = request.request_code;
+    const finishedId = request.id;
     try {
-      // 1. Tải ảnh lên TRƯỚC và giữ lại ID máy chủ trả về.
-      //
-      // Ảnh lúc trả là mốc đối chiếu sinh ra bản ghi sự cố, nên nó phải là ảnh có thật của đúng
-      // chiếc máy đó. Bản cũ gửi tên file và nuốt lỗi tải lên, nên bản ghi sự cố quy trách nhiệm
-      // cho người mượn mà không có tấm ảnh nào chống lưng. Lỗi tải lên phải CHẶN việc nhận trả.
       const selectedRows = rows.filter((row) => row.selected);
       const photoIdsByRow: string[][] = [];
+
       for (const r of selectedRows) {
+        if (r.lost) {
+          photoIdsByRow.push([]);
+          continue;
+        }
         const photosToUpload = r.photos && r.photos.length > 0 ? r.photos : commonPhotos;
         const uploadedIds: string[] = [];
+
         for (const item of photosToUpload) {
+          const cachedId = item.uploadedIdsByAsset?.[r.code] ?? item.uploadedId;
+          if (cachedId) {
+            uploadedIds.push(cachedId);
+            continue;
+          }
           if (!item.file) continue;
-          const saved = await uploadAssetPhoto(
-            r.code,
-            item.file,
-            `Ảnh nhận trả phiếu ${request.request_code}`,
-            // Ảnh chứng cứ: không vào thư viện ảnh hồ sơ của máy, không làm ảnh đại diện.
-            'RETURN',
-          );
-          uploadedIds.push(saved.id);
+
+          try {
+            const saved = await uploadAssetPhoto(
+              r.code,
+              item.file,
+              `Ảnh nhận trả phiếu ${request.request_code}`,
+              'RETURN',
+            );
+            item.uploadedIdsByAsset = { ...(item.uploadedIdsByAsset || {}), [r.code]: saved.id };
+            uploadedIds.push(saved.id);
+          } catch (uploadError: unknown) {
+            setError(`Máy ${r.code}: ${apiErrorMessage(uploadError, 'Không tải được ảnh khi trả.')}`);
+            return;
+          }
         }
+
         if (uploadedIds.length === 0) {
-          // Đặt lỗi thẳng vào state chứ không ném: `apiErrorMessage` cố ý chỉ đọc lỗi HTTP nên
-          // một `Error` thường sẽ bị thay bằng câu dự phòng, mất đúng tên máy đang thiếu ảnh.
           setError(
             `Máy ${r.code} chưa có ảnh khi trả nào được lưu. Chụp hoặc chọn ảnh rồi thử lại.`,
           );
@@ -213,83 +362,179 @@ function ReturnsPageInner() {
         photoIdsByRow.push(uploadedIds);
       }
 
-      // 2. Tạo biên bản nhận trả
-      const result = await createReturn(request.id, {
-        units: selectedRows.map((r, index) => ({
-          assetId: r.assetId,
-          condition: r.conditionAfter,
-          photoKeys: photoIdsByRow[index],
-          accessories: r.accessories.map((a, j) => ({
-            accessoryId: a.id,
-            isPresent: r.present[j],
-          })),
-          note: r.conditionPercent ? `Độ mới: ${r.conditionPercent}%` : undefined,
-        })),
+      const willClose = outcome.requestStatus === 'CLOSED';
+
+      const result = await createReturn(finishedId, {
+        units: selectedRows.map((r, index) =>
+          r.lost
+            ? { assetId: r.assetId, condition: r.conditionBefore, photoKeys: [], lost: true, note: r.note.trim() || undefined }
+            : {
+                assetId: r.assetId,
+                condition: r.conditionAfter,
+                photoKeys: photoIdsByRow[index],
+                accessories: r.accessories.map((a, j) => ({
+                  accessoryId: a.id,
+                  isPresent: r.present[j],
+                })),
+                note: buildReturnUnitNote(r.note, r.conditionPercent, r.conditionPercentTouched),
+              },
+        ),
       });
+
       const incidents = result.lines.reduce((sum, l) => sum + l.incidents.length, 0);
-      setDone(
-        `Đã nhận lại ${result.lines.length} máy` +
-          (incidents > 0 ? `, mở ${incidents} bản ghi sự cố.` : '.'),
-      );
-      await loadUnits(request.id);
+      const summaryMsg =
+        `Đã nhận lại ${result.lines.length} máy của phiếu ${finishedCode}` +
+        (incidents > 0 ? `, kèm ${incidents} bản ghi sự cố.` : '.');
+
+      const previousOrder = candidates.map((c) => c.id);
+      const latestAll = await fetchRequests('ON_LOAN,PARTIALLY_RETURNED').catch(() => []);
+      const nextList = sortReturnCandidates(latestAll);
+      setCandidates(nextList);
+
+      const nextTarget = pickNextReturnCandidate(nextList, finishedId, willClose, previousOrder);
+      if (nextTarget) {
+        await loadUnits(nextTarget.id, { preserveDone: true });
+      } else {
+        rowsRef.current.forEach((r) => revokePhotoItems(r.photos));
+        revokePhotoItems(commonPhotosRef.current);
+        setRequest(null);
+        setRows([]);
+        setCommonPhotos([]);
+      }
+      setCandidateQuery('');
+      setDone(summaryMsg);
     } catch (e: unknown) {
+      const conflict = (e as { response?: { status?: number } })?.response?.status === 409;
+      if (!conflict) {
+        setError(apiErrorMessage(e, 'Không ghi được biên bản trả.'));
+        return;
+      }
+      // Thua đua: người khác vừa ghi nhận trả phiếu này. Tải lại để không bấm tiếp trên phiếu đã đóng.
+      const latest = sortReturnCandidates(await fetchRequests('ON_LOAN,PARTIALLY_RETURNED').catch(() => []));
+      setCandidates(latest);
+      const stillOpen = latest.find((c) => c.id === finishedId);
+      if (stillOpen) {
+        await loadUnits(stillOpen.id);
+      } else if (latest[0]) {
+        await loadUnits(latest[0].id);
+      } else {
+        rowsRef.current.forEach((r) => revokePhotoItems(r.photos));
+        revokePhotoItems(commonPhotosRef.current);
+        setRequest(null);
+        setRows([]);
+        setCommonPhotos([]);
+      }
       setError(
-        apiErrorMessage(e, 'Không ghi được biên bản trả.'),
+        `Người khác vừa ghi nhận trả phiếu ${finishedCode} nên lượt này không được lưu. ` +
+          (stillOpen
+            ? 'Đã tải lại các máy còn chờ trả của phiếu.'
+            : 'Phiếu đã đóng, màn hình đã chuyển sang phiếu khác.'),
       );
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   };
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-5xl pb-16">
       <header className="mb-5">
         <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
           Bước 3: Nhận trả & Kiểm tra thiết bị
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
-          Đối chiếu tình trạng lúc giao với lúc nhận lại, kiểm tra phụ kiện và kết luận nhập kho.
+          Đối chiếu tình trạng và ảnh lúc giao với lúc nhận lại, kiểm tra phụ kiện và kết luận nhập kho.
         </p>
       </header>
 
       <StepBar current="returns" />
 
+      {done && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-medium text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200">
+          <span>✅ {done}</span>
+          <button
+            type="button"
+            onClick={() => setDone('')}
+            aria-label="Đóng thông báo"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg opacity-70 hover:opacity-100"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {loading ? (
         <p className="text-slate-500">Đang tải…</p>
       ) : candidates.length === 0 ? (
-        <p className={cn(cardClass, 'p-8 text-center text-slate-500')}>
-          Chưa có phiếu nào đang mượn.
-        </p>
+        <div className={cn(cardClass, 'p-8 text-center text-slate-500')}>
+          <p>Chưa có phiếu nào đang mượn chờ nhận trả.</p>
+          {error && <p className="mt-2 text-xs font-semibold text-amber-600 dark:text-amber-400">{error}</p>}
+        </div>
       ) : (
         <>
-          {candidates.length > 1 && (
-            <div className="mb-4 flex flex-wrap gap-2">
-              {candidates.map((r) => (
-                <button
-                  key={r.id}
-                  onClick={() => loadUnits(r.id)}
-                  className={cn(
-                    'rounded-lg border px-3 py-2 text-sm font-semibold',
-                    r.id === request?.id
-                      ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300'
-                      : 'border-slate-300 text-slate-600 dark:border-white/[0.12] dark:text-slate-300',
-                  )}
-                >
-                  {r.request_code}
-                </button>
-              ))}
+          <div className="mb-4">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                Phiếu đang mượn ({candidates.length}):
+              </span>
+              {candidates.length > 6 && (
+                <input
+                  type="search"
+                  value={candidateQuery}
+                  onChange={(e) => setCandidateQuery(e.target.value)}
+                  placeholder="Tìm mã phiếu, người mượn, dự án…"
+                  className={cn(inputClass, 'min-h-[40px] w-full sm:w-72 text-xs')}
+                />
+              )}
             </div>
-          )}
+            <div className="flex max-h-48 flex-wrap items-center gap-2 overflow-y-auto sm:max-h-none">
+              {candidates
+                .filter((r) => matchesFoldedSearch(candidateQuery, [formatReturnCandidateLabel(r)]))
+                .map((r) => {
+                  const overdue = new Date(r.to_time) < new Date();
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => {
+                        if (r.id === request?.id) return;
+                        if (hasUnsavedInput(rows, commonPhotos.length)) setPendingSwitchId(r.id);
+                        else void loadUnits(r.id);
+                      }}
+                      className={cn(
+                        'min-h-[40px] rounded-xl border px-3 py-1.5 text-left text-xs font-bold transition-all',
+                        r.id === request?.id
+                          ? 'border-blue-500 bg-blue-50 text-blue-700 shadow-xs dark:bg-blue-500/10 dark:text-blue-300'
+                          : overdue
+                            ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300'
+                            : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.12] dark:bg-transparent dark:text-slate-300',
+                      )}
+                    >
+                      {overdue && '⏰ '}
+                      {formatReturnCandidateLabel(r)}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
 
           <section className={cardClass}>
             <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-5 dark:border-white/[0.06]">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                {request?.request_code} · {request?.project}
-              </h2>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {request?.request_code} · {request?.project}
+                </h2>
+                {request?.owner_name && (
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Người mượn: <strong className="text-blue-600 dark:text-blue-400">{request.owner_name}</strong>
+                    {request.place ? ` · Địa điểm: ${request.place}` : ''}
+                  </p>
+                )}
+              </div>
               <span className="flex-1" />
               {request && new Date(request.to_time) < new Date() && (
                 <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 dark:bg-red-500/10 dark:text-red-300">
-                  Quá hạn từ {new Date(request.to_time).toLocaleDateString('vi-VN')}
+                  Quá hạn từ {new Date(request.to_time).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}
                 </span>
               )}
             </div>
@@ -321,7 +566,9 @@ function ReturnsPageInner() {
                       accept="image/*"
                       multiple
                       className="hidden"
-                      onChange={(e) => onPickCommonPhotos(e.target.files)}
+                      onChange={(e) => {
+                        void onPickCommonPhotos(e.target.files);
+                      }}
                     />
                     <button
                       type="button"
@@ -356,10 +603,13 @@ function ReturnsPageInner() {
                           <button
                             type="button"
                             onClick={() => removeCommonPhoto(idx)}
-                            className="absolute top-0.5 right-0.5 grid h-4 w-4 place-items-center rounded-full bg-red-600 text-[9px] font-bold text-white shadow hover:bg-red-700 cursor-pointer"
+                            className="absolute top-0 right-0 grid h-10 w-10 place-items-start justify-items-end p-1 cursor-pointer"
+                            aria-label="Xoá ảnh này"
                             title="Xoá ảnh này"
                           >
-                            ✕
+                            <span className="grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow hover:bg-red-700">
+                              ✕
+                            </span>
                           </button>
                         </div>
                       ))}
@@ -372,6 +622,7 @@ function ReturnsPageInner() {
 
                 {rows.map((row, i) => {
                   const preview = previewByCode[row.code];
+                  const afterOptions = conditionOptionsFor(row.conditionBefore);
                   return (
                     <div
                       key={row.assetId}
@@ -395,7 +646,23 @@ function ReturnsPageInner() {
                         <span className="text-sm text-slate-600 dark:text-slate-300">
                           {row.modelName}
                         </span>
+                        {row.assetStatus === 'LOST' && (
+                          <span className="rounded-full bg-red-100 px-2.5 py-1 text-xs font-bold text-red-700 dark:bg-red-500/15 dark:text-red-300">
+                            Đã báo mất
+                          </span>
+                        )}
                         <span className="flex-1" />
+                        {row.selected && (
+                          <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-red-200 px-2.5 text-xs font-semibold text-red-700 dark:border-red-500/30 dark:text-red-300">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 accent-red-600"
+                              checked={row.lost}
+                              onChange={(e) => patch(i, { lost: e.target.checked })}
+                            />
+                            Chốt mất máy (máy không về)
+                          </label>
+                        )}
                         <span
                           className={cn(
                             'rounded-full px-2.5 py-1 text-xs font-semibold',
@@ -408,28 +675,84 @@ function ReturnsPageInner() {
                         </span>
                       </div>
 
-                      {row.selected && (
+                      {row.selected && row.lost && (
                         <div className="p-4">
+                          <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+                            Máy <b>{row.code}</b> sẽ được ghi là <b>Mất</b>, dòng này đóng không cần ảnh và hệ thống mở
+                            sự cố mất máy gắn với người mượn.
+                          </p>
+                          <label className="mt-3 block">
+                            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Ghi chú (tuỳ chọn)</span>
+                            <input
+                              type="text"
+                              maxLength={500}
+                              className={cn(inputClass, 'mt-1.5 w-full text-xs')}
+                              value={row.note}
+                              onChange={(e) => patch(i, { note: e.target.value })}
+                              placeholder="VD: Người mượn xác nhận làm rơi mất ở hiện trường"
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      {row.selected && !row.lost && (
+                        <div className="p-4">
+                          {row.assetStatus === 'LOST' && (
+                            <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                              Máy này đã bị báo mất. Nếu người mượn mang về được, nhận lại bình thường — máy sẽ đi Kiểm
+                              tra sau trả. Nếu máy không về, tick &quot;Chốt mất máy&quot;.
+                            </p>
+                          )}
                           <div className="grid overflow-hidden rounded-lg border border-slate-200 md:grid-cols-2 dark:border-white/[0.08]">
                             <div className="border-b border-slate-200 bg-slate-50/60 p-4 md:border-b-0 md:border-r dark:border-white/[0.08] dark:bg-white/[0.02]">
                               <h3 className={cn(keyClass, 'mb-3')}>Lúc giao</h3>
                               <div className={keyClass}>Tình trạng</div>
-                              <div className="mt-1">
+                              <div className="mt-1 flex items-center gap-2">
                                 <ConditionDot condition={row.conditionBefore} />
+                                {row.conditionBefore === 'USED' && (
+                                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                                    (Đã qua sử dụng)
+                                  </span>
+                                )}
                               </div>
+
                               <div className={cn(keyClass, 'mt-4')}>Ảnh khi giao</div>
                               <div className="mt-1 text-sm text-slate-900 dark:text-white">
                                 {row.handoverPhotoCount} ảnh trong biên bản
                               </div>
+                              {row.handoverPhotoUrls.length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                  {row.handoverPhotoUrls.map((url, pIdx) => {
+                                    const fullSrc = photoSrc(url);
+                                    return (
+                                      <button
+                                        key={`${url}-${pIdx}`}
+                                        type="button"
+                                        onClick={() => setZoomedPhotoUrl(fullSrc)}
+                                        title="Bấm để phóng to đối chiếu ảnh lúc bàn giao"
+                                        className="group relative h-14 w-14 overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xs hover:ring-2 hover:ring-blue-500 dark:border-white/[0.12]"
+                                      >
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={fullSrc}
+                                          alt={`Ảnh lúc giao ${row.code} #${pIdx + 1}`}
+                                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                                        />
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
                               <div className={cn(keyClass, 'mt-4')}>Phụ kiện khi giao</div>
                               <div className="mt-1 text-sm text-slate-900 dark:text-white">
-                                Đủ {row.accessories.length} món
+                                {handoverAccessorySummary(row.missingAtHandover)}
                               </div>
                             </div>
 
                             <div className="p-4">
                               <h3 className={cn(keyClass, 'mb-3')}>Lúc nhận lại · hôm nay</h3>
-                              
+
                               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
                                   <label className="block">
@@ -442,7 +765,7 @@ function ReturnsPageInner() {
                                       value={row.conditionAfter}
                                       onChange={(e) => patch(i, { conditionAfter: e.target.value })}
                                     >
-                                      {AFTER_OPTIONS.map((o) => (
+                                      {afterOptions.map((o) => (
                                         <option key={o.value} value={o.value}>
                                           {o.label}
                                         </option>
@@ -464,9 +787,13 @@ function ReturnsPageInner() {
                                         className={cn(inputClass, 'w-full pr-8 font-mono font-semibold')}
                                         value={row.conditionPercent || ''}
                                         onChange={(e) =>
-                                          patch(i, { conditionPercent: Number(e.target.value) || 0 })
+                                          patch(i, {
+                                            conditionPercent: Number(e.target.value) || 0,
+                                            conditionPercentTouched: true,
+                                          })
                                         }
-                                        placeholder="99"
+                                        placeholder="VD 90"
+                                        title="Bỏ trống nếu không đánh giá độ mới"
                                       />
                                       <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
                                         %
@@ -476,19 +803,39 @@ function ReturnsPageInner() {
                                 </div>
                               </div>
 
+                              <div className="mt-3">
+                                <label className="block">
+                                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                    Ghi chú nhận trả (tùy chọn)
+                                  </span>
+                                  <input
+                                    type="text"
+                                    maxLength={500}
+                                    className={cn(inputClass, 'mt-1.5 w-full text-xs')}
+                                    value={row.note}
+                                    onChange={(e) => patch(i, { note: e.target.value })}
+                                    placeholder="VD: Trầy nhẹ nắp pin, lỏng ngàm, bụi kính lọc..."
+                                  />
+                                </label>
+                              </div>
+
                               <div className="mt-4">
                                 <div className="flex items-center justify-between">
                                   <span className="text-sm font-semibold text-slate-900 dark:text-white">
                                     Ảnh khi trả <em className="not-italic text-red-600">*</em>
                                   </span>
-                                  <label className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer">
-                                    + Tải ảnh riêng từ máy
+                                  <label className="flex min-h-[40px] cursor-pointer items-center rounded-lg border border-blue-200 px-3 text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:border-blue-500/30 dark:text-blue-400">
+                                    📷 Ảnh riêng máy này
                                     <input
                                       type="file"
                                       accept="image/*"
                                       multiple
                                       className="hidden"
-                                      onChange={(e) => onPickUnitPhotos(i, e.target.files)}
+                                      onChange={(e) => {
+                                        const files = e.target.files;
+                                        void onPickUnitPhotos(i, files);
+                                        e.target.value = '';
+                                      }}
                                     />
                                   </label>
                                 </div>
@@ -510,9 +857,12 @@ function ReturnsPageInner() {
                                           <button
                                             type="button"
                                             onClick={() => removeUnitPhoto(i, pIdx)}
-                                            className="absolute top-0.5 right-0.5 grid h-4 w-4 place-items-center rounded-full bg-red-600 text-[9px] font-bold text-white shadow hover:bg-red-700 cursor-pointer"
+                                            className="absolute top-0 right-0 grid h-10 w-10 place-items-start justify-items-end p-1 cursor-pointer"
+                                            aria-label="Xoá ảnh này"
                                           >
-                                            ✕
+                                            <span className="grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow hover:bg-red-700">
+                                              ✕
+                                            </span>
                                           </button>
                                         </div>
                                       ))}
@@ -529,7 +879,11 @@ function ReturnsPageInner() {
                                         accept="image/*"
                                         multiple
                                         className="hidden"
-                                        onChange={(e) => onPickUnitPhotos(i, e.target.files)}
+                                        onChange={(e) => {
+                                          const files = e.target.files;
+                                          void onPickUnitPhotos(i, files);
+                                          e.target.value = '';
+                                        }}
                                       />
                                     </label>
                                   )}
@@ -564,6 +918,16 @@ function ReturnsPageInner() {
                                       onChange={() => toggleAccessory(i, j)}
                                     />
                                     {a.name}
+                                    {row.missingAtHandover[j] && (
+                                      <span className="text-[10px] font-normal text-amber-600">
+                                        (thiếu từ lúc giao)
+                                      </span>
+                                    )}
+                                    {a.is_required === false && (
+                                      <span className="text-[10px] font-normal text-slate-400">
+                                        (không bắt buộc)
+                                      </span>
+                                    )}
                                   </label>
                                 ))}
                               </div>
@@ -619,9 +983,10 @@ function ReturnsPageInner() {
                 </span>
                 <span className="flex-1" />
                 <button
+                  type="button"
                   disabled={!outcome.canConfirm || saving}
                   onClick={submit}
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300 dark:disabled:bg-white/[0.08]"
+                  className="min-h-[40px] rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300 dark:disabled:bg-white/[0.08]"
                 >
                   {saving ? 'Đang ghi…' : 'Xác nhận đã nhận lại'}
                 </button>
@@ -629,30 +994,66 @@ function ReturnsPageInner() {
             )}
 
             {error && (
-              <p className="border-t border-slate-100 p-5 text-sm font-semibold text-red-600 dark:border-white/[0.06] dark:text-red-400">
+              <p
+                ref={errorRef}
+                role="alert"
+                className="border-t border-slate-100 p-5 text-sm font-semibold text-red-600 dark:border-white/[0.06] dark:text-red-400"
+              >
                 {error}
-              </p>
-            )}
-            {done && (
-              <p className="border-t border-slate-100 p-5 text-sm text-emerald-700 dark:border-white/[0.06] dark:text-emerald-300">
-                {done}
               </p>
             )}
           </section>
         </>
       )}
+
+      <ConfirmModal
+        isOpen={Boolean(pendingSwitchId)}
+        onClose={() => setPendingSwitchId(null)}
+        onConfirm={() => {
+          const id = pendingSwitchId;
+          setPendingSwitchId(null);
+          if (id) void loadUnits(id);
+        }}
+        title="Bỏ dữ liệu đang nhập?"
+        description={`Phiếu ${request?.request_code ?? ''} còn ảnh, ghi chú hoặc lựa chọn chưa lưu. Chuyển phiếu khác thì các dữ liệu này mất.`}
+        confirmText="Chuyển phiếu"
+        cancelText="Ở lại"
+        variant="danger"
+      />
+
+      {zoomedPhotoUrl && (
+        <div
+          className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/75 p-4 backdrop-blur-xs"
+          onClick={() => setZoomedPhotoUrl(null)}
+        >
+          <div className="relative max-h-[90vh] max-w-4xl" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setZoomedPhotoUrl(null)}
+              aria-label="Đóng ảnh phóng to"
+              className="absolute -top-3 -right-3 grid h-8 w-8 place-items-center rounded-full bg-slate-900 text-xs font-bold text-white shadow-lg hover:bg-red-600"
+            >
+              ✕
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={zoomedPhotoUrl}
+              alt="Ảnh bàn giao đối chiếu"
+              className="max-h-[85vh] max-w-full rounded-xl object-contain shadow-2xl"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-/**
- * Ẩn đầu mục trên thanh điều hướng là chưa đủ — gõ thẳng địa chỉ vẫn vào được trang.
- * Cửa canh thật nằm ở `MemsMediaLeaderGuard` phía BE.
- */
 export default function ReturnsPage() {
   return (
     <RequireCatalogManager>
-      <ReturnsPageInner />
+      <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Đang tải…</div>}>
+        <ReturnsPageInner />
+      </Suspense>
     </RequireCatalogManager>
   );
 }

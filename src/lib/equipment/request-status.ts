@@ -96,10 +96,14 @@ export const DELETABLE_STATUSES = ['DRAFT', 'REJECTED', 'CANCELLED', 'CLOSED'];
  * khép lại — phiếu còn chạy thì Huỷ trước, phiếu còn máy ở ngoài thì Nhận trả trước.
  */
 export function canDeleteRequest(
-  request: { status: string },
+  request: { status: string; incidents?: { status: string }[] },
   viewer: { isCatalogManager: boolean },
 ): boolean {
-  return viewer.isCatalogManager && DELETABLE_STATUSES.includes(request.status);
+  // Còn sự cố chưa xử lý thì BE chặn xoá, đừng mời bấm.
+  const hasOpenIncident = (request.incidents ?? []).some(
+    (i) => i.status !== 'RESOLVED' && i.status !== 'WRITTEN_OFF',
+  );
+  return viewer.isCatalogManager && DELETABLE_STATUSES.includes(request.status) && !hasOpenIncident;
 }
 
 /**
@@ -110,3 +114,18 @@ export function canDeleteRequest(
  * lượt nào), phải bấm sang tab khác rồi bấm lại mới thấy phiếu.
  */
 export const DEFAULT_BORROW_LOG_VIEW = 'REQUEST' as const;
+
+const NOT_HANDED_OVER_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PREPARING'];
+
+/** Vì sao link Nhận trả trỏ tới phiếu này mà không mở được; null là phiếu không tồn tại. */
+export function returnLinkProblem(wanted: { request_code: string; status: string } | null): string {
+  if (!wanted) return 'Không tìm thấy phiếu trong đường dẫn.';
+  const label = requestStatusBadge(wanted.status).label;
+  if (NOT_HANDED_OVER_STATUSES.includes(wanted.status)) {
+    return `Phiếu ${wanted.request_code} chưa bàn giao (${label.toLowerCase()}), chưa có máy để nhận trả.`;
+  }
+  if (wanted.status === 'CLOSED') {
+    return `Phiếu ${wanted.request_code} đã nhận trả xong (đã đóng), không còn máy chờ trả.`;
+  }
+  return `Phiếu ${wanted.request_code} đang ở trạng thái ${label}, không có máy chờ nhận trả.`;
+}
