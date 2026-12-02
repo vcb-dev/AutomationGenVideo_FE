@@ -122,7 +122,7 @@ export function returnLinkProblem(wanted: { request_code: string; status: string
   if (!wanted) return 'Không tìm thấy phiếu trong đường dẫn.';
   const label = requestStatusBadge(wanted.status).label;
   if (NOT_HANDED_OVER_STATUSES.includes(wanted.status)) {
-    return `Phiếu ${wanted.request_code} chưa bàn giao (đang ${label.toLowerCase()}), chưa có máy để nhận trả.`;
+    return `Phiếu ${wanted.request_code} chưa bàn giao (${label.toLowerCase()}), chưa có máy để nhận trả.`;
   }
   if (wanted.status === 'CLOSED') {
     return `Phiếu ${wanted.request_code} đã nhận trả xong (đã đóng), không còn máy chờ trả.`;

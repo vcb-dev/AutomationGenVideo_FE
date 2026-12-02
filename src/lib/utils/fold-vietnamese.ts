@@ -5,6 +5,7 @@ export function foldVietnamese(text: string): string {
     .replace(/[̀-ͯ]/g, '')
     .replace(/đ/g, 'd')
     .replace(/Đ/g, 'D')
+    .replace(/\s+/g, ' ')
     .toLowerCase();
 }
 

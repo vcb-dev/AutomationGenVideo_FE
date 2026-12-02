@@ -11,6 +11,10 @@ describe('foldVietnamese / matchesFoldedSearch — tìm không dấu', () => {
     expect(matchesFoldedSearch('sony', ['Canon', null, undefined])).toBe(false);
   });
 
+  it('gõ thừa dấu cách giữa các chữ vẫn khớp', () => {
+    expect(matchesFoldedSearch('Đà  Nẵng', ['Quay phóng sự Đà Nẵng'])).toBe(true);
+  });
+
   it('chuỗi tìm rỗng khớp mọi dòng', () => {
     expect(matchesFoldedSearch('   ', ['x'])).toBe(true);
   });

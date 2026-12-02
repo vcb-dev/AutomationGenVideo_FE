@@ -122,7 +122,10 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
                           Trễ {formatMinutes(req.overdue_minutes)}
                         </span>
                       </div>
-                      <div className="mt-1 font-medium text-slate-800 dark:text-slate-200 line-clamp-2 break-words">
+                      <div
+                        className="mt-1 font-medium text-slate-800 dark:text-slate-200 line-clamp-2 break-words"
+                        title={`${req.owner_name || 'Người mượn'} · ${req.project}`}
+                      >
                         {req.owner_name || 'Người mượn'} · {req.project}
                       </div>
                     </div>
@@ -172,7 +175,10 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
                           Còn {formatMinutes(req.remaining_minutes)}
                         </span>
                       </div>
-                      <div className="mt-1 font-medium text-slate-800 dark:text-slate-200 line-clamp-2 break-words">
+                      <div
+                        className="mt-1 font-medium text-slate-800 dark:text-slate-200 line-clamp-2 break-words"
+                        title={`${req.owner_name || 'Người mượn'} · ${req.project}`}
+                      >
                         {req.owner_name || 'Người mượn'} · {req.project}
                       </div>
                     </div>

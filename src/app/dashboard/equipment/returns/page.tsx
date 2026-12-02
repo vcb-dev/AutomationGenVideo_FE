@@ -384,7 +384,7 @@ function ReturnsPageInner() {
       const incidents = result.lines.reduce((sum, l) => sum + l.incidents.length, 0);
       const summaryMsg =
         `Đã nhận lại ${result.lines.length} máy của phiếu ${finishedCode}` +
-        (incidents > 0 ? `, mở ${incidents} bản ghi sự cố.` : '.');
+        (incidents > 0 ? `, kèm ${incidents} bản ghi sự cố.` : '.');
 
       const previousOrder = candidates.map((c) => c.id);
       const latestAll = await fetchRequests('ON_LOAN,PARTIALLY_RETURNED').catch(() => []);
@@ -603,7 +603,7 @@ function ReturnsPageInner() {
                           <button
                             type="button"
                             onClick={() => removeCommonPhoto(idx)}
-                            className="absolute -top-1 -right-1 grid h-9 w-9 place-items-center cursor-pointer"
+                            className="absolute top-0 right-0 grid h-10 w-10 place-items-start justify-items-end p-1 cursor-pointer"
                             aria-label="Xoá ảnh này"
                             title="Xoá ảnh này"
                           >
@@ -857,7 +857,7 @@ function ReturnsPageInner() {
                                           <button
                                             type="button"
                                             onClick={() => removeUnitPhoto(i, pIdx)}
-                                            className="absolute -top-1 -right-1 grid h-9 w-9 place-items-center cursor-pointer"
+                                            className="absolute top-0 right-0 grid h-10 w-10 place-items-start justify-items-end p-1 cursor-pointer"
                                             aria-label="Xoá ảnh này"
                                           >
                                             <span className="grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow hover:bg-red-700">
@@ -986,7 +986,7 @@ function ReturnsPageInner() {
                   type="button"
                   disabled={!outcome.canConfirm || saving}
                   onClick={submit}
-                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300 dark:disabled:bg-white/[0.08]"
+                  className="min-h-[40px] rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300 dark:disabled:bg-white/[0.08]"
                 >
                   {saving ? 'Đang ghi…' : 'Xác nhận đã nhận lại'}
                 </button>

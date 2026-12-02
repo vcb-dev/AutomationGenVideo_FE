@@ -430,6 +430,7 @@ function HandoverPageInner() {
         })),
       });
 
+      setCandidateQuery('');
       setDone(`Đã hoàn tất bàn giao ${units.length} máy, biên bản đã lưu và thiết bị đã chuyển sang trạng thái Đang mượn.`);
     } catch (e: unknown) {
       setError(apiErrorMessage(e, 'Không lập được biên bản bàn giao.'));
@@ -593,7 +594,7 @@ function HandoverPageInner() {
                       <button
                         type="button"
                         onClick={() => commonFileInputRef.current?.click()}
-                        className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 active:scale-95 transition-all cursor-pointer"
+                        className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 active:scale-95 transition-all cursor-pointer"
                       >
                         <span>📷</span>
                         {commonPhotos.length > 0 ? '+ Chọn thêm ảnh từ máy' : 'Chọn ảnh từ máy / Chụp ảnh'}
@@ -628,7 +629,7 @@ function HandoverPageInner() {
                             <button
                               type="button"
                               onClick={() => removeCommonPhoto(idx)}
-                              className="absolute -top-1 -right-1 grid h-9 w-9 place-items-center cursor-pointer"
+                              className="absolute top-0 right-0 grid h-10 w-10 place-items-start justify-items-end p-1 cursor-pointer"
                               title="Xoá ảnh này"
                               aria-label="Xoá ảnh này"
                             >
@@ -915,7 +916,7 @@ function HandoverPageInner() {
                                   <button
                                     type="button"
                                     onClick={() => removeUnitPhoto(i, pIdx)}
-                                    className="absolute -top-1 -right-1 grid h-9 w-9 place-items-center cursor-pointer"
+                                    className="absolute top-0 right-0 grid h-10 w-10 place-items-start justify-items-end p-1 cursor-pointer"
                                     title="Xoá ảnh này"
                                     aria-label="Xoá ảnh này"
                                   >

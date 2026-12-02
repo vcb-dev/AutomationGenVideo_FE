@@ -1,4 +1,4 @@
-import { allLinesHaveEnough, LineAvailabilityState, rangeProblem } from '../submit-readiness';
+import { allLinesHaveEnough, duplicateRequestCode, LineAvailabilityState, rangeProblem } from '../submit-readiness';
 
 const line = (over: Partial<LineAvailabilityState> = {}): LineAvailabilityState => ({
   modelId: 'm1',
@@ -53,5 +53,17 @@ describe('rangeProblem — trần ngày mượn từ BE', () => {
   });
   it('chưa tải được giới hạn thì không tự chặn', () => {
     expect(rangeProblem('2099-01-02T08:00', '2099-06-05T08:00', now)).toBeNull();
+  });
+});
+
+describe('duplicateRequestCode', () => {
+  it('lấy mã phiếu từ câu 409 trùng khoá', () => {
+    expect(
+      duplicateRequestCode('Phiếu REQ-20270111-005 đã được tạo từ lần gửi trước với nội dung khác. Nếu đây là yêu cầu khác…'),
+    ).toBe('REQ-20270111-005');
+  });
+
+  it('409 hết máy không phải trùng khoá', () => {
+    expect(duplicateRequestCode('Sony FX3 chỉ còn 1 máy trong khoảng này, phiếu xin 2.')).toBeNull();
   });
 });

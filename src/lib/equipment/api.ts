@@ -241,6 +241,8 @@ export interface PendingInspectionAsset extends Asset {
     returnRecord: { returned_at: string } | null;
     incidents: { kind: string; description: string }[];
   }[];
+  /** Mốc gần nhất trong nhật ký máy, để biết máy vào bàn kiểm tra bằng đường nào. */
+  events?: { kind: string; title: string; detail: string | null }[];
 }
 
 /** NV-14: máy đang chờ kết luận kiểm tra. Chỉ quản lý kho gọi được (BE chặn bằng guard). */

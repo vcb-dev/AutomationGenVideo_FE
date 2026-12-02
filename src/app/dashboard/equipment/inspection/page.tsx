@@ -158,7 +158,7 @@ function InspectionPageInner() {
           {assets.map((asset) => {
             const draft = drafts[asset.asset_code];
             const lastReturn = asset.returnLines?.[0];
-            const reason = pendingReason(asset.status, lastReturn);
+            const reason = pendingReason(asset.status, lastReturn, asset.events?.[0]);
             if (!draft) return null;
 
             return (

@@ -27,3 +27,9 @@ export function rangeProblem(
   }
   return null;
 }
+
+/** Mã phiếu trong câu 409 "đã được tạo từ lần gửi trước với nội dung khác"; null nếu là 409 khác (vd hết máy). */
+export function duplicateRequestCode(message: string): string | null {
+  if (!message.includes('từ lần gửi trước')) return null;
+  return message.match(/REQ-\d{8}-\d+/)?.[0] ?? null;
+}

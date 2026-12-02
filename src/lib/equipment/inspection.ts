@@ -28,7 +28,15 @@ export interface PendingReason {
 export function pendingReason(
   status: string,
   lastReturn?: { note?: string | null; incidents?: { kind: string }[] } | null,
+  lastEvent?: { kind: string; detail?: string | null } | null,
 ): PendingReason {
+  if (status === 'PENDING_INSPECTION' && lastEvent?.kind === 'CONDITION_CHANGED') {
+    return {
+      label: 'Chuyển tay sang Chờ kiểm tra',
+      hint: lastEvent.detail?.trim() || 'Kho chuyển máy sang Chờ kiểm tra ở form Sửa thiết bị.',
+      tone: 'intake',
+    };
+  }
   const reportedLost =
     lastReturn?.incidents?.some((incident) => incident.kind === 'LOST') || /báo mất/i.test(lastReturn?.note ?? '');
   if (status === 'POST_RETURN_CHECK' && reportedLost) {
@@ -136,7 +144,8 @@ export function affectedRequestsNotice(result: AffectedRequests | undefined): st
   const shortage = result.shortage_requests ?? [];
   const parts: string[] = [];
   if (unpinned.length) {
-    parts.push(`Máy đã bị gỡ khỏi phiếu ${unpinned.join(', ')} — vào màn Bàn giao gán máy khác cho các phiếu này.`);
+    const target = unpinned.length > 1 ? 'các phiếu này' : 'phiếu này';
+    parts.push(`Máy đã bị gỡ khỏi phiếu ${unpinned.join(', ')} — vào màn Bàn giao gán máy khác cho ${target}.`);
   }
   if (shortage.length) {
     parts.push(`Phiếu ${shortage.join(', ')} giờ thiếu máy cùng model — xem lại trước khi duyệt hoặc chuẩn bị.`);

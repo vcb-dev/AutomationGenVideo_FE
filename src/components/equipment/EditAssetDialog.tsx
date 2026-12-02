@@ -50,6 +50,7 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
   const [conditionPercentTouched, setConditionPercentTouched] = useState(false);
   // Ô number trả chuỗi rỗng khi gõ chữ (vd "e"): phải đọc validity mới biết người dùng có nhập sai.
   const [conditionPercentBad, setConditionPercentBad] = useState(false);
+  const conditionPercentRef = useRef<HTMLInputElement>(null);
 
   const [form, setForm] = useState<AssetEditForm>({
     modelId: asset.model.id,
@@ -96,7 +97,8 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
       );
       return;
     }
-    if (conditionPercentBad) {
+    // Gõ chữ vào ô trống (vd "e") thì giá trị vẫn rỗng và onChange không chạy: đọc thẳng validity.
+    if (conditionPercentBad || conditionPercentRef.current?.validity.badInput) {
       setError('Độ mới phải là số nguyên từ 1 đến 100.');
       return;
     }
@@ -299,6 +301,7 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
               <div className="relative">
                 <input
                   id="edit-condition-percent"
+                  ref={conditionPercentRef}
                   type="number"
                   min="1"
                   max="100"

@@ -7,7 +7,7 @@ import { BorrowFormContext } from '@/lib/equipment/borrow-form-context';
 import { groupModels } from '@/lib/equipment/group-models';
 import { noModelLeft, selectableModels } from '@/lib/equipment/selectable-models';
 import { availabilityLabel } from '@/lib/equipment/availability-label';
-import { allLinesHaveEnough, rangeProblem } from '@/lib/equipment/submit-readiness';
+import { allLinesHaveEnough, duplicateRequestCode, rangeProblem } from '@/lib/equipment/submit-readiness';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { DateTimePicker } from '@/components/ui/DateTimePicker';
 import FilterSelect from '@/app/dashboard/externalChannels/components/FilterSelect';
@@ -134,6 +134,8 @@ function NewRequestPageInner() {
   const busyRef = useRef(false);
   const [error, setError] = useState('');
   const [photoError, setPhotoError] = useState('');
+  // Mã phiếu đã tạo từ lần gửi trước với nội dung khác (BE trả 409): cho gửi thành phiếu mới mà giữ form.
+  const [duplicateCode, setDuplicateCode] = useState<string | null>(null);
   const availabilitySeq = useRef<Record<string, number>>({});
   // Một khoá cho mỗi lần điền form: gửi lại sau lỗi mạng/hết giờ thì BE trả đúng phiếu đã tạo.
   const clientRequestIdRef = useRef(newClientRequestId());
@@ -270,6 +272,7 @@ function NewRequestPageInner() {
       .catch((e: unknown) => {
         if (ticketMode && isQrUnauthorizedError(e)) {
           setError(QR_SESSION_EXPIRED_MESSAGE);
+          onSessionRejected?.();
           return;
         }
         setError(apiErrorMessage(e, 'Không đọc được danh sách thiết bị.'));
@@ -364,6 +367,7 @@ function NewRequestPageInner() {
         if (availabilitySeq.current[uid] !== seq) return;
         if (ticketMode && isQrUnauthorizedError(err)) {
           setError(QR_SESSION_EXPIRED_MESSAGE);
+          onSessionRejected?.();
         }
         setLines((prev) =>
           prev.map((l) => (l.uid === uid ? { ...l, availability: null, checking: false } : l)),
@@ -406,6 +410,7 @@ function NewRequestPageInner() {
 
   const filledLines = lines.filter((l) => l.modelId);
   const totalUnits = filledLines.reduce((sum, l) => sum + l.quantity, 0);
+  const quantityDraftInvalid = lines.some((l) => l.quantityText !== undefined);
   const lineModelIds = lines.map((l) => l.modelId);
   const addLineDisabled = noModelLeft(models, lineModelIds);
   const shortLines = filledLines.filter((l) => l.availability && !l.availability.enough);
@@ -423,6 +428,7 @@ function NewRequestPageInner() {
     busyRef.current = true;
     setError('');
     setPhotoError('');
+    setDuplicateCode(null);
     setSubmitting(true);
     try {
       const photoIds: string[] = [];
@@ -465,6 +471,7 @@ function NewRequestPageInner() {
       } else {
         const status = (e as { response?: { status?: number } })?.response?.status;
         const timedOut = (e as { code?: string })?.code === 'ECONNABORTED';
+        setDuplicateCode(status === 409 ? duplicateRequestCode(apiErrorMessage(e, '')) : null);
         setError(
           timedOut
             ? 'Máy chủ phản hồi chậm, chưa biết phiếu đã tạo chưa. Giữ nguyên form và bấm Gửi lại — nếu phiếu đã tạo, hệ thống trả lại đúng phiếu đó chứ không tạo phiếu thứ hai.'
@@ -479,6 +486,12 @@ function NewRequestPageInner() {
       busyRef.current = false;
       setSubmitting(false);
     }
+  };
+
+  const submitAsNewRequest = () => {
+    clientRequestIdRef.current = newClientRequestId();
+    setDuplicateCode(null);
+    void onSubmit();
   };
 
   return (
@@ -530,7 +543,7 @@ function NewRequestPageInner() {
                 <button
                   type="button"
                   onClick={discardQrDraft}
-                  className="ml-2 min-h-[32px] rounded-lg border border-current px-2 font-semibold underline-offset-2 hover:underline"
+                  className="ml-2 min-h-[40px] rounded-lg border border-current px-2 font-semibold underline-offset-2 hover:underline"
                 >
                   Xoá nháp, nhập lại từ đầu
                 </button>
@@ -788,10 +801,13 @@ function NewRequestPageInner() {
                         <button
                           type="button"
                           onClick={() => removePhoto(idx)}
-                          className="absolute top-1 right-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-[10px] text-white opacity-90 hover:bg-red-600 transition cursor-pointer"
+                          className="absolute top-0 right-0 flex h-10 w-10 items-start justify-end p-1 cursor-pointer"
                           title="Xoá ảnh"
+                          aria-label="Xoá ảnh"
                         >
-                          ✕
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-[10px] text-white opacity-90 hover:bg-red-600 transition">
+                            ✕
+                          </span>
                         </button>
                       </div>
                     ))}
@@ -934,7 +950,9 @@ function NewRequestPageInner() {
             </div>
             <div>
               <dt className="text-[11px] uppercase tracking-wide text-slate-400">Tổng số máy</dt>
-              <dd className="mt-0.5 text-slate-900 dark:text-white">{totalUnits} máy</dd>
+              <dd className="mt-0.5 text-slate-900 dark:text-white">
+                {quantityDraftInvalid ? '—' : `${totalUnits} máy`}
+              </dd>
             </div>
           </dl>
 
@@ -951,13 +969,40 @@ function NewRequestPageInner() {
             </p>
           )}
 
+          {quantityDraftInvalid && (
+            <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+              Nhập số lượng từ 1 trở lên cho từng dòng thiết bị.
+            </p>
+          )}
+
           {error && (
-            <p
+            <div
               role="alert"
               className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"
             >
               {error}
-            </p>
+              {duplicateCode && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={submitAsNewRequest}
+                    disabled={submitting || sessionExpired}
+                    className="min-h-[40px] rounded-lg bg-red-600 px-3 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                  >
+                    Gửi thành phiếu mới
+                  </button>
+                  {!ticketMode && (
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/dashboard/equipment/borrow-history?created=${duplicateCode}`)}
+                      className="min-h-[40px] rounded-lg border border-red-300 px-3 text-xs font-bold text-red-700 hover:bg-red-100 dark:text-red-300"
+                    >
+                      Mở phiếu {duplicateCode}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           <button

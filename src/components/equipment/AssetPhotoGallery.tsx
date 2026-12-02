@@ -27,9 +27,9 @@ interface AssetPhotoGalleryProps {
  * Ảnh đại diện luôn đứng đầu và có nhãn, vì đó là tấm hiện ở bảng kho — người sửa cần thấy ngay
  * mình đang đổi cái gì. Xoá hỏi lại một lần: ảnh đã xoá thì không lấy lại được.
  */
-/** Nhận diện một tệp đã chọn: cùng tên, kích thước và ngày sửa là cùng một ảnh. */
+/** Nhận diện một tệp đã chọn: cùng tên và kích thước là cùng một ảnh (Safari có thể đổi ngày sửa mỗi lần chọn). */
 function fileSignature(file: File): string {
-  return `${file.name}:${file.size}:${file.lastModified}`;
+  return `${file.name}:${file.size}`;
 }
 
 export function AssetPhotoGallery({

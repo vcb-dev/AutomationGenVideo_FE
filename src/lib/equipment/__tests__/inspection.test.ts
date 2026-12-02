@@ -28,6 +28,16 @@ describe('pendingReason', () => {
     expect(pendingReason('TRANG_THAI_LA').label).toBeTruthy();
   });
 
+  it('máy kho chuyển tay sang Chờ kiểm tra không bị ghi là "Mới nhập"', () => {
+    const reason = pendingReason('PENDING_INSPECTION', null, {
+      kind: 'CONDITION_CHANGED',
+      detail: 'Đổi trạng thái: Sẵn sàng → Chờ kiểm tra · nghi lệch nét',
+    });
+    expect(reason.label).toBe('Chuyển tay sang Chờ kiểm tra');
+    expect(reason.hint).toMatch(/nghi lệch nét/);
+    expect(pendingReason('PENDING_INSPECTION', null, { kind: 'INTAKE' }).label).toBe('Mới nhập, chờ kiểm');
+  });
+
   it('máy báo mất rồi mang về không bị ghi là "tệ đi/thiếu phụ kiện"', () => {
     const reason = pendingReason('POST_RETURN_CHECK', { note: 'Máy đã bị báo mất trước khi nhận lại', incidents: [] });
     expect(reason.label).toBe('Báo mất rồi mang về được');

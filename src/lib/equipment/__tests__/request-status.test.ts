@@ -143,8 +143,10 @@ describe('returnLinkProblem — link Nhận trả trỏ phiếu không mở đư
     const text = returnLinkProblem({ request_code: 'REQ-1', status: 'PREPARING' });
     expect(text).toMatch(/chưa bàn giao/);
     expect(text).not.toMatch(/đã nhận trả xong/);
+    expect(text).toMatch(/\(đang chuẩn bị\)/);
+    expect(text).not.toMatch(/đang đang/);
     expect(returnLinkProblem({ request_code: 'REQ-2', status: 'PENDING_APPROVAL' })).toMatch(
-      /chưa bàn giao \(đang chờ duyệt\)/,
+      /chưa bàn giao \(chờ duyệt\)/,
     );
   });
 
