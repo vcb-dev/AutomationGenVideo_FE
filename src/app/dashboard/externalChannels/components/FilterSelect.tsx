@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CaretDown, Check, MagnifyingGlass, X } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
+import { foldVietnamese } from '@/lib/utils/fold-vietnamese';
 
 export interface FilterSelectOption {
   value: string | number;
@@ -23,16 +24,6 @@ interface FilterSelectProps {
   searchable?: boolean;
   searchPlaceholder?: string;
   title?: string;
-}
-
-/** So khớp không phân biệt dấu và hoa thường: gõ "may quay" vẫn ra "Máy quay". */
-function foldVietnamese(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase();
 }
 
 export default function FilterSelect({
@@ -108,7 +99,10 @@ export default function FilterSelect({
         )}
       >
         {icon && <span className="shrink-0 text-slate-400">{icon}</span>}
-        <span className="truncate max-w-[180px] sm:max-w-[220px] text-left text-xs sm:text-sm">
+        <span
+          className="truncate max-w-[180px] sm:max-w-[220px] text-left text-xs sm:text-sm"
+          title={selectedOption ? String(selectedOption.label) : undefined}
+        >
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <CaretDown
@@ -178,7 +172,9 @@ export default function FilterSelect({
                         : 'text-foreground hover:bg-slate-100 dark:hover:bg-slate-800/80'
                     )}
                   >
-                    <span className="truncate pr-2">{option.label}</span>
+                    <span className="min-w-0 break-words pr-2" title={String(option.label)}>
+                      {option.label}
+                    </span>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {option.count !== undefined && (
                         <span className="text-[10px] text-slate-400 font-normal">

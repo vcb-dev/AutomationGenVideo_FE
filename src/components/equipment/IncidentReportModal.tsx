@@ -160,7 +160,7 @@ export function IncidentReportModal({ open, onClose, request, onSuccess }: Incid
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:items-center"
+      className="fixed inset-0 z-[1100] flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:items-center"
       onClick={onBackdropClick}
     >
       <div
@@ -287,11 +287,7 @@ export function IncidentReportModal({ open, onClose, request, onSuccess }: Incid
                     className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-xs dark:border-white/[0.1] dark:bg-slate-800"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={photo.previewUrl}
-                      alt={photo.name}
-                      className="h-full w-full object-cover"
-                    />
+                    <img src={photo.previewUrl} alt={photo.name} className="h-full w-full object-cover" />
                     <button
                       type="button"
                       disabled={loading}

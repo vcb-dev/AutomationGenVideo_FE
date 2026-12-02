@@ -6,6 +6,7 @@ import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { toLocalDateTimeValue } from '@/lib/equipment/datetime-value';
 import { DateTimePicker } from '@/components/ui/DateTimePicker';
 import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
+import { useMemsLimits } from '@/lib/equipment/use-mems-limits';
 
 interface ExtensionRequestModalProps {
   open: boolean;
@@ -25,6 +26,7 @@ export function ExtensionRequestModal({
   const [loading, setLoading] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState('');
+  const limits = useMemsLimits();
 
   const { onBackdropClick } = useEquipmentModal({
     open: Boolean(open && request),
@@ -43,6 +45,15 @@ export function ExtensionRequestModal({
   }, [open, request]);
 
   if (!open || !request) return null;
+
+  // Cùng luật với BE: tổng thời gian từ lúc nhận tới hạn trả mới không vượt trần ngày mượn.
+  const totalDaysProblem = (() => {
+    if (!limits || !toTime || !request.from_time) return '';
+    const totalMs = new Date(toTime).getTime() - new Date(request.from_time).getTime();
+    return totalMs > limits.maxBorrowDays * 24 * 3600 * 1000
+      ? `Tổng thời hạn mượn tối đa là ${limits.maxBorrowDays} ngày cho mỗi phiếu — chọn hạn trả sớm hơn.`
+      : '';
+  })();
 
   const currentToStr = new Date(request.to_time).toLocaleString('vi-VN', {
     day: '2-digit',
@@ -73,6 +84,10 @@ export function ExtensionRequestModal({
       setError('Thời gian trả mới phải ở tương lai.');
       return;
     }
+    if (totalDaysProblem) {
+      setError(totalDaysProblem);
+      return;
+    }
     if (!reason.trim()) {
       setError('Vui lòng nhập lý do xin gia hạn.');
       return;
@@ -99,7 +114,7 @@ export function ExtensionRequestModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:items-center"
+      className="fixed inset-0 z-[1100] flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:items-center"
       onClick={onBackdropClick}
     >
       <div
@@ -114,7 +129,10 @@ export function ExtensionRequestModal({
                 Xin gia hạn thời gian mượn
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Phiếu mượn: <strong className="font-mono text-blue-600 dark:text-blue-400">{request.request_code}</strong>
+                Phiếu mượn:{' '}
+                <strong className="font-mono text-blue-600 dark:text-blue-400">
+                  {request.request_code}
+                </strong>
               </p>
             </div>
           </div>
@@ -137,7 +155,9 @@ export function ExtensionRequestModal({
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4 text-xs sm:text-sm">
           <div className="rounded-xl bg-slate-50 p-3 border border-slate-200 dark:bg-white/[0.04] dark:border-white/[0.08]">
-            <span className="block text-xs text-slate-500 dark:text-slate-400">Hạn trả hiện tại:</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">
+              Hạn trả hiện tại:
+            </span>
             <strong className="text-sm font-mono text-slate-900 dark:text-white">
               {currentToStr}
             </strong>
@@ -148,8 +168,14 @@ export function ExtensionRequestModal({
               Thời gian trả mới mong muốn <span className="text-red-500">*</span>
             </label>
             <DateTimePicker value={toTime} onChange={setToTime} />
+            {totalDaysProblem && (
+              <p className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">
+                {totalDaysProblem}
+              </p>
+            )}
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Hệ thống sẽ tự động kiểm tra xem thiết bị có bị trùng lịch với đoàn khác sau khung giờ này hay không.
+              Hệ thống sẽ tự động kiểm tra xem thiết bị có bị trùng lịch với đoàn khác sau khung giờ
+              này hay không.
             </p>
           </div>
 

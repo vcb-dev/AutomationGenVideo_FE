@@ -38,6 +38,7 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
   const { onBackdropClick } = useEquipmentModal({
     open: pendingDelete === null,
     busy: isBusy,
+    dirty: newName.trim() !== '' || editingId !== null,
     allowBackdropClose: false,
     onClose,
   });
@@ -114,7 +115,7 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={onBackdropClick}
     >
       <div
@@ -163,7 +164,11 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
               disabled={creating || !newName.trim()}
               className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 active:scale-95 transition-all disabled:opacity-50"
             >
-              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+              {creating ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Plus className="w-4 h-4" />
+              )}
               <span>Thêm</span>
             </button>
           </form>

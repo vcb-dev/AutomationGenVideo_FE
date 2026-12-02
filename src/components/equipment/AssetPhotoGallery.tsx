@@ -27,6 +27,11 @@ interface AssetPhotoGalleryProps {
  * Ảnh đại diện luôn đứng đầu và có nhãn, vì đó là tấm hiện ở bảng kho — người sửa cần thấy ngay
  * mình đang đổi cái gì. Xoá hỏi lại một lần: ảnh đã xoá thì không lấy lại được.
  */
+/** Nhận diện một tệp đã chọn: cùng tên, kích thước và ngày sửa là cùng một ảnh. */
+function fileSignature(file: File): string {
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
 export function AssetPhotoGallery({
   assetCode,
   photos,
@@ -36,6 +41,7 @@ export function AssetPhotoGallery({
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const savedFilesRef = useRef(new Set<string>());
   const [error, setError] = useState('');
   const [zoomed, setZoomed] = useState<AssetPhoto | null>(null);
   const [pendingDelete, setPendingDelete] = useState<AssetPhoto | null>(null);
@@ -55,9 +61,7 @@ export function AssetPhotoGallery({
     try {
       onChanged(await task());
     } catch (e: unknown) {
-      setError(
-        apiErrorMessage(e, 'Không thao tác được với ảnh.'),
-      );
+      setError(apiErrorMessage(e, 'Không thao tác được với ảnh.'));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -66,7 +70,10 @@ export function AssetPhotoGallery({
 
   const onPick = async (files: FileList | null) => {
     if (!files?.length) return;
-    const picked = Array.from(files);
+    // Chọn lại cả lượt sau khi lỗi giữa chừng: bỏ qua ảnh đã lưu trong phiên này để không lưu trùng.
+    const all = Array.from(files);
+    const picked = all.filter((file) => !savedFilesRef.current.has(fileSignature(file)));
+    const skipped = all.length - picked.length;
     if (inputRef.current) inputRef.current.value = '';
     if (busyRef.current) return;
     busyRef.current = true;
@@ -78,14 +85,20 @@ export function AssetPhotoGallery({
     for (const file of picked) {
       try {
         added.push(await uploadAssetPhoto(assetCode, file));
+        savedFilesRef.current.add(fileSignature(file));
       } catch (e: unknown) {
         failed.push(`${file.name}: ${apiErrorMessage(e, 'không tải lên được')}`);
       }
     }
     if (added.length > 0) onChanged([...photos, ...added]);
+    const skippedText = skipped > 0 ? `Bỏ qua ${skipped} ảnh đã lưu trước đó. ` : '';
     if (failed.length > 0) {
       setError(
-        `${added.length > 0 ? `Đã lưu ${added.length} ảnh. ` : ''}Chưa lưu được ${failed.length} ảnh — ${failed.join('; ')}`,
+        `${skippedText}${added.length > 0 ? `Đã lưu ${added.length} ảnh. ` : ''}Chưa lưu được ${failed.length} ảnh — ${failed.join('; ')}`,
+      );
+    } else if (skipped > 0) {
+      setError(
+        `${skippedText}${added.length > 0 ? `Đã lưu thêm ${added.length} ảnh.` : ''}`.trim(),
       );
     }
     busyRef.current = false;
@@ -133,7 +146,7 @@ export function AssetPhotoGallery({
             <button
               disabled={busy}
               onClick={() => inputRef.current?.click()}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-white/[0.12] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+              className="min-h-[40px] rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-white/[0.12] dark:text-slate-200 dark:hover:bg-white/[0.05]"
             >
               {busy ? 'Đang tải…' : '+ Thêm ảnh'}
             </button>
@@ -220,7 +233,7 @@ export function AssetPhotoGallery({
 
       {zoomed && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-6"
+          className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/70 p-6"
           onClick={() => setZoomed(null)}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}

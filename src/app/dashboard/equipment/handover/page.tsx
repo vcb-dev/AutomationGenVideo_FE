@@ -23,6 +23,7 @@ import { WorkflowSuccessModal } from '@/components/equipment/WorkflowSuccessModa
 import dynamic from 'next/dynamic';
 import { RequireCatalogManager } from '@/components/equipment/RequireCatalogManager';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
+import { matchesFoldedSearch } from '@/lib/utils/fold-vietnamese';
 import { conditionLabel } from '@/lib/equipment/status-label';
 import { compressImage } from '@/lib/equipment/image-compressor';
 import type { PhotoItem } from '@/lib/equipment/photo-item';
@@ -58,6 +59,7 @@ interface UnitForm {
 function HandoverPageInner() {
   const searchParams = useSearchParams();
   const [candidates, setCandidates] = useState<BorrowRequest[]>([]);
+  const [candidateQuery, setCandidateQuery] = useState('');
   const [request, setRequest] = useState<BorrowRequest | null>(null);
   const [units, setUnits] = useState<UnitForm[]>([]);
   const [commonPhotos, setCommonPhotos] = useState<PhotoItem[]>([]);
@@ -401,7 +403,7 @@ function HandoverPageInner() {
             item.uploadedIdsByAsset = { ...(item.uploadedIdsByAsset || {}), [u.code]: saved.id };
             uploadedIds.push(saved.id);
           } catch (uploadErr) {
-            setError(`Máy ${u.code}: ${apiErrorMessage(uploadErr, 'Lỗi tải ảnh lên máy chủ.')} Thử lại.`);
+            setError(`Máy ${u.code}: ${apiErrorMessage(uploadErr, 'Lỗi tải ảnh lên máy chủ. Thử lại.')}`);
             return;
           }
         }
@@ -483,20 +485,32 @@ function HandoverPageInner() {
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
                 Phiếu chờ bàn giao ({candidates.length}):
               </span>
-              {candidates.map((r) => (
-                <button
-                  key={r.id}
-                  onClick={() => loadRequest(r)}
-                  className={cn(
-                    'rounded-xl border px-3 py-1.5 text-xs font-bold transition-all',
-                    r.id === request?.id
-                      ? 'border-blue-500 bg-blue-50 text-blue-700 shadow-xs dark:bg-blue-500/10 dark:text-blue-300'
-                      : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.12] dark:bg-transparent dark:text-slate-300',
-                  )}
-                >
-                  {r.request_code} · {r.owner_name || 'Người mượn'}{r.project ? ` · ${r.project}` : ''}
-                </button>
-              ))}
+              {candidates.length > 6 && (
+                <input
+                  type="search"
+                  value={candidateQuery}
+                  onChange={(e) => setCandidateQuery(e.target.value)}
+                  placeholder="Tìm mã phiếu, người mượn, dự án…"
+                  className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-base sm:w-72 sm:text-xs dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-white"
+                />
+              )}
+              {candidates
+                .filter((r) => matchesFoldedSearch(candidateQuery, [r.request_code, r.owner_name, r.project]))
+                .map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => loadRequest(r)}
+                    className={cn(
+                      'min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-all',
+                      r.id === request?.id
+                        ? 'border-blue-500 bg-blue-50 text-blue-700 shadow-xs dark:bg-blue-500/10 dark:text-blue-300'
+                        : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.12] dark:bg-transparent dark:text-slate-300',
+                    )}
+                  >
+                    {r.request_code} · {r.owner_name || 'Người mượn'}
+                    {r.project ? ` · ${r.project}` : ''}
+                  </button>
+                ))}
             </div>
           )}
 
@@ -614,10 +628,13 @@ function HandoverPageInner() {
                             <button
                               type="button"
                               onClick={() => removeCommonPhoto(idx)}
-                              className="absolute top-1 right-1 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow hover:bg-red-700 cursor-pointer"
+                              className="absolute -top-1 -right-1 grid h-9 w-9 place-items-center cursor-pointer"
                               title="Xoá ảnh này"
+                              aria-label="Xoá ảnh này"
                             >
-                              ✕
+                              <span className="grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow hover:bg-red-700">
+                                ✕
+                              </span>
                             </button>
                             <span className="absolute bottom-0 inset-x-0 bg-slate-900/70 py-0.5 text-center text-[9px] font-medium text-white truncate px-1">
                               #{idx + 1}
@@ -898,9 +915,13 @@ function HandoverPageInner() {
                                   <button
                                     type="button"
                                     onClick={() => removeUnitPhoto(i, pIdx)}
-                                    className="absolute top-0.5 right-0.5 grid h-7 w-7 place-items-center rounded-full bg-red-600 text-xs font-bold text-white shadow hover:bg-red-700 cursor-pointer"
+                                    className="absolute -top-1 -right-1 grid h-9 w-9 place-items-center cursor-pointer"
+                                    title="Xoá ảnh này"
+                                    aria-label="Xoá ảnh này"
                                   >
-                                    ✕
+                                    <span className="grid h-6 w-6 place-items-center rounded-full bg-red-600 text-xs font-bold text-white shadow hover:bg-red-700">
+                                      ✕
+                                    </span>
                                   </button>
                                 </div>
                               ))}

@@ -48,6 +48,8 @@ interface Line {
   uid: string;
   modelId: string;
   quantity: number;
+  /** Chữ đang gõ dở ở ô số lượng (cho phép xoá trống); undefined khi đã là số hợp lệ. */
+  quantityText?: string;
   note?: string;
   availability: AvailabilityResponse | null;
   checking: boolean;
@@ -85,7 +87,8 @@ function NewRequestPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const user = useAuthStore((s) => s.user);
-  const { api, requester, onCreated, sessionExpired } = useContext(BorrowFormContext);
+  const { api, requester, onCreated, sessionExpired, onSessionRejected } =
+    useContext(BorrowFormContext);
   const ticketMode = !!onCreated;
   const fromQr = ticketMode || searchParams?.get('from_qr') === '1';
   const cloneId = !ticketMode ? searchParams?.get('clone') ?? '' : '';
@@ -118,7 +121,11 @@ function NewRequestPageInner() {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const [infoBanner, setInfoBanner] = useState<{ tone: 'info' | 'warn'; text: string } | null>(null);
+  const [infoBanner, setInfoBanner] = useState<{
+    tone: 'info' | 'warn';
+    text: string;
+    draft?: boolean;
+  } | null>(null);
 
   const [lines, setLines] = useState<Line[]>(() => [
     { uid: 'line-0', modelId: '', quantity: 1, availability: null, checking: false },
@@ -130,7 +137,7 @@ function NewRequestPageInner() {
   const availabilitySeq = useRef<Record<string, number>>({});
   // Một khoá cho mỗi lần điền form: gửi lại sau lỗi mạng/hết giờ thì BE trả đúng phiếu đã tạo.
   const clientRequestIdRef = useRef(newClientRequestId());
-  const limits = useMemsLimits();
+  const limits = useMemsLimits(api.fetchLimits);
   const [nowTick, setNowTick] = useState(() => new Date());
 
   // Dữ liệu nguồn khi bấm "Mượn lại"
@@ -169,6 +176,8 @@ function NewRequestPageInner() {
     setFromTime(draft.fromTime);
     setToTime(draft.toTime);
     setNote(draft.note);
+    // Dùng lại khoá của lần gửi dở: tải lại trang sau báo hết giờ mà sinh khoá mới là ra phiếu trùng.
+    if (draft.clientRequestId) clientRequestIdRef.current = draft.clientRequestId;
     if (draft.lines.length > 0) {
       setLines(
         draft.lines.map((l) =>
@@ -178,22 +187,38 @@ function NewRequestPageInner() {
     }
     setInfoBanner({
       tone: 'info',
+      draft: true,
       text: `Đã khôi phục phiếu bạn đang nhập dở (lưu lúc ${new Date(draft.savedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}).`,
     });
   }, [ticketMode, makeLine, draftOwnerKey]);
+
+  // Điện thoại dùng chung: người mượn tự xoá nháp của mình (hoặc của người trước) khỏi máy.
+  const discardQrDraft = () => {
+    clearQrBorrowDraft(draftOwnerKey);
+    clientRequestIdRef.current = newClientRequestId();
+    setProject('');
+    setPlace('');
+    setPurpose('WORK');
+    setFromTime('');
+    setToTime('');
+    setNote('');
+    setLines([makeLine()]);
+    setInfoBanner(null);
+  };
 
   // Tự động lưu nháp trong chế độ QR
   useEffect(() => {
     if (!ticketMode || !qrDraftHydratedRef.current) return;
     saveQrBorrowDraft(
       {
-      project,
-      place,
-      purpose,
-      fromTime,
-      toTime,
-      note,
-      lines: lines.map((l) => ({ modelId: l.modelId, quantity: l.quantity, note: l.note })),
+        project,
+        place,
+        purpose,
+        fromTime,
+        toTime,
+        note,
+        lines: lines.map((l) => ({ modelId: l.modelId, quantity: l.quantity, note: l.note })),
+        clientRequestId: clientRequestIdRef.current,
       },
       draftOwnerKey,
     );
@@ -208,6 +233,7 @@ function NewRequestPageInner() {
     setPhotoError('');
 
     const newItems: RequestPhotoItem[] = [];
+    const failures: string[] = [];
     for (const raw of picked) {
       try {
         const compressed = await compressImage(raw);
@@ -217,9 +243,10 @@ function NewRequestPageInner() {
           name: compressed.name,
         });
       } catch (err: unknown) {
-        setPhotoError(`${raw.name}: ${apiErrorMessage(err, 'Ảnh đính kèm không hợp lệ.')}`);
+        failures.push(`${raw.name}: ${apiErrorMessage(err, 'Ảnh đính kèm không hợp lệ.')}`);
       }
     }
+    setPhotoError(failures.join('\n'));
     if (newItems.length > 0) {
       setPhotos((prev) => [...prev, ...newItems].slice(0, 5));
     }
@@ -383,12 +410,19 @@ function NewRequestPageInner() {
   const addLineDisabled = noModelLeft(models, lineModelIds);
   const shortLines = filledLines.filter((l) => l.availability && !l.availability.enough);
   const canSubmit =
-    !!project.trim() && !!place.trim() && rangeValid && allLinesHaveEnough(lines) && !submitting && !sessionExpired;
+    !!project.trim() &&
+    !!place.trim() &&
+    rangeValid &&
+    allLinesHaveEnough(lines) &&
+    lines.every((l) => l.quantityText === undefined) &&
+    !submitting &&
+    !sessionExpired;
 
   const onSubmit = async () => {
     if (busyRef.current) return;
     busyRef.current = true;
     setError('');
+    setPhotoError('');
     setSubmitting(true);
     try {
       const photoIds: string[] = [];
@@ -427,15 +461,17 @@ function NewRequestPageInner() {
     } catch (e: unknown) {
       if (ticketMode && isQrUnauthorizedError(e)) {
         setError(QR_SESSION_EXPIRED_MESSAGE);
+        onSessionRejected?.();
       } else {
+        const status = (e as { response?: { status?: number } })?.response?.status;
         const timedOut = (e as { code?: string })?.code === 'ECONNABORTED';
         setError(
           timedOut
-            ? 'Máy chủ phản hồi chậm, chưa biết phiếu đã tạo chưa. Bấm Gửi lại — hệ thống nhận ra lần gửi trước nên không tạo trùng phiếu.'
+            ? 'Máy chủ phản hồi chậm, chưa biết phiếu đã tạo chưa. Giữ nguyên form và bấm Gửi lại — nếu phiếu đã tạo, hệ thống trả lại đúng phiếu đó chứ không tạo phiếu thứ hai.'
             : apiErrorMessage(e, 'Gửi phiếu không thành công.'),
         );
-        // Hết máy do người khác vừa giữ: kiểm lại ngay để nhãn và nút Gửi đúng với kho hiện tại.
-        if ((e as { response?: { status?: number } })?.response?.status === 409) {
+        // Hết máy, hết giờ hay mất mạng đều có thể đã đổi số máy trống: kiểm lại để nhãn và nút Gửi đúng với kho.
+        if (timedOut || status === 409 || !status) {
           lines.forEach((l) => void refreshLine(l.uid, l.modelId, l.quantity));
         }
       }
@@ -490,12 +526,21 @@ function NewRequestPageInner() {
             <span>
               {infoBanner.tone === 'warn' ? '⚠️ ' : '🔁 '}
               {infoBanner.text}
+              {infoBanner.draft && (
+                <button
+                  type="button"
+                  onClick={discardQrDraft}
+                  className="ml-2 min-h-[32px] rounded-lg border border-current px-2 font-semibold underline-offset-2 hover:underline"
+                >
+                  Xoá nháp, nhập lại từ đầu
+                </button>
+              )}
             </span>
             <button
               type="button"
               onClick={() => setInfoBanner(null)}
               aria-label="Đóng thông báo"
-              className="grid h-6 w-6 shrink-0 place-items-center rounded opacity-70 hover:opacity-100"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded opacity-70 hover:opacity-100"
             >
               ✕
             </button>
@@ -677,7 +722,10 @@ function NewRequestPageInner() {
                     }}
                   />
                   {photoError && (
-                    <p role="alert" className="mb-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-semibold text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+                    <p
+                      role="alert"
+                      className="mb-2 whitespace-pre-line rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-semibold text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"
+                    >
                       {photoError}
                     </p>
                   )}
@@ -688,14 +736,14 @@ function NewRequestPageInner() {
                           <button
                             type="button"
                             onClick={() => cameraInputRef.current?.click()}
-                            className="flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 shadow-2xs hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300 transition-all"
+                            className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 shadow-2xs hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300 transition-all"
                           >
                             <span>📷</span> Chụp ảnh bằng Camera
                           </button>
                           <button
                             type="button"
                             onClick={() => photoInputRef.current?.click()}
-                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-slate-200 dark:hover:bg-white/[0.08] transition-all"
+                            className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-slate-200 dark:hover:bg-white/[0.08] transition-all"
                           >
                             🖼️ Chọn từ thư viện
                           </button>
@@ -790,18 +838,28 @@ function NewRequestPageInner() {
                     value={line.modelId}
                     onChange={(val) => setLine(line.uid, { modelId: val })}
                     options={modelSelectOptions}
-                    className="w-full"
-                    triggerClassName="w-full h-[38px] rounded-lg [&_span]:max-w-none"
+                    className="w-full min-w-0"
+                    triggerClassName="w-full min-w-0 h-auto min-h-[38px] py-1.5 rounded-lg [&_span]:max-w-none [&_span]:whitespace-normal [&_span]:break-words"
                   />
                   <input
                     type="number"
                     min={1}
+                    inputMode="numeric"
+                    aria-label="Số lượng"
                     className={inputClass}
-                    value={line.quantity}
+                    value={line.quantityText ?? line.quantity}
                     step={1}
-                    onChange={(e) =>
-                      setLine(line.uid, { quantity: Math.max(1, Math.floor(Number(e.target.value)) || 1) })
-                    }
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const n = Math.floor(Number(raw));
+                      if (raw.trim() === '' || !Number.isFinite(n) || n < 1)
+                        setLine(line.uid, { quantityText: raw });
+                      else setLine(line.uid, { quantity: n, quantityText: undefined });
+                    }}
+                    onBlur={() => {
+                      if (line.quantityText !== undefined)
+                        setLine(line.uid, { quantityText: undefined });
+                    }}
                   />
                   <div className="flex items-center">
                     {line.checking ? (
@@ -829,10 +887,12 @@ function NewRequestPageInner() {
                     type="button"
                     onClick={() => removeLine(line.uid)}
                     disabled={lines.length === 1}
-                    className="h-[38px] rounded-lg border border-slate-300 text-slate-400 hover:border-red-300 hover:text-red-600 disabled:opacity-40 dark:border-white/[0.12]"
+                    className={`min-h-[40px] rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-500 hover:border-red-300 hover:text-red-600 disabled:opacity-40 dark:border-white/[0.12] sm:h-[38px] sm:min-h-0 sm:px-0 sm:text-base ${lines.length === 1 ? 'hidden sm:block' : ''}`}
                     title="Xoá dòng"
+                    aria-label="Xoá dòng thiết bị này"
                   >
-                    ×
+                    <span className="sm:hidden">Xoá dòng thiết bị này</span>
+                    <span className="hidden sm:inline">×</span>
                   </button>
                 </div>
               );

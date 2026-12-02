@@ -65,6 +65,7 @@ import {
   isRequestOverdue,
   isRequestExpiringSoon,
 } from '@/lib/equipment/quick-filters';
+import { matchesFoldedSearch } from '@/lib/utils/fold-vietnamese';
 
 // Hộp thoại chỉ tải JS khi người dùng mở.
 const BorrowPrintModal = dynamic(() =>
@@ -307,6 +308,15 @@ function BorrowHistoryLogPageInner() {
     load();
   }, [load]);
 
+  // Dòng danh sách thiếu phần "Kết quả nhận trả": mở ngay bằng dòng đó rồi thay bằng bản chi tiết.
+  const openRequest = useCallback((request: BorrowRequest | null) => {
+    setSelectedRequest(request);
+    if (!request) return;
+    void fetchRequest(request.id)
+      .then((full) => setSelectedRequest((current) => (current?.id === full.id ? full : current)))
+      .catch(() => undefined);
+  }, []);
+
   const cancel = async (request: BorrowRequest) => {
     if (cancellingRef.current) return;
     cancellingRef.current = true;
@@ -322,6 +332,11 @@ function BorrowHistoryLogPageInner() {
     } catch (e: unknown) {
       setConfirmingCancel(null);
       setModalError(apiErrorMessage(e, 'Không huỷ được phiếu.'));
+      // Thua đua (vừa có người duyệt/huỷ): tải lại để trạng thái và nút trong hộp đúng với thực tế.
+      if ((e as { response?: { status?: number } })?.response?.status === 409) {
+        load();
+        openRequest(request);
+      }
     } finally {
       cancellingRef.current = false;
       setCancelling(false);
@@ -402,21 +417,21 @@ function BorrowHistoryLogPageInner() {
       result = filterRequestsByQuickFilter(result, quickFilter);
     }
     if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
       result = result.filter((r) => {
         const models = r.lines?.map((l) => l.model.name).join(' ') || '';
-        const assetCodes = r.lines?.flatMap((l) => (l.reservations ?? []).map((res) => res.asset?.asset_code ?? '')).join(' ') || '';
-        const dept = r.department?.name || '';
-        const owner = r.owner_name || '';
-        return (
-          r.request_code.toLowerCase().includes(q) ||
-          r.project.toLowerCase().includes(q) ||
-          r.place.toLowerCase().includes(q) ||
-          dept.toLowerCase().includes(q) ||
-          owner.toLowerCase().includes(q) ||
-          models.toLowerCase().includes(q) ||
-          assetCodes.toLowerCase().includes(q)
-        );
+        const assetCodes =
+          r.lines
+            ?.flatMap((l) => (l.reservations ?? []).map((res) => res.asset?.asset_code ?? ''))
+            .join(' ') || '';
+        return matchesFoldedSearch(searchQuery, [
+          r.request_code,
+          r.project,
+          r.place,
+          r.department?.name,
+          r.owner_name,
+          models,
+          assetCodes,
+        ]);
       });
     }
     if (from) {
@@ -541,7 +556,7 @@ function BorrowHistoryLogPageInner() {
 
         {/* CẢNH BÁO QUÁ HẠN & SẮP ĐẾN HẠN TRẢ */}
         <EquipmentAlertBanner
-          onSelectRequest={(id) => setSelectedRequest(requests.find((r) => r.id === id) ?? null)}
+          onSelectRequest={(id) => openRequest(requests.find((r) => r.id === id) ?? null)}
           className="mt-4"
         />
 
@@ -1010,7 +1025,7 @@ function BorrowHistoryLogPageInner() {
                                 </Link>
                                 <button
                                   type="button"
-                                  onClick={() => setSelectedRequest(req)}
+                                  onClick={() => openRequest(req)}
                                   className="rounded-lg border border-slate-200 min-h-9 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-600 dark:border-white/[0.1] dark:text-slate-300 dark:hover:bg-blue-500/10 dark:hover:text-blue-400 transition-colors"
                                 >
                                   Xem
@@ -1041,7 +1056,7 @@ function BorrowHistoryLogPageInner() {
         {/* MODAL XEM NHANH CHI TIẾT PHIẾU MƯỢN */}
         {selectedRequest && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-[1100] flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm"
             onClick={onDetailBackdropClick}
           >
             <div

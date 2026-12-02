@@ -3,9 +3,9 @@ import { statusLabel } from './status-label';
 /**
  * Trạng thái nào đặt tay được trong form sửa thiết bị.
  *
- * Cho phép chỉnh: Sẵn sàng, Bảo trì, Hỏng, Mất.
+ * Cho phép chỉnh: Sẵn sàng, Chờ kiểm tra, Bảo trì, Hỏng, Mất.
  */
-const MANUAL_TARGETS = ['AVAILABLE', 'UNDER_MAINTENANCE', 'BROKEN', 'LOST'];
+const MANUAL_TARGETS = ['AVAILABLE', 'PENDING_INSPECTION', 'UNDER_MAINTENANCE', 'BROKEN', 'LOST'];
 
 /**
  * Trạng thái do quy trình đặt — rời khỏi chúng phải đi bằng màn riêng, không sửa tay.

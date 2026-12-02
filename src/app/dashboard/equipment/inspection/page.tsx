@@ -66,10 +66,7 @@ function InspectionPageInner() {
         setAssets(rows);
         setDrafts(
           Object.fromEntries(
-            rows.map((a) => [
-              a.asset_code,
-              { result: null, condition: a.condition, note: '' },
-            ]),
+            rows.map((a) => [a.asset_code, { result: null, condition: a.condition, note: '' }]),
           ),
         );
       })
@@ -105,7 +102,7 @@ function InspectionPageInner() {
         condition: draft.condition,
         note: draft.note.trim() || undefined,
       });
-      setDone(`Đã kết luận cho máy ${asset.asset_code}.${affectedRequestsNotice(updated.affected_requests)}`);
+      setDone(`Đã kết luận cho máy ${asset.asset_code}.${affectedRequestsNotice(updated)}`);
       load();
     } catch (e: unknown) {
       setError(apiErrorMessage(e, 'Không ghi được kết luận kiểm tra.'));
@@ -128,8 +125,8 @@ function InspectionPageInner() {
           Kiểm tra thiết bị ở bàn nhận
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
-          Máy mới nhập khai tình trạng chưa đạt và máy trả về có vấn đề đều dừng ở đây. Đây là
-          bước duy nhất đưa máy trở lại Sẵn sàng.
+          Máy mới nhập khai tình trạng chưa đạt và máy trả về có vấn đề đều dừng ở đây. Đây là bước
+          duy nhất đưa máy trở lại Sẵn sàng.
         </p>
       </header>
 
@@ -160,8 +157,8 @@ function InspectionPageInner() {
         <div className="flex flex-col gap-4">
           {assets.map((asset) => {
             const draft = drafts[asset.asset_code];
-            const reason = pendingReason(asset.status);
             const lastReturn = asset.returnLines?.[0];
+            const reason = pendingReason(asset.status, lastReturn);
             if (!draft) return null;
 
             return (
@@ -300,7 +297,9 @@ function InspectionPageInner() {
                   </button>
                 </div>
                 {conclusionProblem(draft) && (
-                  <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{conclusionProblem(draft)}</p>
+                  <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                    {conclusionProblem(draft)}
+                  </p>
                 )}
               </section>
             );

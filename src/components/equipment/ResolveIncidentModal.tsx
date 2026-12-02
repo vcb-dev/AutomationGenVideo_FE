@@ -64,10 +64,7 @@ export function ResolveIncidentModal({ incident, onClose, onResolved, onConflict
     setSaving(true);
     setError('');
     try {
-      const updated = await resolveIncident(
-        incident.id,
-        buildIncidentResolutionPayload(status, note),
-      );
+      const updated = await resolveIncident(incident.id, buildIncidentResolutionPayload(status, note));
       setNote('');
       setStatus('RESOLVED');
       onResolved(updated);
@@ -87,7 +84,7 @@ export function ResolveIncidentModal({ incident, onClose, onResolved, onConflict
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
       onClick={onBackdropClick}
     >
       <div

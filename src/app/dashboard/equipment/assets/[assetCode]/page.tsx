@@ -150,8 +150,8 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
             </dl>
             {canEdit && (
               <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-400 dark:border-white/[0.06]">
-                Đang mượn và Kiểm tra sau trả chỉ đổi qua màn Bàn giao, Nhận trả và Kiểm tra. Máy Hỏng/Bảo
-                trì sửa xong thì chuyển Chờ kiểm tra rồi kết luận ở màn Kiểm tra.
+                Đang mượn và Kiểm tra sau trả chỉ đổi qua màn Bàn giao, Nhận trả và Kiểm tra. Máy
+                Hỏng/Bảo trì sửa xong thì chuyển Chờ kiểm tra rồi kết luận ở màn Kiểm tra.
               </p>
             )}
           </div>
@@ -192,6 +192,9 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
                     />
                     <div className="text-xs font-semibold text-slate-400">
                       {fmt(event.occurred_at)}
+                      {event.actor_name && (
+                        <span className="font-normal"> · {event.actor_name}</span>
+                      )}
                     </div>
                     <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-white">
                       {event.title}
@@ -243,8 +246,8 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
               </>
             ) : (
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Máy này chưa có phiếu đặt nào phía trước. Kho còn {siblings} máy cùng model đang
-                sẵn sàng.
+                Máy này chưa có phiếu đặt nào phía trước. Kho còn {siblings} máy cùng model đang sẵn
+                sàng.
               </p>
             )}
           </div>

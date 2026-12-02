@@ -3,9 +3,11 @@ import { manualStatusOptionsFor, statusDoorHints } from '../manual-status';
 const values = (status: string) => manualStatusOptionsFor(status).map((o) => o.value);
 
 describe('manualStatusOptionsFor', () => {
-  it('máy trên kệ chọn được các đích Sẵn sàng, Bảo trì, Hỏng, Mất', () => {
+  it('máy trên kệ chọn được các đích Sẵn sàng, Chờ kiểm tra, Bảo trì, Hỏng, Mất', () => {
+    // Có Chờ kiểm tra: máy Sẵn sàng mà nghi có vấn đề thì đưa thẳng đi kiểm, không phải lưu hai lần.
     expect(values('AVAILABLE')).toEqual([
       'AVAILABLE',
+      'PENDING_INSPECTION',
       'UNDER_MAINTENANCE',
       'BROKEN',
       'LOST',

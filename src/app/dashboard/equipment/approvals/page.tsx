@@ -122,9 +122,7 @@ function ApprovalsPageInner() {
       setOutcome(approvalOutcome(refreshed));
       await load(refreshed.status === 'PENDING_APPROVAL' ? targetId : undefined);
     } catch (e: unknown) {
-      setError(
-        apiErrorMessage(e, 'Không ghi được quyết định.'),
-      );
+      setError(apiErrorMessage(e, 'Không ghi được quyết định.'));
     } finally {
       busyRef.current = false;
       setSaving(false);
@@ -141,7 +139,8 @@ function ApprovalsPageInner() {
       <header className="mb-5">
         <h1 className="text-xl font-semibold text-slate-900 dark:text-white">Duyệt phiếu mượn</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
-          Chỉ hiển thị các phiếu đang chờ duyệt. Sau khi duyệt, phiếu sẽ chuyển sang Bước 2 (Gán máy & In phiếu).
+          Chỉ hiển thị các phiếu đang chờ duyệt. Sau khi duyệt, phiếu sẽ chuyển sang Bước 2 (Gán máy
+          & In phiếu).
         </p>
       </header>
 
@@ -178,7 +177,8 @@ function ApprovalsPageInner() {
             Hiện không có phiếu nào đang chờ duyệt
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-            Các phiếu đã duyệt được chuyển sang Bước 2 (Chuẩn bị & Bàn giao). Toàn bộ lịch sử các phiếu đã duyệt, từ chối hoặc đã huỷ được lưu đầy đủ trong mục Nhật ký mượn.
+            Các phiếu đã duyệt được chuyển sang Bước 2 (Chuẩn bị & Bàn giao). Toàn bộ lịch sử các
+            phiếu đã duyệt, từ chối hoặc đã huỷ được lưu đầy đủ trong mục Nhật ký mượn.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <Link
@@ -246,7 +246,7 @@ function ApprovalsPageInner() {
                     >
                       {r.status === 'PENDING_APPROVAL'
                         ? `${r.approved_levels}/${r.required_levels} cấp`
-                        : STATUS_LABEL[r.status] ?? r.status}
+                        : (STATUS_LABEL[r.status] ?? r.status)}
                     </span>
                   </button>
                 </li>
@@ -318,7 +318,7 @@ function ApprovalsPageInner() {
                     <div>
                       <dt className={keyClass}>Giá trị ước tính</dt>
                       <dd className={valueClass}>
-                        {current.total_value.toLocaleString('vi-VN')} đ
+                        {(current.total_value ?? 0).toLocaleString('vi-VN')} đ
                       </dd>
                     </div>
                   </dl>
@@ -499,8 +499,12 @@ function ApprovalsPageInner() {
         open={outcome?.kind === 'ready-to-prepare'}
         onClose={() => setOutcome(null)}
         title="Duyệt phiếu thành công!"
-        message={outcome?.message || 'Phiếu mượn đã đủ chữ ký và sẵn sàng cho bước chuẩn bị & bàn giao.'}
-        nextHref={outcome?.kind === 'ready-to-prepare' ? outcome.nextHref : '/dashboard/equipment/handover'}
+        message={
+          outcome?.message || 'Phiếu mượn đã đủ chữ ký và sẵn sàng cho bước chuẩn bị & bàn giao.'
+        }
+        nextHref={
+          outcome?.kind === 'ready-to-prepare' ? outcome.nextHref : '/dashboard/equipment/handover'
+        }
         nextLabel="Sang bước Bàn giao ngay →"
         stayLabel="Ở lại duyệt tiếp"
       />

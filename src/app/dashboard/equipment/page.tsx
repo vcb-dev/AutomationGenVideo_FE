@@ -18,6 +18,7 @@ import { EquipmentAlertBanner } from '@/components/equipment/EquipmentAlertBanne
 import { canManageCatalog } from '@/lib/equipment/catalog-permissions';
 import { useAuthStore } from '@/store/auth-store';
 import FilterSelect from '@/app/dashboard/externalChannels/components/FilterSelect';
+import { matchesFoldedSearch } from '@/lib/utils/fold-vietnamese';
 
 // Hộp thoại chỉ tải JS khi người dùng mở.
 const AddAssetDialog = dynamic(() => import('@/components/equipment/AddAssetDialog').then((m) => m.AddAssetDialog));
@@ -64,6 +65,13 @@ function EquipmentTable() {
   const searchParams = useSearchParams();
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Đi từ thẻ ở Tổng quan (#asset-table): cuộn thẳng tới bảng, không để khung cảnh báo che mất.
+  useEffect(() => {
+    if (!loading && window.location.hash === '#asset-table') {
+      document.getElementById('asset-table')?.scrollIntoView({ block: 'start' });
+    }
+  }, [loading]);
   const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Asset | null>(null);
@@ -127,13 +135,14 @@ function EquipmentTable() {
   );
 
   const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return assets.filter(
       (a) =>
-        (!q ||
-          a.asset_code.toLowerCase().includes(q) ||
-          a.model.name.toLowerCase().includes(q) ||
-          a.serial_number.toLowerCase().includes(q)) &&
+        matchesFoldedSearch(query, [
+          a.asset_code,
+          a.model.name,
+          a.serial_number,
+          a.model.category?.name,
+        ]) &&
         (!categoryId || a.model.category.id === categoryId) &&
         matchesStatusFilter(a.status, status) &&
         (!condition || a.condition === condition),
@@ -202,7 +211,10 @@ function EquipmentTable() {
       {/* CẢNH BÁO QUÁ HẠN & SẮP ĐẾN HẠN TRẢ */}
       <EquipmentAlertBanner className="mb-4 sm:mb-6" />
 
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]">
+      <div
+        id="asset-table"
+        className="scroll-mt-20 rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]"
+      >
         {/* BỘ LỌC TÌM KIẾM */}
         <div className="grid grid-cols-1 gap-2.5 border-b border-slate-100 p-3.5 sm:p-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-white/[0.06]">
           <input

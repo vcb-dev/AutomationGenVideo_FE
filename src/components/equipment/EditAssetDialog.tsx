@@ -48,6 +48,8 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
   // Độ mới không lưu ở máy nên để trống, chỉ ghi vào nhật ký khi người dùng tự nhập.
   const [conditionPercent, setConditionPercent] = useState<string>('');
   const [conditionPercentTouched, setConditionPercentTouched] = useState(false);
+  // Ô number trả chuỗi rỗng khi gõ chữ (vd "e"): phải đọc validity mới biết người dùng có nhập sai.
+  const [conditionPercentBad, setConditionPercentBad] = useState(false);
 
   const [form, setForm] = useState<AssetEditForm>({
     modelId: asset.model.id,
@@ -89,9 +91,13 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
     if (form.status === 'AVAILABLE' && !['GOOD', 'USED'].includes(form.condition)) {
       setError(
         asset.status === 'AVAILABLE'
-          ? 'Máy đang Sẵn sàng chỉ nhận tình trạng Tốt hoặc Đã qua sử dụng. Máy cần kiểm tra thì chuyển trạng thái sang Chờ kiểm tra.'
+          ? 'Máy đang Sẵn sàng chỉ nhận tình trạng Tốt hoặc Đã qua sử dụng. Máy cần kiểm tra thì chọn trạng thái "Chờ kiểm tra" ở ô Trạng thái bên dưới.'
           : 'Máy Sẵn sàng phải ở tình trạng Tốt hoặc Đã qua sử dụng.',
       );
+      return;
+    }
+    if (conditionPercentBad) {
+      setError('Độ mới phải là số nguyên từ 1 đến 100.');
       return;
     }
     if (conditionPercentTouched && conditionPercent) {
@@ -131,8 +137,12 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
         return;
       }
 
-      const updated = await updateAsset(asset.asset_code, payload);
-      const notice = affectedRequestsNotice(updated.affected_requests).trim();
+      // Kèm trạng thái lúc mở form: máy vừa đổi trạng thái do người khác thì BE trả 409 thay vì ghi đè.
+      const updated = await updateAsset(asset.asset_code, {
+        ...payload,
+        expectedStatus: asset.status,
+      });
+      const notice = affectedRequestsNotice(updated).trim();
       if (notice) toast(notice, { icon: '⚠️', duration: 8000 });
       else toast.success(`Đã lưu thay đổi thiết bị ${asset.asset_code}.`);
       onSaved();
@@ -146,7 +156,7 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[1100] flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onBackdropClick}
     >
       <div
@@ -281,7 +291,10 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
 
             <div>
               <label className={labelClass} htmlFor="edit-condition-percent">
-                Độ mới (%)
+                Độ mới (%){' '}
+                <span className="font-normal normal-case text-slate-400">
+                  · chỉ ghi vào nhật ký
+                </span>
               </label>
               <div className="relative">
                 <input
@@ -293,9 +306,10 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
                   value={conditionPercent}
                   onChange={(e) => {
                     setConditionPercent(e.target.value);
+                    setConditionPercentBad(e.target.validity.badInput);
                     setConditionPercentTouched(true);
                   }}
-                  placeholder="99"
+                  placeholder="Bỏ trống nếu không đánh giá"
                 />
                 <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
                   %
@@ -317,7 +331,11 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
                 setForm((prev) => ({
                   ...prev,
                   status: nextStatus,
-                  condition: syncConditionForStatusChange(nextStatus, prev.condition),
+                  condition: syncConditionForStatusChange(
+                    nextStatus,
+                    prev.condition,
+                    asset.condition,
+                  ),
                 }));
               }}
             >
@@ -330,8 +348,16 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
             <span className={hintClass}>
               {asset.status === 'ON_LOAN'
                 ? 'Máy đang ở ngoài — chỉ đánh dấu Mất được. Trầy, thiếu phụ kiện hay hỏng thì ghi lúc nhận trả.'
-                : 'Chọn trạng thái phù hợp cho máy (Sẵn sàng, Bảo trì, Hỏng, Mất).'}
+                : `Chọn trạng thái phù hợp cho máy (${manualStatusOptionsFor(asset.status)
+                    .map((option) => option.label)
+                    .join(', ')}).`}
             </span>
+            {asset.status === 'ON_LOAN' && form.status === 'LOST' && (
+              <p className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs font-semibold text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+                Lưu sẽ mở sự cố Mất máy quy cho người đang mượn và nhả chỗ máy này khỏi các phiếu
+                sắp tới.
+              </p>
+            )}
           </div>
 
           <div>

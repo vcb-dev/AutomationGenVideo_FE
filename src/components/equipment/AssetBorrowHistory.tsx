@@ -12,10 +12,7 @@ import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { borrowHistoryLabel } from '@/lib/equipment/borrow-history-label';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
-import {
-  fetchAssetBorrowHistory,
-  type AssetBorrowHistoryRow,
-} from '@/lib/equipment/request-api';
+import { fetchAssetBorrowHistory, type AssetBorrowHistoryRow } from '@/lib/equipment/request-api';
 
 const TONE_CLASS: Record<string, string> = {
   ok: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
@@ -25,8 +22,7 @@ const TONE_CLASS: Record<string, string> = {
   wait: 'bg-slate-100 text-slate-600 dark:bg-white/[0.06] dark:text-slate-300',
 };
 
-const fmt = (value: string | null) =>
-  value ? new Date(value).toLocaleDateString('vi-VN') : '—';
+const fmt = (value: string | null) => (value ? new Date(value).toLocaleDateString('vi-VN') : '—');
 
 export function AssetBorrowHistory({ assetId }: { assetId: string }) {
   const [rows, setRows] = useState<AssetBorrowHistoryRow[]>([]);
@@ -36,7 +32,9 @@ export function AssetBorrowHistory({ assetId }: { assetId: string }) {
   useEffect(() => {
     fetchAssetBorrowHistory(assetId)
       .then(setRows)
-      .catch((e: unknown) => setError(apiErrorMessage(e, 'Không đọc được lịch sử mượn của máy này.')))
+      .catch((e: unknown) =>
+        setError(apiErrorMessage(e, 'Không đọc được lịch sử mượn của máy này.')),
+      )
       .finally(() => setLoading(false));
   }, [assetId]);
 
@@ -61,9 +59,10 @@ export function AssetBorrowHistory({ assetId }: { assetId: string }) {
 
         {!loading && !error && rows.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-sm">
+            <table className="w-full min-w-[720px] text-left text-sm">
               <thead>
                 <tr className="text-xs uppercase tracking-wide text-slate-400">
+                  <th className="pb-2 font-medium">Phiếu</th>
                   <th className="pb-2 font-medium">Người mượn</th>
                   <th className="pb-2 font-medium">Dự án</th>
                   <th className="pb-2 font-medium">Giao</th>
@@ -79,6 +78,9 @@ export function AssetBorrowHistory({ assetId }: { assetId: string }) {
                       key={`${row.borrowerId}-${row.handedOverAt}-${index}`}
                       className="border-t border-slate-100 dark:border-white/[0.06]"
                     >
+                      <td className="py-2.5 font-mono text-xs text-slate-600 dark:text-slate-300">
+                        {row.requestCode ?? '—'}
+                      </td>
                       <td className="py-2.5 text-slate-900 dark:text-white">
                         {row.borrowerName ?? 'Không rõ'}
                       </td>
@@ -91,7 +93,10 @@ export function AssetBorrowHistory({ assetId }: { assetId: string }) {
                       <td className="py-2.5 text-slate-600 dark:text-slate-300">
                         {fmt(row.returnedAt)}
                         {row.returnNote && (
-                          <span className="mt-0.5 block text-[11px] text-slate-500 line-clamp-2" title={row.returnNote}>
+                          <span
+                            className="mt-0.5 block text-[11px] text-slate-500 line-clamp-2"
+                            title={row.returnNote}
+                          >
                             📝 {row.returnNote}
                           </span>
                         )}

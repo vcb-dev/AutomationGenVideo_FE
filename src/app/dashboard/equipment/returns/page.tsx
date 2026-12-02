@@ -26,6 +26,8 @@ import { ConditionDot } from '@/components/equipment/ConditionDot';
 import { StepBar } from '@/components/equipment/StepBar';
 import { RequireCatalogManager } from '@/components/equipment/RequireCatalogManager';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
+import { returnLinkProblem } from '@/lib/equipment/request-status';
+import { matchesFoldedSearch } from '@/lib/utils/fold-vietnamese';
 import { compressImage } from '@/lib/equipment/image-compressor';
 import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 import type { PhotoItem } from '@/lib/equipment/photo-item';
@@ -189,9 +191,7 @@ function ReturnsPageInner() {
         if (wantedRequestId && target?.id !== wantedRequestId) {
           // Nói rõ phiếu nào và vì sao không mở được, thay vì một câu chung cho mọi trường hợp.
           const wanted = await fetchRequest(wantedRequestId).catch(() => null);
-          const reason = wanted
-            ? `Phiếu ${wanted.request_code} đã nhận trả xong (đã đóng), không còn máy chờ trả.`
-            : 'Không tìm thấy phiếu trong đường dẫn.';
+          const reason = returnLinkProblem(wanted);
           setError(target ? `${reason} Đang mở phiếu ${target.request_code}.` : reason);
         }
       })
@@ -316,6 +316,8 @@ function ReturnsPageInner() {
     busyRef.current = true;
     setSaving(true);
     setError('');
+    const finishedCode = request.request_code;
+    const finishedId = request.id;
     try {
       const selectedRows = rows.filter((row) => row.selected);
       const photoIdsByRow: string[][] = [];
@@ -361,8 +363,6 @@ function ReturnsPageInner() {
       }
 
       const willClose = outcome.requestStatus === 'CLOSED';
-      const finishedCode = request.request_code;
-      const finishedId = request.id;
 
       const result = await createReturn(finishedId, {
         units: selectedRows.map((r, index) =>
@@ -401,9 +401,35 @@ function ReturnsPageInner() {
         setRows([]);
         setCommonPhotos([]);
       }
+      setCandidateQuery('');
       setDone(summaryMsg);
     } catch (e: unknown) {
-      setError(apiErrorMessage(e, 'Không ghi được biên bản trả.'));
+      const conflict = (e as { response?: { status?: number } })?.response?.status === 409;
+      if (!conflict) {
+        setError(apiErrorMessage(e, 'Không ghi được biên bản trả.'));
+        return;
+      }
+      // Thua đua: người khác vừa ghi nhận trả phiếu này. Tải lại để không bấm tiếp trên phiếu đã đóng.
+      const latest = sortReturnCandidates(await fetchRequests('ON_LOAN,PARTIALLY_RETURNED').catch(() => []));
+      setCandidates(latest);
+      const stillOpen = latest.find((c) => c.id === finishedId);
+      if (stillOpen) {
+        await loadUnits(stillOpen.id);
+      } else if (latest[0]) {
+        await loadUnits(latest[0].id);
+      } else {
+        rowsRef.current.forEach((r) => revokePhotoItems(r.photos));
+        revokePhotoItems(commonPhotosRef.current);
+        setRequest(null);
+        setRows([]);
+        setCommonPhotos([]);
+      }
+      setError(
+        `Người khác vừa ghi nhận trả phiếu ${finishedCode} nên lượt này không được lưu. ` +
+          (stillOpen
+            ? 'Đã tải lại các máy còn chờ trả của phiếu.'
+            : 'Phiếu đã đóng, màn hình đã chuyển sang phiếu khác.'),
+      );
     } finally {
       busyRef.current = false;
       setSaving(false);
@@ -463,7 +489,7 @@ function ReturnsPageInner() {
             </div>
             <div className="flex max-h-48 flex-wrap items-center gap-2 overflow-y-auto sm:max-h-none">
               {candidates
-                .filter((r) => formatReturnCandidateLabel(r).toLowerCase().includes(candidateQuery.trim().toLowerCase()))
+                .filter((r) => matchesFoldedSearch(candidateQuery, [formatReturnCandidateLabel(r)]))
                 .map((r) => {
                   const overdue = new Date(r.to_time) < new Date();
                   return (
@@ -577,10 +603,13 @@ function ReturnsPageInner() {
                           <button
                             type="button"
                             onClick={() => removeCommonPhoto(idx)}
-                            className="absolute top-0.5 right-0.5 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow hover:bg-red-700 cursor-pointer"
+                            className="absolute -top-1 -right-1 grid h-9 w-9 place-items-center cursor-pointer"
+                            aria-label="Xoá ảnh này"
                             title="Xoá ảnh này"
                           >
-                            ✕
+                            <span className="grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow hover:bg-red-700">
+                              ✕
+                            </span>
                           </button>
                         </div>
                       ))}
@@ -763,7 +792,8 @@ function ReturnsPageInner() {
                                             conditionPercentTouched: true,
                                           })
                                         }
-                                        placeholder="Bỏ trống nếu không đánh giá"
+                                        placeholder="VD 90"
+                                        title="Bỏ trống nếu không đánh giá độ mới"
                                       />
                                       <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
                                         %
@@ -827,9 +857,12 @@ function ReturnsPageInner() {
                                           <button
                                             type="button"
                                             onClick={() => removeUnitPhoto(i, pIdx)}
-                                            className="absolute top-0.5 right-0.5 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow hover:bg-red-700 cursor-pointer"
+                                            className="absolute -top-1 -right-1 grid h-9 w-9 place-items-center cursor-pointer"
+                                            aria-label="Xoá ảnh này"
                                           >
-                                            ✕
+                                            <span className="grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow hover:bg-red-700">
+                                              ✕
+                                            </span>
                                           </button>
                                         </div>
                                       ))}
@@ -990,7 +1023,7 @@ function ReturnsPageInner() {
 
       {zoomedPhotoUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/75 p-4 backdrop-blur-xs"
           onClick={() => setZoomedPhotoUrl(null)}
         >
           <div className="relative max-h-[90vh] max-w-4xl" onClick={(e) => e.stopPropagation()}>

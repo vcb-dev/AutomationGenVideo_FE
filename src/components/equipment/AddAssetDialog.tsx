@@ -128,6 +128,7 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [modelId, setModelId] = useState('');
   const [quantity, setQuantity] = useState<number>(1);
+  const [quantityNote, setQuantityNote] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
   const [locationId, setLocationId] = useState('');
   const [newLocationName, setNewLocationName] = useState('');
@@ -170,7 +171,23 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
   const { onBackdropClick } = useEquipmentModal({
     open: !confirmDelete.isOpen,
     busy: saving || deletingItem,
-    dirty: serialNumber.trim() !== '' || intakeNote.trim() !== '' || newModelName.trim() !== '' || photos.length > 0,
+    dirty:
+      [
+        serialNumber,
+        intakeNote,
+        newModelName,
+        purchasePrice,
+        purchaseDate,
+        newCatName,
+        newCatCode,
+        newManufacturer,
+        newAccessories,
+        newOptionalAccessories,
+        newLocationName,
+      ].some((value) => value.trim() !== '') ||
+      photos.length > 0 ||
+      quantity !== 1 ||
+      condition !== 'GOOD',
     allowBackdropClose: false,
     onClose,
   });
@@ -343,6 +360,7 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
       }
       setConfirmDelete({ isOpen: false, type: 'model', id: '', name: '' });
     } catch (err: unknown) {
+      setConfirmDelete({ isOpen: false, type: 'model', id: '', name: '' });
       toast.error(apiErrorMessage(err, 'Không thể xóa.'));
     } finally {
       deleteBusyRef.current = false;
@@ -460,6 +478,9 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
       }
 
       onCreated();
+      const codes = createdAssets.map((a) => a.asset_code);
+      const codeText = codes.length > 4 ? `${codes[0]} … ${codes[codes.length - 1]}` : codes.join(', ');
+      toast.success(`Đã nhập kho ${codes.length} máy: ${codeText}`);
       if (failed.length > 0) {
         setError(
           `Đã nhập kho ${createdAssets.map((a) => a.asset_code).join(', ')}, nhưng ${failed.length} ảnh không tải lên được: ` +
@@ -481,7 +502,7 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[1100] flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={onBackdropClick}
     >
       <div
@@ -810,6 +831,9 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
                     value={quantity}
                     onChange={(e) => {
                       const v = parseInt(e.target.value, 10);
+                      setQuantityNote(
+                        v > maxQuantity ? `Mỗi lần nhập tối đa ${maxQuantity} máy — đã đưa về ${maxQuantity}.` : '',
+                      );
                       setQuantity(isNaN(v) || v < 1 ? 1 : Math.min(maxQuantity, v));
                     }}
                   />
@@ -824,6 +848,9 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
                     </svg>
                   </button>
                 </div>
+                {quantityNote && (
+                  <span className="mt-1 block text-xs font-semibold text-amber-700">{quantityNote}</span>
+                )}
               </label>
 
               <div className="sm:col-span-2">
@@ -942,7 +969,8 @@ export function AddAssetDialog({ onClose, onCreated }: AddAssetDialogProps) {
                       setPriceError('Nguyên giá chỉ gồm chữ số.');
                       return;
                     }
-                    const digits = raw.replace(/\D/g, '');
+                    // Bỏ phần lẻ kiểu "1.500.000,50": tiền đồng không có số lẻ, ghép vào là sai 100 lần.
+                    const digits = raw.replace(/,\d{1,2}\s*$/, '').replace(/\D/g, '');
                     setPriceError(digits && Number(digits) > PRICE_MAX ? 'Nguyên giá tối đa 999.999.999.999 đ.' : '');
                     setPurchasePrice(digits ? Number(digits).toLocaleString('vi-VN') : '');
                   }}

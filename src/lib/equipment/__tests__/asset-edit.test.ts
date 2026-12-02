@@ -75,9 +75,7 @@ describe('buildUpdatePayload', () => {
     expect(composeAssetEditNote('Thay cao su báng cầm', 95, true)).toBe(
       'Độ mới: 95% · Thay cao su báng cầm',
     );
-    expect(composeAssetEditNote('Thay cao su báng cầm', 99, false)).toBe(
-      'Thay cao su báng cầm',
-    );
+    expect(composeAssetEditNote('Thay cao su báng cầm', 99, false)).toBe('Thay cao su báng cầm');
     expect(composeAssetEditNote('', 88, true)).toBe('Độ mới: 88%');
 
     expect(
@@ -99,6 +97,13 @@ describe('buildUpdatePayload', () => {
     expect(syncConditionForStatusChange('AVAILABLE', 'NEEDS_CHECK')).toBe('NEEDS_CHECK');
     expect(syncConditionForStatusChange('AVAILABLE', 'GOOD')).toBe('GOOD');
     expect(syncConditionForStatusChange('AVAILABLE', 'USED')).toBe('USED');
+  });
+
+  it('chọn Hỏng rồi đổi ý về trạng thái khác thì tình trạng trả về như lúc mở form', () => {
+    expect(syncConditionForStatusChange('AVAILABLE', 'BROKEN', 'USED')).toBe('USED');
+    expect(syncConditionForStatusChange('UNDER_MAINTENANCE', 'BROKEN', 'GOOD')).toBe('GOOD');
+    // Máy vốn đã Hỏng thì giữ Hỏng, không tự nâng.
+    expect(syncConditionForStatusChange('PENDING_INSPECTION', 'BROKEN', 'BROKEN')).toBe('BROKEN');
   });
 });
 

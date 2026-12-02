@@ -34,8 +34,8 @@ export default function EquipmentOverviewPage() {
           Bảng điều khiển kho thiết bị
         </h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Ảnh chụp kho tại thời điểm hiện tại. Bấm vào một chỉ số để xem đúng danh sách máy
-          sinh ra nó.
+          Ảnh chụp kho tại thời điểm hiện tại. Bấm vào một chỉ số để xem đúng danh sách máy sinh ra
+          nó.
         </p>
       </header>
 
@@ -52,7 +52,7 @@ export default function EquipmentOverviewPage() {
               label="Tổng thiết bị"
               value={summary.total}
               hint="không tính máy Mất, đã thanh lý"
-              href={`/dashboard/equipment?status=${IN_STOCK_STATUS_FILTER}`}
+              href={`/dashboard/equipment?status=${IN_STOCK_STATUS_FILTER}#asset-table`}
             />
             <KpiCard
               label="Đang sẵn sàng"
@@ -63,26 +63,26 @@ export default function EquipmentOverviewPage() {
                   ? `${Math.round((summary.available / summary.total) * 100)}% tổng kho`
                   : undefined
               }
-              href="/dashboard/equipment?status=AVAILABLE"
+              href="/dashboard/equipment?status=AVAILABLE#asset-table"
             />
             <KpiCard
               label="Đang được mượn"
               value={summary.onLoan}
               tone="busy"
-              href="/dashboard/equipment?status=ON_LOAN"
+              href="/dashboard/equipment?status=ON_LOAN#asset-table"
             />
             <KpiCard
               label="Bảo trì hoặc hỏng"
               value={summary.maintenance}
               tone="maint"
-              href="/dashboard/equipment?status=UNDER_MAINTENANCE,BROKEN"
+              href="/dashboard/equipment?status=UNDER_MAINTENANCE,BROKEN#asset-table"
             />
             <KpiCard
               label="Chờ kiểm tra"
               value={summary.pendingCheck}
               tone="bad"
               hint="chưa cho mượn được"
-              href="/dashboard/equipment?status=PENDING_INSPECTION,POST_RETURN_CHECK"
+              href="/dashboard/equipment?status=PENDING_INSPECTION,POST_RETURN_CHECK#asset-table"
             />
           </div>
 

@@ -1,5 +1,6 @@
 import { apiClient } from '../api-client';
 import { compressImage } from './image-compressor';
+import type { AffectedRequests } from './inspection';
 
 export interface Asset {
   id: string;
@@ -211,10 +212,12 @@ export interface UpdateAssetPayload {
   condition?: string;
   status?: string;
   note?: string;
+  /** Trạng thái lúc mở form; BE trả 409 nếu máy đã đổi trạng thái do thao tác khác. */
+  expectedStatus?: string;
 }
 
 export async function updateAsset(assetCode: string, payload: UpdateAssetPayload) {
-  const { data } = await apiClient.patch<Asset & { affected_requests?: string[] }>(
+  const { data } = await apiClient.patch<Asset & AffectedRequests>(
     `/mems/assets/${encodeURIComponent(assetCode)}`,
     payload,
   );
@@ -256,7 +259,7 @@ export async function inspectAsset(
   assetCode: string,
   payload: { result: string; condition?: string; note?: string },
 ) {
-  const { data } = await apiClient.post<Asset & { affected_requests?: string[] }>(
+  const { data } = await apiClient.post<Asset & AffectedRequests>(
     `/mems/assets/${encodeURIComponent(assetCode)}/inspect`,
     payload,
   );
@@ -323,7 +326,9 @@ export async function uploadAssetPhoto(
   const { data } = await apiClient.post<AssetPhoto>(
     `/mems/assets/${encodeURIComponent(assetCode)}/photos`,
     form,
-    { headers: { 'Content-Type': 'multipart/form-data' } },
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    },
   );
   return data;
 }
@@ -346,4 +351,3 @@ export async function uploadRequestPhoto(file: File) {
   });
   return data;
 }
-

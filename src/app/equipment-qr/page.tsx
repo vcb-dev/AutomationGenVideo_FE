@@ -76,11 +76,19 @@ function EquipmentQrContent() {
     return () => clearInterval(timer);
   }, [session]);
 
-  const sessionExpired = Boolean(session) && remainingSeconds <= 0;
+  // BE từ chối vé (401) dù đồng hồ còn hạn: coi như hết hạn để banner và nút Gửi khớp với thực tế.
+  const [ticketRejected, setTicketRejected] = useState(false);
+  const sessionExpired = Boolean(session) && (remainingSeconds <= 0 || ticketRejected);
   const mode = useMemo<BorrowFormMode | null>(
     () =>
       session
-        ? { api: createTicketApi(session.ticket), requester: session.user, onCreated: setCreatedCode, sessionExpired }
+        ? {
+            api: createTicketApi(session.ticket),
+            requester: session.user,
+            onCreated: setCreatedCode,
+            sessionExpired,
+            onSessionRejected: () => setTicketRejected(true),
+          }
         : null,
     [session, sessionExpired],
   );
@@ -112,7 +120,7 @@ function EquipmentQrContent() {
     );
   }
 
-  const isExpired = remainingSeconds <= 0;
+  const isExpired = sessionExpired;
   const isExpiringSoon = remainingSeconds > 0 && remainingSeconds <= 120;
 
   return (
@@ -134,9 +142,7 @@ function EquipmentQrContent() {
             }`}
           >
             <span>⏱️ Phiên QR điện thoại đang hoạt động (tự động lưu nháp khi bạn nhập)</span>
-            <span className="font-mono font-bold">
-              Còn {formatTicketCountdown(remainingSeconds)}
-            </span>
+            <span className="font-mono font-bold">Còn {formatTicketCountdown(remainingSeconds)}</span>
           </div>
         )}
       </div>

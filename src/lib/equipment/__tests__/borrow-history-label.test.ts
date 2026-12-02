@@ -64,3 +64,12 @@ describe('borrowHistoryLabel', () => {
     expect(label.text).toContain('0');
   });
 });
+
+describe('borrowHistoryLabel — lượt kho chốt mất máy', () => {
+  it('không ghi "Đã trả" cho máy không về', () => {
+    const label = borrowHistoryLabel({ status: 'RETURNED', heldDays: 0, lateDays: null, returnStatus: 'LOST' });
+    expect(label.text).toBe('Chốt mất máy sau 0 ngày');
+    expect(label.text).not.toMatch(/Đã trả/);
+    expect(label.tone).toBe('bad');
+  });
+});

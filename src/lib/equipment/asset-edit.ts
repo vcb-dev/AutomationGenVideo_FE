@@ -43,17 +43,20 @@ export function composeAssetEditNote(
 }
 
 /** Đồng bộ tình trạng vật lý khi đổi trạng thái thủ công để khớp quy tắc kiểm tra của BE. */
-export function syncConditionForStatusChange(nextStatus: string, currentCondition: string): string {
-  // Không tự đổi tình trạng khi về Sẵn sàng: người dùng phải tự chọn, tránh lách luật Hỏng → Sẵn sàng.
+export function syncConditionForStatusChange(
+  nextStatus: string,
+  currentCondition: string,
+  originalCondition?: string,
+): string {
   if (nextStatus === 'BROKEN') return 'BROKEN';
+  // Lỡ chọn Hỏng rồi đổi ý: trả tình trạng về như lúc mở form, không để kẹt ở Hỏng.
+  if (currentCondition === 'BROKEN' && originalCondition && originalCondition !== 'BROKEN') return originalCondition;
+  // Không tự nâng tình trạng khi về Sẵn sàng: tránh lách luật Hỏng → Sẵn sàng.
   return currentCondition;
 }
 
 /** Chỉ gửi những trường thật sự thay đổi lên API sửa thiết bị. */
-export function buildUpdatePayload(
-  asset: EditableAsset,
-  form: AssetEditForm,
-): UpdateAssetPayload {
+export function buildUpdatePayload(asset: EditableAsset, form: AssetEditForm): UpdateAssetPayload {
   const payload: UpdateAssetPayload = {};
 
   if (form.modelId && form.modelId !== asset.model.id) payload.modelId = form.modelId;

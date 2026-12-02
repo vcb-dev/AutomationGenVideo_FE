@@ -8,7 +8,7 @@ export const MAX_UPLOAD_IMAGE_BYTES = 10 * 1024 * 1024;
 
 export const IMAGE_TOO_LARGE_MESSAGE = 'Ảnh vượt quá giới hạn 10MB, vui lòng chọn ảnh nhẹ hơn.';
 export const HEIC_UNSUPPORTED_MESSAGE =
-  'Trình duyệt này không đọc được ảnh HEIC/HEIF (định dạng iPhone). Chụp lại bằng nút Camera, hoặc chọn ảnh JPG/PNG.';
+  'Trình duyệt này không đọc được ảnh HEIC/HEIF (định dạng iPhone). Chụp lại ảnh mới bằng máy ảnh của điện thoại, hoặc chọn ảnh JPG/PNG.';
 
 const NON_SAFE_IMAGE_EXT_RE = /\.(heic|heif|avif)$/i;
 const ANY_IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|svg|heic|heif|avif|bmp|tiff?)$/i;

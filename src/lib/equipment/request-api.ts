@@ -48,7 +48,7 @@ export interface RequestExtensionInfo {
   rejection_reason: string | null;
 }
 
-export type IncidentKind = 'CONDITION_WORSENED' | 'MISSING_ACCESSORY' | 'OVERDUE';
+export type IncidentKind = 'CONDITION_WORSENED' | 'MISSING_ACCESSORY' | 'OVERDUE' | 'LOST';
 
 export interface RequestIncidentItem {
   id: string;
@@ -82,7 +82,8 @@ export interface BorrowRequest {
   lines: RequestLine[];
   approvals: ApprovalRecord[];
   /** BE tính sẵn để FE không phải dựng lại BR-22 lần thứ hai. */
-  total_value: number;
+  /** null với nhân viên: giá là dữ liệu nội bộ của kho. */
+  total_value: number | null;
   required_levels: 1 | 2;
   approval_reasons: string[];
   approved_levels: number;
@@ -229,6 +230,8 @@ export interface AssetEvent {
   title: string;
   detail: string | null;
   occurred_at: string;
+  /** Tên người thao tác; chỉ quản lý kho nhận được. */
+  actor_name?: string | null;
 }
 
 export interface AssetDetail {
@@ -267,6 +270,7 @@ export interface AssetBorrowHistoryRow {
   /** Ghi chú kho lúc nhận lại máy (gồm Độ mới). */
   returnNote?: string | null;
   returnCondition?: string | null;
+  returnStatus?: string | null;
   requestCode?: string | null;
   status: 'HOLDING' | 'OVERDUE' | 'RETURNED' | 'UNKNOWN';
   heldDays: number | null;

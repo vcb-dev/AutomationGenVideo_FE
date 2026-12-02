@@ -18,6 +18,7 @@ import ConfirmModal from '@/components/ui/ConfirmModal';
 import FilterSelect from '@/app/dashboard/externalChannels/components/FilterSelect';
 import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 import { Trash2, Folder, Layers, Search, AlertCircle, X, ShieldAlert } from 'lucide-react';
+import { matchesFoldedSearch } from '@/lib/utils/fold-vietnamese';
 
 interface ManageCatalogDialogProps {
   onClose: () => void;
@@ -88,27 +89,21 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
 
   // Lọc models
   const filteredModels = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return models.filter((m) => {
       const matchCat = !selectedCatFilter || m.category?.id === selectedCatFilter;
-      const matchQuery =
-        !q ||
-        m.name.toLowerCase().includes(q) ||
-        (m.manufacturer && m.manufacturer.toLowerCase().includes(q)) ||
-        (m.category?.name && m.category.name.toLowerCase().includes(q));
+      const matchQuery = matchesFoldedSearch(searchQuery, [
+        m.name,
+        m.manufacturer,
+        m.category?.name,
+      ]);
       return matchCat && matchQuery;
     });
   }, [models, selectedCatFilter, searchQuery]);
 
   // Lọc categories
   const filteredCategories = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return categories.filter(
-      (c) =>
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.code.toLowerCase().includes(q) ||
-        formatCategoryName(c).toLowerCase().includes(q),
+    return categories.filter((c) =>
+      matchesFoldedSearch(searchQuery, [c.name, c.code, formatCategoryName(c)]),
     );
   }, [categories, searchQuery]);
 
@@ -148,7 +143,7 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 backdrop-blur-xs animate-in fade-in duration-200"
+        className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 backdrop-blur-xs animate-in fade-in duration-200"
         onClick={onBackdropClick}
       >
         <div

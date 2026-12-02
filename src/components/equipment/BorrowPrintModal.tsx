@@ -338,7 +338,7 @@ export function BorrowPrintModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-sm"
       onClick={onBackdropClick}
     >
       {/* KHUNG DIALOG */}

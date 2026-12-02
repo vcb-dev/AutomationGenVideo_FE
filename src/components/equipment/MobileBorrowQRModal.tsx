@@ -174,7 +174,7 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[1100] flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm"
       onClick={onBackdropClick}
     >
       <div
@@ -264,7 +264,9 @@ export function MobileBorrowQRModal({ open, onClose }: MobileBorrowQRModalProps)
             <strong>2.</strong> Bấm liên kết để mở màn hình tạo phiếu, không cần đăng nhập.
           </div>
           <div>
-            <strong>3.</strong> Bấm nút <strong className="text-blue-600 dark:text-blue-400">&quot;📷 Chụp ảnh bằng Camera&quot;</strong> để chụp trực tiếp thiết bị và gửi phiếu!
+            <strong>3.</strong> Bấm nút{' '}
+            <strong className="text-blue-600 dark:text-blue-400">&quot;📷 Chụp ảnh bằng Camera&quot;</strong> để chụp
+            trực tiếp thiết bị và gửi phiếu!
           </div>
         </div>
 

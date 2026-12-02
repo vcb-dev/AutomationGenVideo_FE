@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { apiClient } from '../api-client';
-import { Asset, AvailabilityResponse, CreateBorrowRequestPayload } from './api';
+import { Asset, AvailabilityResponse, CreateBorrowRequestPayload, MemsLimits } from './api';
 import type { BorrowFormApi } from './borrow-form-context';
 import { compressImage } from './image-compressor';
 
@@ -64,6 +64,7 @@ export function createTicketApi(ticket: string): BorrowFormApi {
     },
     createBorrowRequest: async (payload: CreateBorrowRequestPayload) =>
       (await client.post<{ id: string; request_code: string; status: string }>('/mems/qr/requests', payload)).data,
+    fetchLimits: async () => (await client.get<MemsLimits>('/mems/qr/limits')).data,
   };
 }
 

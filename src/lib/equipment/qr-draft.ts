@@ -24,6 +24,8 @@ export interface QrBorrowDraftInput {
   toTime: string;
   note: string;
   lines: QrBorrowDraftLine[];
+  /** Khoá chống gửi trùng của lần gửi dở, giữ qua lần tải lại trang. */
+  clientRequestId?: string;
 }
 
 export interface QrBorrowDraft extends QrBorrowDraftInput {
@@ -35,9 +37,7 @@ export function hasMeaningfulQrDraft(draft: QrBorrowDraftInput): boolean {
   if (draft.project.trim() || draft.place.trim() || draft.note.trim()) return true;
   if (draft.fromTime || draft.toTime) return true;
   if (draft.purpose === 'PERSONAL') return true;
-  return draft.lines.some(
-    (line) => Boolean(line.modelId) || line.quantity > 1 || Boolean(line.note?.trim()),
-  );
+  return draft.lines.some((line) => Boolean(line.modelId) || line.quantity > 1 || Boolean(line.note?.trim()));
 }
 
 /** Tự động lưu nháp phiếu mượn trên điện thoại vào localStorage của trình duyệt. */
@@ -59,6 +59,7 @@ export function saveQrBorrowDraft(draft: QrBorrowDraftInput, ownerKey: string, n
         quantity: Math.max(1, Number(l.quantity) || 1),
         ...(l.note?.trim() ? { note: l.note.trim() } : {}),
       })),
+      ...(draft.clientRequestId ? { clientRequestId: draft.clientRequestId } : {}),
       savedAt: now,
     };
     localStorage.setItem(draftKey(ownerKey), JSON.stringify(payload));
@@ -89,6 +90,7 @@ export function loadQrBorrowDraft(ownerKey: string): QrBorrowDraft | null {
             ...(typeof l?.note === 'string' && l.note.trim() ? { note: l.note.trim() } : {}),
           }))
         : [],
+      ...(typeof parsed.clientRequestId === 'string' ? { clientRequestId: parsed.clientRequestId } : {}),
       savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
     };
 

@@ -4,10 +4,7 @@ import { BorrowRequest, IncidentKind, UpcomingReturnsAlerts } from './request-ap
  * Kiểm tra tính hợp lệ của thời gian xin gia hạn.
  * Phải là ngày giờ hợp lệ và phải sau thời gian trả hiện tại.
  */
-export function validateExtensionTime(
-  currentToIso: string,
-  newToIso: string,
-): { valid: boolean; error?: string } {
+export function validateExtensionTime(currentToIso: string, newToIso: string): { valid: boolean; error?: string } {
   if (!newToIso) {
     return { valid: false, error: 'Vui lòng chọn thời gian trả mới.' };
   }
@@ -92,15 +89,16 @@ export function isExtensionPending(request?: BorrowRequest | null): boolean {
   return request?.extension?.status === 'PENDING';
 }
 
-export type ReportableIncidentKind = Exclude<IncidentKind, 'OVERDUE'>;
+export type ReportableIncidentKind = Exclude<IncidentKind, 'OVERDUE' | 'LOST'>;
 
-/** Loại sự cố người mượn tự báo được; trả trễ do hệ thống ghi. */
+/** Loại sự cố người mượn tự báo được; trả trễ và mất máy do hệ thống/kho ghi. */
 export const REPORTABLE_INCIDENT_KINDS: ReportableIncidentKind[] = ['CONDITION_WORSENED', 'MISSING_ACCESSORY'];
 
 export const INCIDENT_KIND_LABEL: Record<IncidentKind, string> = {
   CONDITION_WORSENED: 'Hỏng / tình trạng tệ đi',
   MISSING_ACCESSORY: 'Mất / thiếu phụ kiện',
   OVERDUE: 'Trả trễ hạn',
+  LOST: 'Mất máy',
 };
 
 /** Nhãn tiếng Việt của loại sự cố; loại lạ thì trả nguyên mã. */
