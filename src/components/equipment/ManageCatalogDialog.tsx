@@ -128,7 +128,9 @@ export function ManageCatalogDialog({ onClose, onChanged }: ManageCatalogDialogP
       loadData();
       onChanged?.();
     } catch (err: unknown) {
-      toast.error(apiErrorMessage(err, 'Không thể xóa.'));
+      // Đóng hộp xác nhận để câu lỗi không bị che và người dùng khỏi phải bấm Giữ lại.
+      setConfirmDelete({ isOpen: false, type: 'model', id: '', name: '' });
+      toast.error(apiErrorMessage(err, 'Không thể xóa.'), { duration: 8000 });
     } finally {
       busyRef.current = false;
       setDeleting(false);

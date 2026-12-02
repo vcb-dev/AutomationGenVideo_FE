@@ -9,9 +9,9 @@ export interface EquipmentModalRuleInput {
   allowBackdropClose?: boolean;
 }
 
-/** Chỉ cho phép nhấn phím Escape để đóng khi hộp thoại đang mở và không bận gửi dữ liệu. */
-export function canCloseEquipmentModalOnEscape(input: Pick<EquipmentModalRuleInput, 'open' | 'busy'>): boolean {
-  return Boolean(input.open && !input.busy);
+/** Escape chỉ đóng khi không bận gửi và chưa nhập dở; đang nhập thì phải bấm nút đóng cho chắc. */
+export function canCloseEquipmentModalOnEscape(input: Pick<EquipmentModalRuleInput, 'open' | 'busy' | 'dirty'>): boolean {
+  return Boolean(input.open && !input.busy && !input.dirty);
 }
 
 /** Chặn đóng khi bấm vào nền mờ nếu đang lưu, đang nhập dở hoặc hộp thoại là form nhập liệu. */

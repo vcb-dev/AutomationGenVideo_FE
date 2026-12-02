@@ -96,10 +96,12 @@ export const DELETABLE_STATUSES = ['DRAFT', 'REJECTED', 'CANCELLED', 'CLOSED'];
  * khép lại — phiếu còn chạy thì Huỷ trước, phiếu còn máy ở ngoài thì Nhận trả trước.
  */
 export function canDeleteRequest(
-  request: { status: string },
+  request: { status: string; incidents?: { status: string }[] },
   viewer: { isCatalogManager: boolean },
 ): boolean {
-  return viewer.isCatalogManager && DELETABLE_STATUSES.includes(request.status);
+  // Còn sự cố chưa xử lý thì BE chặn xoá, đừng mời bấm.
+  const hasOpenIncident = (request.incidents ?? []).some((i) => i.status !== 'RESOLVED' && i.status !== 'WRITTEN_OFF');
+  return viewer.isCatalogManager && DELETABLE_STATUSES.includes(request.status) && !hasOpenIncident;
 }
 
 /**

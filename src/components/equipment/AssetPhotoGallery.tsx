@@ -68,13 +68,28 @@ export function AssetPhotoGallery({
     if (!files?.length) return;
     const picked = Array.from(files);
     if (inputRef.current) inputRef.current.value = '';
-    await run(async () => {
-      const added: AssetPhoto[] = [];
-      for (const file of picked) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError('');
+    // Ảnh nào lên được thì hiện ngay; ảnh lỗi ghi rõ tên, không bỏ cả lượt.
+    const added: AssetPhoto[] = [];
+    const failed: string[] = [];
+    for (const file of picked) {
+      try {
         added.push(await uploadAssetPhoto(assetCode, file));
+      } catch (e: unknown) {
+        failed.push(`${file.name}: ${apiErrorMessage(e, 'không tải lên được')}`);
       }
-      return [...photos, ...added];
-    });
+    }
+    if (added.length > 0) onChanged([...photos, ...added]);
+    if (failed.length > 0) {
+      setError(
+        `${added.length > 0 ? `Đã lưu ${added.length} ảnh. ` : ''}Chưa lưu được ${failed.length} ảnh — ${failed.join('; ')}`,
+      );
+    }
+    busyRef.current = false;
+    setBusy(false);
   };
 
   const makePrimary = (photo: AssetPhoto) =>

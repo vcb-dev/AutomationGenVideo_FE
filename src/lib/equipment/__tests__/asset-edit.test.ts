@@ -94,9 +94,9 @@ describe('buildUpdatePayload', () => {
 
   it('đồng bộ tình trạng vật lý khi đổi trạng thái thủ công khớp luật BE', () => {
     expect(syncConditionForStatusChange('BROKEN', 'GOOD')).toBe('BROKEN');
-    expect(syncConditionForStatusChange('AVAILABLE', 'IN_MAINTENANCE')).toBe('USED');
-    expect(syncConditionForStatusChange('AVAILABLE', 'BROKEN')).toBe('USED');
-    expect(syncConditionForStatusChange('AVAILABLE', 'NEEDS_CHECK')).toBe('USED');
+    // Về Sẵn sàng không tự đổi tình trạng: một cú bấm không được lách luật Hỏng → Sẵn sàng.
+    expect(syncConditionForStatusChange('AVAILABLE', 'BROKEN')).toBe('BROKEN');
+    expect(syncConditionForStatusChange('AVAILABLE', 'NEEDS_CHECK')).toBe('NEEDS_CHECK');
     expect(syncConditionForStatusChange('AVAILABLE', 'GOOD')).toBe('GOOD');
     expect(syncConditionForStatusChange('AVAILABLE', 'USED')).toBe('USED');
   });

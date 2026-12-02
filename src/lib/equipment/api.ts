@@ -59,11 +59,24 @@ export interface CreateBorrowRequestPayload {
   lines: BorrowLine[];
   note?: string;
   photoIds?: string[];
+  /** Khoá chống gửi trùng, sinh một lần cho mỗi lần điền form. */
+  clientRequestId?: string;
 }
 
 export async function createBorrowRequest(payload: CreateBorrowRequestPayload) {
   const { data } = await apiClient.post('/mems/requests', payload);
   return data as { id: string; request_code: string; status: string };
+}
+
+export interface MemsLimits {
+  maxBorrowDays: number;
+  maxIntakeQuantity: number;
+}
+
+/** Giới hạn nghiệp vụ do BE cấu hình bằng biến môi trường; form đọc để chặn trước. */
+export async function fetchMemsLimits() {
+  const { data } = await apiClient.get<MemsLimits>('/mems/limits');
+  return data;
 }
 
 export interface EquipmentCategory {

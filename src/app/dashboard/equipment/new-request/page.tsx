@@ -24,6 +24,8 @@ import {
 import { BorrowRequest, fetchRequest } from '@/lib/equipment/request-api';
 import { buildClonedRequestDraft, buildQuickShiftPresets } from '@/lib/equipment/quick-borrow';
 import { useAuthStore } from '@/store/auth-store';
+import { useMemsLimits } from '@/lib/equipment/use-mems-limits';
+import { newClientRequestId } from '@/lib/equipment/client-request-id';
 
 const MobileBorrowQRModal = dynamic(() =>
   import('@/components/equipment/MobileBorrowQRModal').then((m) => m.MobileBorrowQRModal),
@@ -83,7 +85,7 @@ function NewRequestPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const user = useAuthStore((s) => s.user);
-  const { api, requester, onCreated } = useContext(BorrowFormContext);
+  const { api, requester, onCreated, sessionExpired } = useContext(BorrowFormContext);
   const ticketMode = !!onCreated;
   const fromQr = ticketMode || searchParams?.get('from_qr') === '1';
   const cloneId = !ticketMode ? searchParams?.get('clone') ?? '' : '';
@@ -124,12 +126,18 @@ function NewRequestPageInner() {
   const [submitting, setSubmitting] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState('');
+  const [photoError, setPhotoError] = useState('');
   const availabilitySeq = useRef<Record<string, number>>({});
+  // Một khoá cho mỗi lần điền form: gửi lại sau lỗi mạng/hết giờ thì BE trả đúng phiếu đã tạo.
+  const clientRequestIdRef = useRef(newClientRequestId());
+  const limits = useMemsLimits();
+  const [nowTick, setNowTick] = useState(() => new Date());
 
   // Dữ liệu nguồn khi bấm "Mượn lại"
   const [cloneSource, setCloneSource] = useState<BorrowRequest | null>(null);
   const cloneAppliedRef = useRef<string | null>(null);
   const qrDraftHydratedRef = useRef(false);
+  const draftOwnerKey = requester?.email || 'qr';
 
   const photosRef = useRef<RequestPhotoItem[]>([]);
   photosRef.current = photos;
@@ -152,7 +160,7 @@ function NewRequestPageInner() {
   useEffect(() => {
     if (!ticketMode || qrDraftHydratedRef.current) return;
     qrDraftHydratedRef.current = true;
-    const draft = loadQrBorrowDraft();
+    const draft = loadQrBorrowDraft(draftOwnerKey);
     if (!draft) return;
 
     setProject(draft.project);
@@ -170,14 +178,15 @@ function NewRequestPageInner() {
     }
     setInfoBanner({
       tone: 'info',
-      text: 'Đã khôi phục thông tin phiếu mượn bạn vừa nhập trước đó.',
+      text: `Đã khôi phục phiếu bạn đang nhập dở (lưu lúc ${new Date(draft.savedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}).`,
     });
-  }, [ticketMode, makeLine]);
+  }, [ticketMode, makeLine, draftOwnerKey]);
 
-  // Tự động lưu nháp vào sessionStorage trong chế độ QR
+  // Tự động lưu nháp trong chế độ QR
   useEffect(() => {
     if (!ticketMode || !qrDraftHydratedRef.current) return;
-    saveQrBorrowDraft({
+    saveQrBorrowDraft(
+      {
       project,
       place,
       purpose,
@@ -185,8 +194,10 @@ function NewRequestPageInner() {
       toTime,
       note,
       lines: lines.map((l) => ({ modelId: l.modelId, quantity: l.quantity, note: l.note })),
-    });
-  }, [ticketMode, project, place, purpose, fromTime, toTime, note, lines]);
+      },
+      draftOwnerKey,
+    );
+  }, [ticketMode, project, place, purpose, fromTime, toTime, note, lines, draftOwnerKey]);
 
   const onPickPhotos = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -194,7 +205,7 @@ function NewRequestPageInner() {
     const picked = Array.from(files).slice(0, remainingSlots);
     if (photoInputRef.current) photoInputRef.current.value = '';
     if (cameraInputRef.current) cameraInputRef.current.value = '';
-    setError('');
+    setPhotoError('');
 
     const newItems: RequestPhotoItem[] = [];
     for (const raw of picked) {
@@ -206,7 +217,7 @@ function NewRequestPageInner() {
           name: compressed.name,
         });
       } catch (err: unknown) {
-        setError(apiErrorMessage(err, 'Ảnh đính kèm không hợp lệ.'));
+        setPhotoError(`${raw.name}: ${apiErrorMessage(err, 'Ảnh đính kèm không hợp lệ.')}`);
       }
     }
     if (newItems.length > 0) {
@@ -248,7 +259,16 @@ function NewRequestPageInner() {
       })
       .catch((e: unknown) => {
         if (!cancelled) {
-          setError(apiErrorMessage(e, 'Không đọc được phiếu gốc để sao chép.'));
+          const status = (e as { response?: { status?: number } })?.response?.status;
+          setInfoBanner({
+            tone: 'warn',
+            text:
+              status === 403
+                ? 'Chỉ mượn lại được phiếu của chính bạn. Hãy điền phiếu mới bên dưới.'
+                : status === 400 || status === 404
+                  ? 'Đường dẫn "Mượn lại" không còn đúng (phiếu không tồn tại). Hãy điền phiếu mới bên dưới.'
+                  : apiErrorMessage(e, 'Không đọc được phiếu gốc để sao chép.'),
+          });
         }
       });
     return () => {
@@ -282,8 +302,13 @@ function NewRequestPageInner() {
     });
   }, [cloneSource, assetsLoaded, models, makeLine]);
 
-  const quickShiftPresets = useMemo(() => buildQuickShiftPresets(new Date()), []);
-  const timeProblem = rangeProblem(fromTime, toTime);
+  // Chip ca tính lại mỗi phút để không mời chọn khung giờ đã qua khi để trang mở lâu.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const quickShiftPresets = useMemo(() => buildQuickShiftPresets(nowTick), [nowTick]);
+  const timeProblem = rangeProblem(fromTime, toTime, nowTick, limits?.maxBorrowDays);
   const rangeValid = !!fromTime && !!toTime && !timeProblem;
 
   const refreshLine = useCallback(
@@ -358,7 +383,7 @@ function NewRequestPageInner() {
   const addLineDisabled = noModelLeft(models, lineModelIds);
   const shortLines = filledLines.filter((l) => l.availability && !l.availability.enough);
   const canSubmit =
-    !!project.trim() && !!place.trim() && rangeValid && allLinesHaveEnough(lines) && !submitting;
+    !!project.trim() && !!place.trim() && rangeValid && allLinesHaveEnough(lines) && !submitting && !sessionExpired;
 
   const onSubmit = async () => {
     if (busyRef.current) return;
@@ -390,10 +415,12 @@ function NewRequestPageInner() {
         })),
         note: note.trim() || undefined,
         photoIds: photoIds.length > 0 ? photoIds : undefined,
+        clientRequestId: clientRequestIdRef.current,
       });
+      clientRequestIdRef.current = newClientRequestId();
 
       if (ticketMode) {
-        clearQrBorrowDraft();
+        clearQrBorrowDraft(draftOwnerKey);
       }
       if (onCreated) onCreated(created.request_code);
       else router.push(`/dashboard/equipment/borrow-history?created=${created.request_code}`);
@@ -401,7 +428,16 @@ function NewRequestPageInner() {
       if (ticketMode && isQrUnauthorizedError(e)) {
         setError(QR_SESSION_EXPIRED_MESSAGE);
       } else {
-        setError(apiErrorMessage(e, 'Gửi phiếu không thành công.'));
+        const timedOut = (e as { code?: string })?.code === 'ECONNABORTED';
+        setError(
+          timedOut
+            ? 'Máy chủ phản hồi chậm, chưa biết phiếu đã tạo chưa. Bấm Gửi lại — hệ thống nhận ra lần gửi trước nên không tạo trùng phiếu.'
+            : apiErrorMessage(e, 'Gửi phiếu không thành công.'),
+        );
+        // Hết máy do người khác vừa giữ: kiểm lại ngay để nhãn và nút Gửi đúng với kho hiện tại.
+        if ((e as { response?: { status?: number } })?.response?.status === 409) {
+          lines.forEach((l) => void refreshLine(l.uid, l.modelId, l.quantity));
+        }
       }
     } finally {
       busyRef.current = false;
@@ -424,7 +460,7 @@ function NewRequestPageInner() {
             <button
               type="button"
               onClick={() => setQrModalOpen(true)}
-              className="flex items-center gap-1.5 self-start sm:self-auto rounded-xl border border-blue-200 bg-blue-50/90 px-3.5 py-2 text-xs font-bold text-blue-700 shadow-2xs hover:bg-blue-100 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300 transition-all"
+              className="hidden sm:flex items-center gap-1.5 self-start sm:self-auto rounded-xl border border-blue-200 bg-blue-50/90 px-3.5 py-2 text-xs font-bold text-blue-700 shadow-2xs hover:bg-blue-100 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300 transition-all"
             >
               <span>📱</span> Mở trên điện thoại để chụp ảnh
             </button>
@@ -568,7 +604,7 @@ function NewRequestPageInner() {
                       key={preset.key}
                       type="button"
                       onClick={() => applyShiftPreset(preset.fromTime, preset.toTime)}
-                      className={`rounded-full border px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                      className={`min-h-[40px] rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                         isActive
                           ? 'border-blue-600 bg-blue-600 text-white shadow-2xs'
                           : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-blue-500/10 dark:hover:text-blue-300'
@@ -640,6 +676,11 @@ function NewRequestPageInner() {
                       void onPickPhotos(e.target.files);
                     }}
                   />
+                  {photoError && (
+                    <p role="alert" className="mb-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-semibold text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+                      {photoError}
+                    </p>
+                  )}
                   {photos.length < 5 && (
                     <div className="flex flex-wrap items-center gap-2">
                       {isMobile ? (
@@ -757,8 +798,9 @@ function NewRequestPageInner() {
                     min={1}
                     className={inputClass}
                     value={line.quantity}
+                    step={1}
                     onChange={(e) =>
-                      setLine(line.uid, { quantity: Math.max(1, Number(e.target.value) || 1) })
+                      setLine(line.uid, { quantity: Math.max(1, Math.floor(Number(e.target.value)) || 1) })
                     }
                   />
                   <div className="flex items-center">
@@ -779,7 +821,7 @@ function NewRequestPageInner() {
                       </span>
                     ) : (
                       <span className="text-xs text-slate-400">
-                        {line.modelId ? 'Chọn khoảng thời gian' : 'Chọn model'}
+                        {!line.modelId ? 'Chọn model' : rangeValid ? 'Chưa kiểm tra được số máy' : 'Chọn khoảng thời gian'}
                       </span>
                     )}
                   </div>

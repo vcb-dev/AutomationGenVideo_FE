@@ -20,6 +20,8 @@ export interface BorrowFormMode {
   requester?: BorrowFormRequester;
   /** Có thì gọi thay cho việc chuyển sang Nhật ký mượn, vì điện thoại không có phiên đăng nhập. */
   onCreated?: (requestCode: string) => void;
+  /** Vé QR đã hết hạn theo đồng hồ máy: khoá nút Gửi, nháp vẫn giữ. */
+  sessionExpired?: boolean;
 }
 
 export const BorrowFormContext = createContext<BorrowFormMode>({

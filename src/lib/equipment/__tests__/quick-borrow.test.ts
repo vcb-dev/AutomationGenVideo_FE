@@ -102,8 +102,8 @@ describe('buildClonedRequestDraft — Sao chép phiếu mượn 1 chạm ("Mư�
     expect(draft.note).toBe('Cần 2 chân boom mic');
     expect(draft.hasSkippedModels).toBe(false);
     expect(draft.lines).toEqual([
-      { modelId: 'mod-sony-a74', quantity: 2, note: 'Gắn sẵn plate tripod' },
-      { modelId: 'mod-retired-lens', quantity: 1, note: undefined },
+      { modelId: 'mod-sony-a74', quantity: 2 },
+      { modelId: 'mod-retired-lens', quantity: 1 },
     ]);
     expect(draft.notice).toContain('REQ-20261120-008');
   });
@@ -114,8 +114,36 @@ describe('buildClonedRequestDraft — Sao chép phiếu mượn 1 chạm ("Mư�
     expect(draft.hasSkippedModels).toBe(true);
     expect(draft.skippedModelNames).toEqual(['Macro 90mm Cũ']);
     expect(draft.lines).toEqual([
-      { modelId: 'mod-sony-a74', quantity: 2, note: 'Gắn sẵn plate tripod' },
+      { modelId: 'mod-sony-a74', quantity: 2 },
     ]);
     expect(draft.notice).toContain('Macro 90mm Cũ');
+  });
+});
+
+describe('Đợt 6 — chip ca và Mượn lại', () => {
+  it('17:20 vẫn còn chip "Từ giờ đến 18:00" (còn hơn 30 phút)', () => {
+    const presets = buildQuickShiftPresets(new Date(2099, 0, 5, 17, 20));
+    expect(presets.some((p) => p.key === 'now_to_evening')).toBe(true);
+  });
+
+  it('17:40 thì không mời chọn "Từ giờ đến 18:00" nữa', () => {
+    const presets = buildQuickShiftPresets(new Date(2099, 0, 5, 17, 40));
+    expect(presets.some((p) => p.key === 'now_to_evening')).toBe(false);
+  });
+
+  it('Mượn lại không chép ghi chú dòng (form không có ô để thấy/sửa) và nhắc phiếu việc riêng cần hai chữ ký', () => {
+    const draft = buildClonedRequestDraft(
+      {
+        request_code: 'REQ-1',
+        project: 'P',
+        place: 'X',
+        purpose: 'PERSONAL',
+        note: null,
+        lines: [{ model_id: 'm1', quantity: 2, note: 'ghi chú ẩn', model: { id: 'm1', name: 'Cam' } }] as any,
+      },
+      [{ id: 'm1' }],
+    );
+    expect(draft.lines).toEqual([{ modelId: 'm1', quantity: 2 }]);
+    expect(draft.notice).toMatch(/hai chữ ký/);
   });
 });

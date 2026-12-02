@@ -127,7 +127,11 @@ export default function ThietBiMediaGuidePage() {
           </div>
 
           <Section id="tong-quan-mems" title="1. Danh mục các trang trong Quản lý Thiết bị Media">
-            <p>Phân hệ Quản lý Thiết bị Media gồm <strong>8 trang nghiệp vụ</strong>:</p>
+            <p>
+              Phân hệ Quản lý Thiết bị Media gồm <strong>8 trang nghiệp vụ</strong>. Nhân viên dùng các trang 1–3 và
+              Lịch sử &amp; Phiếu của tôi; các trang Duyệt, Chuẩn bị, Bàn giao, Nhận trả, Kiểm tra chỉ dành cho Leader/Manager
+              team Media và Admin (quản lý kho).
+            </p>
             <div className="overflow-x-auto rounded-xl border border-border">
               <table className="w-full text-xs md:text-sm">
                 <thead className="bg-muted text-muted-foreground uppercase text-[11px]">
@@ -154,27 +158,27 @@ export default function ThietBiMediaGuidePage() {
                     <td className="px-3 py-2 text-muted-foreground">Đăng ký mượn theo khung giờ (hỗ trợ chọn nhanh ca quay & quét QR 1 lần trên điện thoại).</td>
                   </tr>
                   <tr>
-                    <td className="px-3 py-2 font-bold text-foreground">4. Duyệt phiếu</td>
+                    <td className="px-3 py-2 font-bold text-foreground">4. Duyệt phiếu <span className="font-normal text-amber-600">(chỉ quản lý kho)</span></td>
                     <td className="px-3 py-2 font-mono text-blue-500">/dashboard/equipment/approvals</td>
                     <td className="px-3 py-2 text-muted-foreground">Leader Media / Admin xem xét chi tiết buổi quay, duyệt hoặc từ chối kèm lý do.</td>
                   </tr>
                   <tr>
-                    <td className="px-3 py-2 font-bold text-foreground">5. Chuẩn bị & Gán serial</td>
+                    <td className="px-3 py-2 font-bold text-foreground">5. Chuẩn bị & Gán serial <span className="font-normal text-amber-600">(chỉ quản lý kho)</span></td>
                     <td className="px-3 py-2 font-mono text-blue-500">/dashboard/equipment/prepare</td>
                     <td className="px-3 py-2 text-muted-foreground">Chọn máy vật lý cụ thể (mã tài sản, số serial) gán vào phiếu đã duyệt.</td>
                   </tr>
                   <tr>
-                    <td className="px-3 py-2 font-bold text-foreground">6. Bàn giao thiết bị</td>
+                    <td className="px-3 py-2 font-bold text-foreground">6. Bàn giao thiết bị <span className="font-normal text-amber-600">(chỉ quản lý kho)</span></td>
                     <td className="px-3 py-2 font-mono text-blue-500">/dashboard/equipment/handover</td>
                     <td className="px-3 py-2 text-muted-foreground">Gán serial nhanh, đối chiếu phụ kiện, lưu ảnh hiện trạng và in biên bản bàn giao.</td>
                   </tr>
                   <tr>
-                    <td className="px-3 py-2 font-bold text-foreground">7. Nhận trả thiết bị</td>
+                    <td className="px-3 py-2 font-bold text-foreground">7. Nhận trả thiết bị <span className="font-normal text-amber-600">(chỉ quản lý kho)</span></td>
                     <td className="px-3 py-2 font-mono text-blue-500">/dashboard/equipment/returns</td>
                     <td className="px-3 py-2 text-muted-foreground">Đối chiếu ảnh lúc giao với lúc trả, kiểm đếm phụ kiện và ghi chú hiện trạng từng máy.</td>
                   </tr>
                   <tr>
-                    <td className="px-3 py-2 font-bold text-foreground">8. Kiểm tra thiết bị</td>
+                    <td className="px-3 py-2 font-bold text-foreground">8. Kiểm tra thiết bị <span className="font-normal text-amber-600">(chỉ quản lý kho)</span></td>
                     <td className="px-3 py-2 font-mono text-blue-500">/dashboard/equipment/inspection</td>
                     <td className="px-3 py-2 text-muted-foreground">Kết luận cho máy mới nhập chưa đạt hoặc máy trả về có vấn đề (đưa về kệ / bảo trì / hỏng).</td>
                   </tr>
@@ -223,7 +227,7 @@ export default function ThietBiMediaGuidePage() {
               <div className="space-y-2">
                 <div className="p-2.5 rounded-lg bg-muted/40 border border-border">
                   <p className="font-bold text-foreground">1. Chọn nhanh ca quay 1 chạm:</p>
-                  <p className="text-muted-foreground text-xs mt-0.5">Bấm các chip <strong>Ca sáng</strong>, <strong>Ca chiều</strong>, <strong>Từ giờ đến 18:00</strong> hoặc <strong>Cả ngày mai</strong> để tự điền giờ nhận – trả và kiểm tra tồn kho tức thì.</p>
+                  <p className="text-muted-foreground text-xs mt-0.5">Bấm các chip <strong>Ca sáng</strong>, <strong>Ca chiều</strong>, <strong>Từ giờ đến 18:00</strong> hoặc <strong>Cả ngày mai</strong> để tự điền giờ nhận – trả và kiểm tra tồn kho tức thì. Chip <strong>Từ giờ đến 18:00</strong> chỉ hiện trong giờ làm (08:00–17:30); chip tự cập nhật theo giờ hiện tại.</p>
                 </div>
                 <div className="p-2.5 rounded-lg bg-muted/40 border border-border">
                   <p className="font-bold text-foreground flex items-center gap-1.5"><QrCode size={14} className="text-blue-500" /> 2. Quét mã QR dùng 1 lần để chụp ảnh bằng điện thoại:</p>
@@ -288,7 +292,9 @@ export default function ThietBiMediaGuidePage() {
             <p>Khi người mượn mang máy về kho tại <Tag>/dashboard/equipment/returns</Tag> và <Tag>/dashboard/equipment/inspection</Tag>:</p>
             <ActionBox step="Nghiệm thu & Kiểm tra" title="Quy trình khép kín đưa máy trở lại kệ">
               <ol className="list-decimal pl-5 space-y-2 text-xs md:text-sm">
-                <li><strong>Đối chiếu trực tiếp tại bàn:</strong> Bấm vào ảnh thu nhỏ ở cột <em>Lúc giao</em> để so sánh vết trầy, chọn tình trạng nhận lại (<em>Tốt</em> / <em>Đã qua sử dụng</em> / <em>Bảo trì</em> / <em>Hỏng</em>), nhập ghi chú nhận trả và chụp ảnh lúc trả.</li>
+                <li><strong>Đối chiếu trực tiếp tại bàn:</strong> Bấm vào ảnh thu nhỏ ở cột <em>Lúc giao</em> để so sánh vết trầy, chọn tình trạng nhận lại (<em>Tốt</em> / <em>Đã qua sử dụng</em> / <em>Cần kiểm tra</em> / <em>Hỏng</em>), nhập ghi chú nhận trả và chụp ảnh lúc trả. Trả về <em>Đã qua sử dụng</em> là hao mòn bình thường, máy về thẳng kệ, không mở sự cố.</li>
+                <li><strong>Máy không về (mất):</strong> tick <em>Chốt mất máy</em> ở máy đó — dòng được đóng không cần ảnh, máy ghi là Mất và hệ thống mở sự cố mất máy gắn với người mượn. Máy đã bị báo mất mà người mượn mang về được thì nhận trả bình thường, máy sẽ đi Kiểm tra sau trả.</li>
+                <li><strong>Máy Hỏng/Bảo trì sửa xong:</strong> ở màn Sửa thiết bị chuyển sang <em>Chờ kiểm tra</em>, rồi kết luận ở màn Kiểm tra thiết bị — không đặt thẳng Sẵn sàng.</li>
                 <li><strong>Tự động phân luồng:</strong> Máy nguyên vẹn và đủ phụ kiện bắt buộc sẽ về thẳng <StatusPill label="Sẵn sàng" color="green" />. Máy xấu đi hoặc thiếu phụ kiện bắt buộc sẽ chuyển sang <StatusPill label="Kiểm tra sau trả" color="amber" /> kèm bản ghi sự cố.</li>
                 <li><strong>Kết luận tại bàn Kiểm tra (<Tag>/inspection</Tag>):</strong> Quản lý kho kiểm tra kỹ thuật và chốt kết luận <em>Đạt — cho về kệ</em>, <em>Đưa đi bảo trì</em> (sinh lệnh bảo trì) hoặc <em>Hỏng</em>.</li>
               </ol>
@@ -363,7 +369,7 @@ export default function ThietBiMediaGuidePage() {
               </div>
               <div className="border border-border rounded-xl p-3.5 bg-card">
                 <p className="font-bold text-foreground">Hỏi: Đang điền phiếu bằng QR trên điện thoại mà hết hạn phiên thì có mất dữ liệu không?</p>
-                <p className="text-muted-foreground mt-1">Đáp: Không mất. Mọi thông tin dự án, địa điểm, ghi chú và thiết bị đã chọn đều được lưu nháp tự động trên điện thoại — chỉ cần quét lại mã QR mới trên máy tính là toàn bộ nội dung được khôi phục nguyên vẹn.</p>
+                <p className="text-muted-foreground mt-1">Đáp: Không mất, nếu bạn mở lại trên cùng điện thoại và cùng trình duyệt. Dự án, địa điểm, khung giờ, ghi chú và thiết bị đã chọn được lưu nháp trên trình duyệt của điện thoại; quét mã QR mới trên máy tính là phiếu được điền lại. Ảnh đã chụp thì phải chọn lại. Gửi thành công thì nháp tự xoá.</p>
               </div>
             </div>
           </Section>

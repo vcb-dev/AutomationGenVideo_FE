@@ -10,12 +10,18 @@ export interface ReturnItem {
   accessoryRequired?: boolean[];
   /** Phụ kiện đã thiếu từ lúc giao, cùng thứ tự với `accessories`. */
   accessoryMissingAtHandover?: boolean[];
+  /** Kho chốt mất máy: máy không về, đóng dòng không cần ảnh. */
+  lost?: boolean;
+  /** Trạng thái hiện tại của máy (LOST nếu đã bị báo mất). */
+  assetStatus?: string;
+  /** Phiếu đã quá hạn trả. */
+  overdue?: boolean;
 }
 
 export interface ReturnedUnit {
   code: string;
   /** Trạng thái máy sau khi nhận lại — BR-42 quyết định giữa hai giá trị này. */
-  nextStatus: 'AVAILABLE' | 'POST_RETURN_CHECK';
+  nextStatus: 'AVAILABLE' | 'POST_RETURN_CHECK' | 'LOST';
   /** Có phải mở bản ghi sự cố gắn với người mượn hay không. */
   opensIncident: boolean;
   missingAccessories: string[];
@@ -30,21 +36,11 @@ export interface ReturnOutcome {
   units: ReturnedUnit[];
 }
 
-/**
- * Thang tình trạng theo mức xấu dần — dùng để biết máy có tệ đi so với lúc giao không.
- *
- * Phải KHỚP TỪNG PHẦN TỬ với `CONDITION_RANK` trong `return-rules.ts` của BE. Bản này từng
- * thiếu `IN_MAINTENANCE`, nên hai bên xếp `BROKEN` ở hai bậc khác nhau: màn hình báo trước
- * "sẽ mở phiếu sự cố" trong khi BE lại ghi xuống "không có gì bất thường". Chưa ai gặp vì hai
- * ô select hiện chỉ cho chọn tập con, nhưng thêm một lựa chọn là lệch ngay.
- */
-const CONDITION_RANK = ['GOOD', 'USED', 'NEEDS_CHECK', 'IN_MAINTENANCE', 'BROKEN'];
+/** Thang tình trạng, KHỚP `CONDITION_RANK` ở `return-rules.util.ts` BE; Tốt và Đã qua sử dụng cùng bậc. */
+const CONDITION_RANK: Record<string, number> = { GOOD: 0, USED: 0, NEEDS_CHECK: 1, IN_MAINTENANCE: 2, BROKEN: 3 };
 
-const rank = (condition: string) => {
-  const index = CONDITION_RANK.indexOf(condition);
-  // Tình trạng lạ coi như mức xấu nhất: thà bắt kiểm tra thừa còn hơn cho máy hỏng về kệ.
-  return index === -1 ? CONDITION_RANK.length : index;
-};
+// Tình trạng lạ coi như mức xấu nhất: thà bắt kiểm tra thừa còn hơn cho máy hỏng về kệ.
+const rank = (condition: string) => CONDITION_RANK[condition] ?? 4;
 
 /**
  * BR-42: kết luận của khâu nhận lại thiết bị, tính trước trên máy người dùng để hiện ngay.
@@ -61,9 +57,12 @@ export function returnOutcome(
   accessoryNames: Record<string, string[]>,
 ): ReturnOutcome {
   const selected = items.filter((i) => i.selected);
-  const unitsMissingPhoto = selected.filter((i) => i.photoCount < 1).map((i) => i.code);
+  const unitsMissingPhoto = selected.filter((i) => !i.lost && i.photoCount < 1).map((i) => i.code);
 
   const units: ReturnedUnit[] = selected.map((item) => {
+    if (item.lost) {
+      return { code: item.code, nextStatus: 'LOST', opensIncident: true, missingAccessories: [] };
+    }
     const worse = rank(item.conditionAfter) > rank(item.conditionBefore);
     const names = accessoryNames[item.code] ?? [];
     const missingIndexes = item.accessories.flatMap((present, index) => (present ? [] : [index]));
@@ -71,12 +70,15 @@ export function returnOutcome(
     const requiredMissing = missingIndexes.filter(isRequired);
     // Khớp BE: chỉ phụ kiện bắt buộc mất trong lúc mượn mới quy cho người mượn.
     const lostDuringLoan = requiredMissing.filter((index) => !item.accessoryMissingAtHandover?.[index]);
-    const missingAccessories = missingIndexes.map((index) => names[index] ?? `Phụ kiện ${index + 1}`);
+    // Chỉ kể món thiếu trong lúc mượn; món đã thiếu từ lúc giao không phải chuyện của lượt trả này.
+    const missingAccessories = missingIndexes
+      .filter((index) => !item.accessoryMissingAtHandover?.[index])
+      .map((index) => names[index] ?? `Phụ kiện ${index + 1}`);
 
     return {
       code: item.code,
-      nextStatus: worse || requiredMissing.length > 0 ? 'POST_RETURN_CHECK' : 'AVAILABLE',
-      opensIncident: worse || lostDuringLoan.length > 0,
+      nextStatus: worse || requiredMissing.length > 0 || item.assetStatus === 'LOST' ? 'POST_RETURN_CHECK' : 'AVAILABLE',
+      opensIncident: worse || lostDuringLoan.length > 0 || Boolean(item.overdue),
       missingAccessories,
     };
   });
@@ -129,15 +131,25 @@ export function formatReturnCandidateLabel(req: {
   return project ? `${req.request_code} · ${owner} · ${project}` : `${req.request_code} · ${owner}`;
 }
 
-/** Chọn phiếu tiếp theo trên bàn Nhận trả sau khi lưu biên bản. */
+/** Chọn phiếu tiếp theo sau khi lưu biên bản: phiếu liền sau phiếu vừa đóng theo thứ tự cũ. */
 export function pickNextReturnCandidate<T extends { id: string }>(
   candidates: T[],
   currentId: string,
   wasClosed: boolean,
+  previousOrder: string[] = [],
 ): T | null {
   if (candidates.length === 0) return null;
   if (!wasClosed) {
     return candidates.find((c) => c.id === currentId) ?? candidates[0];
   }
-  return candidates.find((c) => c.id !== currentId) ?? candidates[0];
+  const remaining = candidates.filter((c) => c.id !== currentId);
+  if (remaining.length === 0) return null;
+  const position = previousOrder.indexOf(currentId);
+  if (position >= 0) {
+    for (const id of [...previousOrder.slice(position + 1), ...previousOrder.slice(0, position).reverse()]) {
+      const hit = remaining.find((c) => c.id === id);
+      if (hit) return hit;
+    }
+  }
+  return remaining[0];
 }

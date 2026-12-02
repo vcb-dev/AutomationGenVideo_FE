@@ -24,14 +24,14 @@ export function useEquipmentModal({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (!canCloseEquipmentModalOnEscape({ open, busy })) return;
+      if (!canCloseEquipmentModalOnEscape({ open, busy, dirty })) return;
       event.stopPropagation();
       onClose();
     };
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, busy, onClose]);
+  }, [open, busy, dirty, onClose]);
 
   const onBackdropClick = useCallback(() => {
     if (canCloseEquipmentModalOnBackdrop({ open, busy, dirty, allowBackdropClose })) {

@@ -21,11 +21,13 @@ import {
   decideExtension,
   deleteRequest,
   fetchBorrowHistoryLog,
+  fetchRequest,
   fetchRequests,
   type BorrowLogRow,
   type BorrowRequest,
   type RequestIncidentItem,
 } from '@/lib/equipment/request-api';
+import { conditionLabel, statusLabel } from '@/lib/equipment/status-label';
 import { ResolveIncidentModal } from '@/components/equipment/ResolveIncidentModal';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
 import { borrowLogLoadError, viewForQuickFilter } from '@/lib/equipment/borrow-log-view';
@@ -418,11 +420,12 @@ function BorrowHistoryLogPageInner() {
       });
     }
     if (from) {
-      const fromDate = new Date(from).getTime();
+      // Ngày chọn là ngày theo giờ máy người dùng; new Date('YYYY-MM-DD') lại hiểu là nửa đêm UTC.
+      const fromDate = new Date(`${from}T00:00:00`).getTime();
       result = result.filter((r) => new Date(r.from_time).getTime() >= fromDate);
     }
     if (to) {
-      const toDate = new Date(to);
+      const toDate = new Date(`${to}T00:00:00`);
       toDate.setHours(23, 59, 59, 999);
       const toTime = toDate.getTime();
       result = result.filter((r) => new Date(r.from_time).getTime() <= toTime);
@@ -467,7 +470,7 @@ function BorrowHistoryLogPageInner() {
           <div>
             <Link
               href="/dashboard/equipment"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 transition-colors"
+              className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400 transition-colors"
             >
               ← Quay lại danh sách kho
             </Link>
@@ -835,7 +838,14 @@ function BorrowHistoryLogPageInner() {
                             </td>
                             <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
                               {row.returnedAt ? (
-                                <span>{fmtDateTime(row.returnedAt)}</span>
+                                <span>
+                                  {fmtDateTime(row.returnedAt)}
+                                  {row.returnNote && (
+                                    <span className="mt-0.5 block font-sans text-[11px] text-slate-500 line-clamp-2" title={row.returnNote}>
+                                      📝 {row.returnNote}
+                                    </span>
+                                  )}
+                                </span>
                               ) : row.dueAt ? (
                                 <span className="text-slate-500">Hạn: {fmtDateTime(row.dueAt)}</span>
                               ) : (
@@ -1258,6 +1268,35 @@ function BorrowHistoryLogPageInner() {
                   </div>
                 )}
 
+                {/* KẾT QUẢ NHẬN TRẢ TỪNG MÁY: tình trạng và ghi chú kho */}
+                {selectedRequest.returns && selectedRequest.returns.some((r) => r.lines.length > 0) && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-500/20 dark:bg-emerald-950/20">
+                    <span className="mb-2 flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                      <span>📦</span> Kết quả nhận trả
+                    </span>
+                    <div className="space-y-1.5">
+                      {selectedRequest.returns.flatMap((ret) =>
+                        ret.lines.map((line) => (
+                          <div
+                            key={`${ret.returned_at}-${line.asset.asset_code}`}
+                            className="rounded-lg border border-emerald-100 bg-white/90 p-2 text-xs dark:border-emerald-500/20 dark:bg-slate-900/80"
+                          >
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="font-mono font-semibold text-slate-900 dark:text-white">{line.asset.asset_code}</span>
+                              <span className="text-slate-500">{fmtDateTime(ret.returned_at)}</span>
+                              <span className="text-slate-600 dark:text-slate-300">
+                                {conditionLabel(line.condition_before).label} → {conditionLabel(line.condition_after).label} ·{' '}
+                                {statusLabel(line.resulting_status).label}
+                              </span>
+                            </div>
+                            {line.note && <p className="mt-0.5 break-words text-slate-600 dark:text-slate-300">📝 {line.note}</p>}
+                          </div>
+                        )),
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* DANH SÁCH SỰ CỐ ĐÃ GHI NHẬN NẾU CÓ */}
                 {selectedRequest.incidents && selectedRequest.incidents.length > 0 && (
                   <div className="rounded-xl border border-red-200 bg-red-50/70 p-3 dark:border-red-500/20 dark:bg-red-950/20">
@@ -1311,7 +1350,7 @@ function BorrowHistoryLogPageInner() {
                   {isManager && (
                     <Link
                       href={`/dashboard/equipment/returns?request=${encodeURIComponent(selectedRequest.id)}`}
-                      className="flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 transition-colors"
+                      className="flex min-h-[40px] items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 transition-colors"
                     >
                       <span>📦</span> Nhận trả ngay →
                     </Link>
@@ -1449,8 +1488,18 @@ function BorrowHistoryLogPageInner() {
           incident={resolvingIncident}
           onClose={() => setResolvingIncident(null)}
           onResolved={() => {
+            // Giữ chi tiết phiếu mở để xử lý tiếp sự cố khác, chỉ làm mới dữ liệu.
+            const openId = selectedRequest?.id;
             setResolvingIncident(null);
-            setSelectedRequest(null);
+            setNotice({ tone: 'ok', text: 'Đã cập nhật sự cố.' });
+            if (openId) void fetchRequest(openId).then(setSelectedRequest).catch(() => undefined);
+            load();
+          }}
+          onConflict={(message) => {
+            const openId = selectedRequest?.id;
+            setResolvingIncident(null);
+            setNotice({ tone: 'error', text: message });
+            if (openId) void fetchRequest(openId).then(setSelectedRequest).catch(() => undefined);
             load();
           }}
         />

@@ -29,6 +29,7 @@ export function ExtensionRequestModal({
   const { onBackdropClick } = useEquipmentModal({
     open: Boolean(open && request),
     busy: loading,
+    dirty: reason.trim() !== '' || toTime !== '',
     allowBackdropClose: false,
     onClose,
   });

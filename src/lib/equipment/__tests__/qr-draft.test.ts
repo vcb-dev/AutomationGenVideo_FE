@@ -6,8 +6,11 @@ import {
   saveQrBorrowDraft,
 } from '../qr-draft';
 
+const OWNER = 'member@vcb.vn';
+
 describe('qr-draft — Tự động lưu nháp phiếu mượn QR trên điện thoại', () => {
   beforeEach(() => {
+    localStorage.clear();
     sessionStorage.clear();
   });
 
@@ -22,9 +25,9 @@ describe('qr-draft — Tự động lưu nháp phiếu mượn QR trên điện 
       lines: [{ modelId: '', quantity: 1 }],
     };
     expect(hasMeaningfulQrDraft(blank)).toBe(false);
-    saveQrBorrowDraft(blank);
-    expect(sessionStorage.getItem(QR_DRAFT_STORAGE_KEY)).toBeNull();
-    expect(loadQrBorrowDraft()).toBeNull();
+    saveQrBorrowDraft(blank, OWNER);
+    expect(localStorage.getItem(`${QR_DRAFT_STORAGE_KEY}:${OWNER}`)).toBeNull();
+    expect(loadQrBorrowDraft(OWNER)).toBeNull();
   });
 
   it('lưu và đọc lại đầy đủ thông tin dự án, khung giờ và các dòng thiết bị đã chọn', () => {
@@ -41,10 +44,11 @@ describe('qr-draft — Tự động lưu nháp phiếu mượn QR trên điện 
           { modelId: 'mod-dji-mic', quantity: 1 },
         ],
       },
+      OWNER,
       1700000000000,
     );
 
-    const loaded = loadQrBorrowDraft();
+    const loaded = loadQrBorrowDraft(OWNER);
     expect(loaded).toEqual({
       project: 'Quay TVC Tết 2027',
       place: 'Phim trường Quận 9',
@@ -61,8 +65,8 @@ describe('qr-draft — Tự động lưu nháp phiếu mượn QR trên điện 
   });
 
   it('xoá sạch nháp sau khi gửi phiếu thành công và chịu được JSON hỏng', () => {
-    sessionStorage.setItem(QR_DRAFT_STORAGE_KEY, '{invalid-json');
-    expect(loadQrBorrowDraft()).toBeNull();
+    localStorage.setItem(`${QR_DRAFT_STORAGE_KEY}:${OWNER}`, '{invalid-json');
+    expect(loadQrBorrowDraft(OWNER)).toBeNull();
 
     saveQrBorrowDraft({
       project: 'Quay nhanh',
@@ -72,10 +76,20 @@ describe('qr-draft — Tự động lưu nháp phiếu mượn QR trên điện 
       toTime: '',
       note: '',
       lines: [{ modelId: 'm1', quantity: 1 }],
-    });
-    expect(loadQrBorrowDraft()).not.toBeNull();
+    }, OWNER);
+    expect(loadQrBorrowDraft(OWNER)).not.toBeNull();
 
-    clearQrBorrowDraft();
-    expect(loadQrBorrowDraft()).toBeNull();
+    clearQrBorrowDraft(OWNER);
+    expect(loadQrBorrowDraft(OWNER)).toBeNull();
+  });
+
+  it('nháp sống qua tab mới (quét mã QR mới) và tách riêng theo người dùng', () => {
+    saveQrBorrowDraft(
+      { project: 'Quay sự kiện', place: 'Hội trường', purpose: 'WORK', fromTime: '', toTime: '', note: '', lines: [] },
+      OWNER,
+    );
+    sessionStorage.clear();
+    expect(loadQrBorrowDraft(OWNER.toUpperCase())?.project).toBe('Quay sự kiện');
+    expect(loadQrBorrowDraft('nguoi-khac@vcb.vn')).toBeNull();
   });
 });

@@ -45,3 +45,13 @@ describe('rangeProblem', () => {
     expect(rangeProblem('2026-12-01T08:00', '2026-12-02T08:00', NOW)).toBeNull();
   });
 });
+
+describe('rangeProblem — trần ngày mượn từ BE', () => {
+  const now = new Date('2099-01-01T00:00:00Z');
+  it('vượt trần thì báo ngay trên form', () => {
+    expect(rangeProblem('2099-01-02T08:00', '2099-01-05T08:00', now, 2)).toBe('Thời hạn mượn tối đa là 2 ngày cho mỗi phiếu.');
+  });
+  it('chưa tải được giới hạn thì không tự chặn', () => {
+    expect(rangeProblem('2099-01-02T08:00', '2099-06-05T08:00', now)).toBeNull();
+  });
+});

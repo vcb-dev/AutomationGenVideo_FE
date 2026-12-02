@@ -96,6 +96,19 @@ export interface BorrowRequest {
   extension?: RequestExtensionInfo | null;
   /** Danh sách sự cố được báo trong quá trình mượn */
   incidents?: RequestIncidentItem[];
+  /** Các lượt nhận trả, kèm tình trạng và ghi chú kho của từng máy (chỉ có ở chi tiết phiếu). */
+  returns?: RequestReturnRecord[];
+}
+
+export interface RequestReturnRecord {
+  returned_at: string;
+  lines: {
+    condition_before: string;
+    condition_after: string;
+    resulting_status: string;
+    note: string | null;
+    asset: { asset_code: string };
+  }[];
 }
 
 export async function fetchRequests(status?: string) {
@@ -199,6 +212,8 @@ export async function createReturn(
       photoKeys: string[];
       accessories?: AccessoryCheckPayload[];
       note?: string;
+      /** Chốt mất máy: không cần ảnh, máy giữ trạng thái Mất. */
+      lost?: boolean;
     }[];
   },
 ) {
@@ -249,6 +264,10 @@ export interface AssetBorrowHistoryRow {
   handedOverAt: string | null;
   dueAt: string | null;
   returnedAt: string | null;
+  /** Ghi chú kho lúc nhận lại máy (gồm Độ mới). */
+  returnNote?: string | null;
+  returnCondition?: string | null;
+  requestCode?: string | null;
   status: 'HOLDING' | 'OVERDUE' | 'RETURNED' | 'UNKNOWN';
   heldDays: number | null;
   lateDays: number | null;

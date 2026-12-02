@@ -3,9 +3,9 @@
  */
 
 const NETWORK_OFFLINE_MESSAGE =
-  'Không kết nối được máy chủ. Kiểm tra backend còn chạy không rồi tải lại trang.';
+  'Mất kết nối tới máy chủ. Dữ liệu trên màn hình vẫn giữ nguyên — kiểm tra mạng rồi bấm lại.';
 const REQUEST_TIMEOUT_MESSAGE =
-  'Máy chủ phản hồi quá lâu nên yêu cầu bị huỷ. Thử lại sau giây lát.';
+  'Máy chủ phản hồi quá lâu. Dữ liệu trên màn hình vẫn giữ nguyên — bấm lại sau giây lát.';
 
 function translateKnownRawMessage(raw: string): string {
   const trimmed = raw.trim();

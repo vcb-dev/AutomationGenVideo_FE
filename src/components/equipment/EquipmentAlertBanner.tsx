@@ -90,7 +90,7 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
-            className="rounded-lg px-2.5 py-1 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            className="min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
           >
             {expanded ? 'Thu gọn ▲' : 'Xem chi tiết ▼'}
           </button>
@@ -145,7 +145,7 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
                         <button
                           type="button"
                           onClick={() => onSelectRequest(req.id)}
-                          className="text-left text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                          className="min-h-[40px] text-left text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
                         >
                           {isManager ? 'Xem chi tiết →' : 'Xem chi tiết & xin gia hạn →'}
                         </button>
@@ -195,7 +195,7 @@ export function EquipmentAlertBanner({ onSelectRequest, className }: EquipmentAl
                         <button
                           type="button"
                           onClick={() => onSelectRequest(req.id)}
-                          className="text-left text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                          className="min-h-[40px] text-left text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
                         >
                           {isManager ? 'Xem chi tiết →' : 'Xem chi tiết & xin gia hạn →'}
                         </button>

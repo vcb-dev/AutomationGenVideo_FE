@@ -25,6 +25,16 @@ interface FilterSelectProps {
   title?: string;
 }
 
+/** So khớp không phân biệt dấu và hoa thường: gõ "may quay" vẫn ra "Máy quay". */
+function foldVietnamese(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
 export default function FilterSelect({
   value,
   onChange,
@@ -76,7 +86,7 @@ export default function FilterSelect({
 
   const filteredOptions = isSearchable && searchTerm.trim()
     ? options.filter((opt) =>
-        opt.label.toLowerCase().includes(searchTerm.toLowerCase().trim())
+        foldVietnamese(opt.label).includes(foldVietnamese(searchTerm.trim()))
       )
     : options;
 
@@ -131,7 +141,7 @@ export default function FilterSelect({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="w-full pl-7 pr-6 py-1 text-xs border border-slate-200 dark:border-white/[0.08] rounded-md bg-slate-50 dark:bg-slate-900/60 text-foreground placeholder:text-slate-400 outline-none focus:ring-1 focus:ring-primary"
+                className="w-full pl-7 pr-6 py-1.5 text-base sm:py-1 sm:text-xs border border-slate-200 dark:border-white/[0.08] rounded-md bg-slate-50 dark:bg-slate-900/60 text-foreground placeholder:text-slate-400 outline-none focus:ring-1 focus:ring-primary"
               />
               {searchTerm && (
                 <button
@@ -162,7 +172,7 @@ export default function FilterSelect({
                       setIsOpen(false);
                     }}
                     className={cn(
-                      'flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left select-none cursor-pointer',
+                      'flex items-center justify-between w-full px-2.5 py-2.5 sm:py-1.5 rounded-lg text-sm sm:text-xs transition-colors text-left select-none cursor-pointer',
                       isSelected
                         ? 'bg-primary/10 text-primary font-semibold dark:bg-primary/20'
                         : 'text-foreground hover:bg-slate-100 dark:hover:bg-slate-800/80'

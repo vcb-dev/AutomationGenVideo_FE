@@ -45,9 +45,8 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
   const [newLocationName, setNewLocationName] = useState('');
 
   // Tách state % độ mới riêng để không bao giờ ghi đè mất ô Ghi chú bên dưới
-  const [conditionPercent, setConditionPercent] = useState<string>(
-    String(asset.condition === 'GOOD' ? 99 : asset.condition === 'USED' ? 90 : 80),
-  );
+  // Độ mới không lưu ở máy nên để trống, chỉ ghi vào nhật ký khi người dùng tự nhập.
+  const [conditionPercent, setConditionPercent] = useState<string>('');
   const [conditionPercentTouched, setConditionPercentTouched] = useState(false);
 
   const [form, setForm] = useState<AssetEditForm>({
@@ -62,6 +61,7 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
   const { onBackdropClick } = useEquipmentModal({
     open: true,
     busy: saving,
+    dirty: form.note.trim() !== '' || conditionPercentTouched || form.condition !== asset.condition || form.status !== asset.status,
     allowBackdropClose: false,
     onClose,
   });
@@ -76,15 +76,7 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
 
   const isCreatingLocation = form.locationId === NEW_LOCATION;
 
-  const conditionChoices = (() => {
-    const base = conditionOptionsFor(form.condition || asset.condition);
-    const hasUsed = base.some((c) => c.value === 'USED');
-    return base.map((c) => {
-      if (c.value === 'USED') return { value: 'USED', label: 'Tốt (Đã qua sử dụng)' };
-      if (c.value === 'GOOD' && hasUsed) return { value: 'GOOD', label: 'Tốt (Mới)' };
-      return c;
-    });
-  })();
+  const conditionChoices = conditionOptionsFor(form.condition || asset.condition);
 
   const save = async () => {
     if (busyRef.current) return;
@@ -95,8 +87,19 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
     }
 
     if (form.status === 'AVAILABLE' && !['GOOD', 'USED'].includes(form.condition)) {
-      setError('Khi chuyển thiết bị về Sẵn sàng, vui lòng chọn tình trạng Tốt.');
+      setError(
+        asset.status === 'AVAILABLE'
+          ? 'Máy đang Sẵn sàng chỉ nhận tình trạng Tốt hoặc Đã qua sử dụng. Máy cần kiểm tra thì chuyển trạng thái sang Chờ kiểm tra.'
+          : 'Máy Sẵn sàng phải ở tình trạng Tốt hoặc Đã qua sử dụng.',
+      );
       return;
+    }
+    if (conditionPercentTouched && conditionPercent) {
+      const percent = Number(conditionPercent);
+      if (!Number.isInteger(percent) || percent < 1 || percent > 100) {
+        setError('Độ mới phải là số nguyên từ 1 đến 100.');
+        return;
+      }
     }
 
     busyRef.current = true;
@@ -131,6 +134,7 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
       const updated = await updateAsset(asset.asset_code, payload);
       const notice = affectedRequestsNotice(updated.affected_requests).trim();
       if (notice) toast(notice, { icon: '⚠️', duration: 8000 });
+      else toast.success(`Đã lưu thay đổi thiết bị ${asset.asset_code}.`);
       onSaved();
     } catch (e) {
       setError(apiErrorMessage(e, 'Không lưu được. Kiểm tra kết nối rồi thử lại.'));
@@ -184,7 +188,7 @@ export function EditAssetDialog({ asset, onClose, onSaved }: EditAssetDialogProp
               )}
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.name}
+                  {m.category?.name ? `${m.name} · ${m.category.name}` : m.name}
                 </option>
               ))}
             </select>

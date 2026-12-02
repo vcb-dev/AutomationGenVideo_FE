@@ -57,6 +57,12 @@ function EquipmentQrContent() {
         setRemainingSeconds(getTicketRemainingSeconds(fresh.expiresAt));
       })
       .catch((e: unknown) => {
+        // Bấm lại link cũ trong tab còn phiên hợp lệ thì dùng tiếp phiên đó thay vì báo ngõ cụt.
+        if (stored) {
+          setSession(stored);
+          setRemainingSeconds(getTicketRemainingSeconds(stored.expiresAt));
+          return;
+        }
         setError(apiErrorMessage(e, 'Không mở được phiếu từ mã QR này. Quét lại mã trên máy tính.'));
       });
   }, [searchParams]);
@@ -70,12 +76,13 @@ function EquipmentQrContent() {
     return () => clearInterval(timer);
   }, [session]);
 
+  const sessionExpired = Boolean(session) && remainingSeconds <= 0;
   const mode = useMemo<BorrowFormMode | null>(
     () =>
       session
-        ? { api: createTicketApi(session.ticket), requester: session.user, onCreated: setCreatedCode }
+        ? { api: createTicketApi(session.ticket), requester: session.user, onCreated: setCreatedCode, sessionExpired }
         : null,
-    [session],
+    [session, sessionExpired],
   );
 
   if (error) return <QrMessage text={error} />;

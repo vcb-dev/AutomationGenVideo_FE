@@ -34,13 +34,35 @@ describe('returnOutcome', () => {
   it('tình trạng xấu hơn lúc giao thì đi Kiểm tra sau trả và mở sự cố', () => {
     // BR-42: cho về Sẵn sàng ngay là người mượn kế tiếp lãnh hậu quả.
     const result = returnOutcome(
-      [item({ code: 'CAM-001', conditionBefore: 'GOOD', conditionAfter: 'USED' })],
+      [item({ code: 'CAM-001', conditionBefore: 'GOOD', conditionAfter: 'BROKEN' })],
       NAMES,
     );
     expect(result.units[0]).toMatchObject({
       nextStatus: 'POST_RETURN_CHECK',
       opensIncident: true,
     });
+  });
+
+  it('Tốt → Đã qua sử dụng là hao mòn bình thường: về kệ, không sự cố', () => {
+    const result = returnOutcome([item({ code: 'CAM-001', conditionBefore: 'GOOD', conditionAfter: 'USED' })], NAMES);
+    expect(result.units[0]).toMatchObject({ nextStatus: 'AVAILABLE', opensIncident: false });
+  });
+
+  it('chốt mất máy: không cần ảnh, máy thành Mất, mở sự cố', () => {
+    const result = returnOutcome([item({ code: 'CAM-001', photoCount: 0, lost: true })], NAMES);
+    expect(result.unitsMissingPhoto).toEqual([]);
+    expect(result.canConfirm).toBe(true);
+    expect(result.units[0]).toMatchObject({ nextStatus: 'LOST', opensIncident: true });
+  });
+
+  it('máy đã bị báo mất mà mang về được thì đi Kiểm tra sau trả', () => {
+    const result = returnOutcome([item({ code: 'CAM-001', assetStatus: 'LOST' })], NAMES);
+    expect(result.units[0].nextStatus).toBe('POST_RETURN_CHECK');
+  });
+
+  it('phiếu quá hạn thì báo trước sẽ mở sự cố trả trễ', () => {
+    const result = returnOutcome([item({ code: 'CAM-001', overdue: true })], NAMES);
+    expect(result.units[0]).toMatchObject({ nextStatus: 'AVAILABLE', opensIncident: true });
   });
 
   it('tình trạng tốt lên không bị coi là sự cố', () => {
@@ -158,5 +180,11 @@ describe('buildReturnUnitNote, formatReturnCandidateLabel & pickNextReturnCandid
     expect(pickNextReturnCandidate(list, 'r1', false)?.id).toBe('r1');
     expect(pickNextReturnCandidate([{ id: 'r2' }], 'r1', true)?.id).toBe('r2');
     expect(pickNextReturnCandidate([], 'r1', true)).toBeNull();
+  });
+
+  it('phiếu vừa đóng thì nhảy sang phiếu liền sau nó, không về đầu danh sách', () => {
+    const before = ['r1', 'r2', 'r3', 'r4'];
+    expect(pickNextReturnCandidate([{ id: 'r1' }, { id: 'r2' }, { id: 'r4' }], 'r3', true, before)?.id).toBe('r4');
+    expect(pickNextReturnCandidate([{ id: 'r1' }, { id: 'r2' }], 'r3', true, before)?.id).toBe('r2');
   });
 });

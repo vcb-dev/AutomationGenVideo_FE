@@ -1,5 +1,7 @@
 'use client';
 
+import toast from 'react-hot-toast';
+
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -225,7 +227,7 @@ function HandoverPageInner() {
           name: compressed.name,
         });
       } catch (err: unknown) {
-        setError(apiErrorMessage(err, 'Ảnh bàn giao không hợp lệ.'));
+        toast.error(`${f.name}: ${apiErrorMessage(err, 'Ảnh bàn giao không hợp lệ.')}`, { duration: 6000 });
       }
     }
     if (newItems.length > 0) {
@@ -273,7 +275,7 @@ function HandoverPageInner() {
           name: compressed.name,
         });
       } catch (err: unknown) {
-        setError(apiErrorMessage(err, 'Ảnh bàn giao không hợp lệ.'));
+        toast.error(`${f.name}: ${apiErrorMessage(err, 'Ảnh bàn giao không hợp lệ.')}`, { duration: 6000 });
       }
     }
     if (newItems.length > 0) {
@@ -492,7 +494,7 @@ function HandoverPageInner() {
                       : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/[0.12] dark:bg-transparent dark:text-slate-300',
                   )}
                 >
-                  {r.request_code} · {r.owner_name || 'Người mượn'}
+                  {r.request_code} · {r.owner_name || 'Người mượn'}{r.project ? ` · ${r.project}` : ''}
                 </button>
               ))}
             </div>
@@ -864,8 +866,8 @@ function HandoverPageInner() {
                             <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                               Ảnh tình trạng riêng:
                             </span>
-                            <label className="text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer">
-                              + Tải ảnh riêng từ máy
+                            <label className="flex min-h-[40px] cursor-pointer items-center rounded-lg border border-blue-200 px-3 text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:border-blue-500/30 dark:text-blue-400">
+                              📷 Ảnh riêng máy này
                               <input
                                 type="file"
                                 accept="image/*"
@@ -896,7 +898,7 @@ function HandoverPageInner() {
                                   <button
                                     type="button"
                                     onClick={() => removeUnitPhoto(i, pIdx)}
-                                    className="absolute top-0.5 right-0.5 grid h-4 w-4 place-items-center rounded-full bg-red-600 text-[9px] font-bold text-white shadow hover:bg-red-700 cursor-pointer"
+                                    className="absolute top-0.5 right-0.5 grid h-7 w-7 place-items-center rounded-full bg-red-600 text-xs font-bold text-white shadow hover:bg-red-700 cursor-pointer"
                                   >
                                     ✕
                                   </button>

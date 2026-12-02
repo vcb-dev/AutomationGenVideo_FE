@@ -90,6 +90,11 @@ export function AssetBorrowHistory({ assetId }: { assetId: string }) {
                       </td>
                       <td className="py-2.5 text-slate-600 dark:text-slate-300">
                         {fmt(row.returnedAt)}
+                        {row.returnNote && (
+                          <span className="mt-0.5 block text-[11px] text-slate-500 line-clamp-2" title={row.returnNote}>
+                            📝 {row.returnNote}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5">
                         <span

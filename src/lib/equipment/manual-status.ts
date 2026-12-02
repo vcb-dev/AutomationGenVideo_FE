@@ -23,6 +23,13 @@ const WORKFLOW_ONLY_STATUSES = ['ON_LOAN', 'POST_RETURN_CHECK'];
  */
 const TARGETS_WHILE_IN_WORKFLOW = ['LOST'];
 
+/**
+ * Máy Hỏng/Bảo trì/Chờ kiểm tra không sửa thẳng về Sẵn sàng — KHỚP `REQUIRES_INSPECTION_STATUSES`
+ * bên BE. Sửa xong thì chuyển Chờ kiểm tra rồi kết luận ở màn Kiểm tra.
+ */
+const REQUIRES_INSPECTION_STATUSES = ['BROKEN', 'UNDER_MAINTENANCE', 'PENDING_INSPECTION'];
+const TARGETS_NEEDING_INSPECTION = ['PENDING_INSPECTION', 'UNDER_MAINTENANCE', 'BROKEN', 'LOST'];
+
 export interface StatusOption {
   value: string;
   label: string;
@@ -34,7 +41,9 @@ export interface StatusOption {
 export function manualStatusOptionsFor(currentStatus: string): StatusOption[] {
   const targets = WORKFLOW_ONLY_STATUSES.includes(currentStatus)
     ? TARGETS_WHILE_IN_WORKFLOW
-    : MANUAL_TARGETS;
+    : REQUIRES_INSPECTION_STATUSES.includes(currentStatus)
+      ? TARGETS_NEEDING_INSPECTION
+      : MANUAL_TARGETS;
   const values = [currentStatus, ...targets.filter((t) => t !== currentStatus)];
 
   return values.map((value) => ({ value, label: statusLabel(value).label }));
@@ -48,6 +57,7 @@ export function statusDoorHints(): string[] {
     'Sẵn sàng — thiết bị có thể cho mượn ngay.',
     'Bảo trì — thiết bị đang gửi bảo dưỡng / sửa chữa.',
     'Hỏng / Mất — ghi nhận thiết bị gặp sự cố.',
+    'Sửa xong máy Hỏng/Bảo trì — chuyển Chờ kiểm tra rồi kết luận ở màn Kiểm tra, không đặt thẳng Sẵn sàng.',
     'Đang mượn — sinh ra khi lập biên bản Bàn giao; rời trạng thái này bằng màn Nhận trả.',
     'Kiểm tra sau trả — sinh ra từ màn Nhận trả; kết luận ở màn Kiểm tra thiết bị.',
     'Đã thanh lý — dùng nút Xoá thiết bị.',

@@ -44,10 +44,8 @@ export function composeAssetEditNote(
 
 /** Đồng bộ tình trạng vật lý khi đổi trạng thái thủ công để khớp quy tắc kiểm tra của BE. */
 export function syncConditionForStatusChange(nextStatus: string, currentCondition: string): string {
+  // Không tự đổi tình trạng khi về Sẵn sàng: người dùng phải tự chọn, tránh lách luật Hỏng → Sẵn sàng.
   if (nextStatus === 'BROKEN') return 'BROKEN';
-  if (nextStatus === 'AVAILABLE' && !['GOOD', 'USED'].includes(currentCondition)) {
-    return 'USED';
-  }
   return currentCondition;
 }
 

@@ -33,7 +33,7 @@ describe('borrowLogLoadError', () => {
 
   it('mất kết nối máy chủ: nói đúng là không kết nối được', () => {
     expect(borrowLogLoadError({ config: {} }, { isManager: false, fallback })).toContain(
-      'Không kết nối được máy chủ',
+      'Mất kết nối tới máy chủ',
     );
   });
 

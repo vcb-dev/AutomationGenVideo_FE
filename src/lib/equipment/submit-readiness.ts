@@ -11,11 +11,19 @@ export function allLinesHaveEnough(lines: LineAvailabilityState[]): boolean {
 }
 
 /** Lý do khoảng mượn chưa hợp lệ, null là hợp lệ; chưa chọn đủ hai mốc thì chưa báo gì. */
-export function rangeProblem(fromTime: string, toTime: string, now: Date = new Date()): string | null {
+export function rangeProblem(
+  fromTime: string,
+  toTime: string,
+  now: Date = new Date(),
+  maxBorrowDays?: number,
+): string | null {
   if (!fromTime || !toTime) return null;
   const from = new Date(fromTime);
   const to = new Date(toTime);
   if (to.getTime() <= from.getTime()) return 'Thời điểm trả phải sau thời điểm nhận.';
   if (to.getTime() <= now.getTime()) return 'Thời điểm trả đã qua, chọn lại khoảng mượn.';
+  if (maxBorrowDays && to.getTime() - from.getTime() > maxBorrowDays * 24 * 60 * 60 * 1000) {
+    return `Thời hạn mượn tối đa là ${maxBorrowDays} ngày cho mỗi phiếu.`;
+  }
   return null;
 }

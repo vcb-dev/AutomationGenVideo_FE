@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Asset, deleteAsset } from '@/lib/equipment/api';
 import { deleteBlockReason } from '@/lib/equipment/asset-edit';
 import { apiErrorMessage } from '@/lib/equipment/api-error';
+import { fetchAssetBorrowHistory } from '@/lib/equipment/request-api';
 import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 
 interface DeleteAssetDialogProps {
@@ -18,6 +19,15 @@ export function DeleteAssetDialog({ asset, onClose, onDeleted }: DeleteAssetDial
   const busyRef = useRef(false);
   const [error, setError] = useState('');
   const blocked = deleteBlockReason(asset);
+  const [loanCode, setLoanCode] = useState<string | null>(null);
+
+  // Máy đang mượn: nêu đúng phiếu đang giữ máy để kho biết phải nhận trả phiếu nào.
+  useEffect(() => {
+    if (asset.status !== 'ON_LOAN') return;
+    fetchAssetBorrowHistory(asset.id)
+      .then((rows) => setLoanCode(rows.find((r) => !r.returnedAt)?.requestCode ?? null))
+      .catch(() => undefined);
+  }, [asset.id, asset.status]);
 
   const { onBackdropClick } = useEquipmentModal({
     open: true,
@@ -77,6 +87,11 @@ export function DeleteAssetDialog({ asset, onClose, onDeleted }: DeleteAssetDial
           {blocked ? (
             <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
               {blocked}
+              {loanCode && (
+                <>
+                  {' '}Máy đang thuộc phiếu <b className="font-mono">{loanCode}</b> — vào màn Nhận trả của phiếu đó.
+                </>
+              )}
             </p>
           ) : (
             <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 dark:bg-white/[0.04]">

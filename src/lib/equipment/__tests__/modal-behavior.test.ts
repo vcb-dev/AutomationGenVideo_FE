@@ -48,3 +48,10 @@ describe('modal-behavior — Quy tắc đóng hộp thoại MEMS', () => {
     ).toBe(true);
   });
 });
+
+describe('Esc khi đang nhập dở', () => {
+  it('không đóng hộp thoại khi đã có dữ liệu nhập, tránh mất mô tả sự cố/ghi chú', () => {
+    expect(canCloseEquipmentModalOnEscape({ open: true, busy: false, dirty: true })).toBe(false);
+    expect(canCloseEquipmentModalOnEscape({ open: true, busy: false, dirty: false })).toBe(true);
+  });
+});

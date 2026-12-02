@@ -66,8 +66,10 @@ describe('apiErrorMessage — máy chủ không phản hồi', () => {
   it('không có response thì nói rõ là không kết nối được máy chủ', () => {
     const message = apiErrorMessage(loiMang(), 'Không đọc được danh sách thiết bị.');
 
-    expect(message).toMatch(/không kết nối được máy chủ/i);
-    expect(message).toMatch(/backend/i);
+    expect(message).toMatch(/mất kết nối tới máy chủ/i);
+    // Không khuyên tải lại trang: bàn giao/nhận trả không có nháp, tải lại là mất ảnh đã chụp.
+    expect(message).not.toMatch(/tải lại trang|backend/i);
+    expect(message).toMatch(/vẫn giữ/i);
   });
 
   it('quá thời gian chờ thì nói đúng là quá lâu, không phải mất kết nối', () => {
@@ -99,7 +101,7 @@ describe('apiErrorMessage — máy chủ không phản hồi', () => {
   it('dịch chuỗi thô "Network Error" và "timeout of ...ms exceeded" sang tiếng Việt chuẩn', () => {
     expect(
       apiErrorMessage({ response: { status: 502, data: { message: 'Network Error' } } }, 'dự phòng'),
-    ).toMatch(/không kết nối được máy chủ/i);
+    ).toMatch(/mất kết nối tới máy chủ/i);
 
     expect(
       apiErrorMessage(

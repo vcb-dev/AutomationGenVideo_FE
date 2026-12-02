@@ -15,10 +15,12 @@ interface ResolveIncidentModalProps {
   incident: RequestIncidentItem | null;
   onClose: () => void;
   onResolved: (updated: RequestIncidentItem) => void;
+  /** Người khác vừa đóng sự cố: đóng hộp và cho trang làm mới, kèm câu báo của BE. */
+  onConflict?: (message: string) => void;
 }
 
 /** Quản lý kho chuyển trạng thái sự cố; đóng thì bắt buộc ghi cách xử lý. */
-export function ResolveIncidentModal({ incident, onClose, onResolved }: ResolveIncidentModalProps) {
+export function ResolveIncidentModal({ incident, onClose, onResolved, onConflict }: ResolveIncidentModalProps) {
   const [status, setStatus] = useState<IncidentResolution>('RESOLVED');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -43,6 +45,7 @@ export function ResolveIncidentModal({ incident, onClose, onResolved }: ResolveI
   const { onBackdropClick } = useEquipmentModal({
     open: Boolean(incident),
     busy: saving,
+    dirty: note.trim() !== '',
     allowBackdropClose: false,
     onClose: close,
   });
@@ -69,7 +72,13 @@ export function ResolveIncidentModal({ incident, onClose, onResolved }: ResolveI
       setStatus('RESOLVED');
       onResolved(updated);
     } catch (e) {
-      setError(apiErrorMessage(e, 'Không cập nhật được sự cố.'));
+      const message = apiErrorMessage(e, 'Không cập nhật được sự cố.');
+      if ((e as { response?: { status?: number } })?.response?.status === 409 && onConflict) {
+        setNote('');
+        onConflict(message);
+        return;
+      }
+      setError(message);
     } finally {
       busyRef.current = false;
       setSaving(false);

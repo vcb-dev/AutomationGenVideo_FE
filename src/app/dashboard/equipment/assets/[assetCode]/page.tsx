@@ -133,23 +133,27 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
                   <StatusPill status={asset.status} />
                 </dd>
               </div>
-              <div>
-                <dt className={keyClass}>Nguyên giá</dt>
-                <dd className={valueClass}>
-                  {asset.purchase_price
-                    ? `${Number(asset.purchase_price).toLocaleString('vi-VN')} đ`
-                    : '—'}
-                </dd>
-              </div>
+              {canEdit && (
+                <div>
+                  <dt className={keyClass}>Nguyên giá</dt>
+                  <dd className={valueClass}>
+                    {asset.purchase_price
+                      ? `${Number(asset.purchase_price).toLocaleString('vi-VN')} đ`
+                      : '—'}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt className={keyClass}>Vị trí</dt>
                 <dd className={valueClass}>{asset.location?.name ?? '—'}</dd>
               </div>
             </dl>
-            <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-400 dark:border-white/[0.06]">
-              Đang mượn và Kiểm tra sau trả chỉ đổi qua màn Bàn giao, Nhận trả và Kiểm tra. Các
-              trạng thái còn lại (bảo trì, hỏng, mất) đặt được ở màn sửa thông tin.
-            </p>
+            {canEdit && (
+              <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-400 dark:border-white/[0.06]">
+                Đang mượn và Kiểm tra sau trả chỉ đổi qua màn Bàn giao, Nhận trả và Kiểm tra. Máy Hỏng/Bảo
+                trì sửa xong thì chuyển Chờ kiểm tra rồi kết luận ở màn Kiểm tra.
+              </p>
+            )}
           </div>
         </div>
       </section>

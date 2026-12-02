@@ -180,7 +180,7 @@ function EquipmentTable() {
             type="button"
             onClick={() => setMobileQrOpen(true)}
             title="Quét QR bằng điện thoại để tạo phiếu và chụp ảnh trực tiếp"
-            className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 active:scale-95 transition-all dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300 shrink-0"
+            className="hidden sm:flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 active:scale-95 transition-all dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-300 shrink-0"
           >
             <span>📱</span> Quét QR tạo phiếu
           </button>
@@ -273,7 +273,7 @@ function EquipmentTable() {
                       </span>
                       <StatusPill status={a.status} />
                     </div>
-                    <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                    <div className="font-semibold text-sm text-slate-900 dark:text-white line-clamp-2 break-words">
                       {a.model.name}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
@@ -368,7 +368,7 @@ function EquipmentTable() {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="block truncate font-semibold text-slate-900 dark:text-white">
+                        <span className="block line-clamp-2 break-words font-semibold text-slate-900 dark:text-white">
                           {a.model.name}
                         </span>
                         <span className="mt-0.5 block font-mono text-xs text-slate-400">

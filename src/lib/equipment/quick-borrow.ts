@@ -29,7 +29,8 @@ export function buildQuickShiftPresets(now: Date = new Date()): QuickShiftPreset
   const morningStartToday = new Date(y, m, d, 8, 30, 0, 0);
   const afternoonStartToday = new Date(y, m, d, 13, 30, 0, 0);
   const workStartToday = new Date(y, m, d, 8, 0, 0, 0);
-  const workCutoffToday = new Date(y, m, d, 17, 0, 0, 0);
+  // Còn ít nhất 30 phút trước 18:00 thì vẫn mời chọn "Từ giờ đến 18:00".
+  const workCutoffToday = new Date(y, m, d, 17, 30, 0, 0);
 
   const presets: QuickShiftPreset[] = [];
 
@@ -112,12 +113,11 @@ export function buildClonedRequestDraft(
     }
     const existing = mergedByModel.get(modelId);
     const qty = Math.max(1, Number(line.quantity) || 1);
-    const cleanNote = line.note?.trim() || undefined;
+    // Không chép ghi chú dòng: form không có ô để người dùng thấy và sửa nó.
     if (existing) {
       existing.quantity += qty;
-      if (!existing.note && cleanNote) existing.note = cleanNote;
     } else {
-      mergedByModel.set(modelId, { modelId, quantity: qty, note: cleanNote });
+      mergedByModel.set(modelId, { modelId, quantity: qty });
     }
   }
 
@@ -132,6 +132,9 @@ export function buildClonedRequestDraft(
     notice = `Đã sao chép thông tin chung từ phiếu ${source.request_code}, nhưng model cũ (${skippedModelNames.join(', ')}) đã ngừng dùng. Vui lòng chọn thiết bị và khung giờ mới.`;
   } else {
     notice = `Đã điền sẵn thông tin và thiết bị từ phiếu ${source.request_code}. Chỉ cần chọn khung giờ nhận – trả mới là gửi được ngay!`;
+  }
+  if (source.purpose === 'PERSONAL') {
+    notice += ' Phiếu gốc là mượn việc riêng nên cần hai chữ ký (leader rồi admin).';
   }
 
   return {

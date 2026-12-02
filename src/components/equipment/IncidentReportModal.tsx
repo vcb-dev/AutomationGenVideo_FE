@@ -56,6 +56,7 @@ export function IncidentReportModal({ open, onClose, request, onSuccess }: Incid
   const { onBackdropClick } = useEquipmentModal({
     open: Boolean(open && request),
     busy: loading,
+    dirty: description.trim() !== '' || photos.length > 0,
     allowBackdropClose: false,
     onClose,
   });

@@ -24,12 +24,15 @@ describe('manualStatusOptionsFor', () => {
   });
 
   it('trạng thái đang có không bị lặp hai lần', () => {
-    expect(values('BROKEN')).toEqual(['BROKEN', 'AVAILABLE', 'UNDER_MAINTENANCE', 'LOST']);
+    expect(values('BROKEN')).toEqual(['BROKEN', 'PENDING_INSPECTION', 'UNDER_MAINTENANCE', 'LOST']);
   });
 
-  it('máy đang bảo trì vẫn hiện đúng trạng thái của nó và chọn được Sẵn sàng', () => {
+  it('máy Hỏng/Bảo trì không chọn thẳng Sẵn sàng, phải qua Chờ kiểm tra', () => {
     expect(values('UNDER_MAINTENANCE')[0]).toBe('UNDER_MAINTENANCE');
-    expect(values('UNDER_MAINTENANCE')).toContain('AVAILABLE');
+    for (const status of ['BROKEN', 'UNDER_MAINTENANCE', 'PENDING_INSPECTION']) {
+      expect(values(status)).not.toContain('AVAILABLE');
+    }
+    expect(values('UNDER_MAINTENANCE')).toContain('PENDING_INSPECTION');
   });
 
   it('mọi lựa chọn đều có nhãn tiếng Việt, không lòi enum thô', () => {
