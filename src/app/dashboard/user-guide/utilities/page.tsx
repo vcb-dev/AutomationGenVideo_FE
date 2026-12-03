@@ -29,6 +29,7 @@ import {
   Star,
   Keyboard,
   Globe,
+  Vote,
 } from 'lucide-react';
 
 const TOC: { id: string; label: string }[] = [
@@ -40,8 +41,9 @@ const TOC: { id: string; label: string }[] = [
   { id: 'web-downloader', label: '6. Tiện ích Web: Tải Video không Logo' },
   { id: 'dich-tieng-trung-web', label: '7. Tiện ích Web: Dịch Content Creator' },
   { id: 'vong-quay-may-man', label: '8. Tiện ích: Vòng quay may mắn (Lucky Spin)' },
-  { id: 'kich-ban-thuc-te', label: '9. 💡 Ví dụ thực chiến (Cầm tay chỉ việc trọn bộ Extension)' },
-  { id: 'faq', label: '10. Câu hỏi thường gặp (FAQ)' },
+  { id: 'binh-chon-trong-lop', label: '9. Tiện ích: Bình chọn trong lớp (QR điểm danh + bầu team)' },
+  { id: 'kich-ban-thuc-te', label: '10. 💡 Ví dụ thực chiến (Cầm tay chỉ việc trọn bộ Extension)' },
+  { id: 'faq', label: '11. Câu hỏi thường gặp (FAQ)' },
 ];
 
 function UIButton({ children, color = 'blue' }: { children: ReactNode; color?: 'blue' | 'green' | 'amber' | 'slate' | 'red' | 'purple' }) {
@@ -144,6 +146,10 @@ export default function TienIchGuidePage() {
               <div className="p-4 rounded-xl border border-border bg-card space-y-1.5">
                 <p className="font-bold flex items-center gap-1.5 text-amber-500"><Gift size={18} /> 4. Vòng quay may mắn (Lucky Spin)</p>
                 <p className="text-xs text-muted-foreground">Minigame bốc thăm, vinh danh thành viên trong các buổi họp và sự kiện.</p>
+              </div>
+              <div className="p-4 rounded-xl border border-border bg-card space-y-1.5">
+                <p className="font-bold flex items-center gap-1.5 text-indigo-500"><Vote size={18} /> 5. Bình chọn trong lớp</p>
+                <p className="text-xs text-muted-foreground">Quét QR để điểm danh, người có mặt bầu team khác (không bầu team mình), tự xếp giải theo số phiếu.</p>
               </div>
             </div>
           </Section>
@@ -295,8 +301,44 @@ export default function TienIchGuidePage() {
             </div>
           </Section>
 
-          {/* Section 9: Scenario */}
-          <Section id="kich-ban-thuc-te" title="9. 💡 Ví dụ thực chiến (Lướt Douyin với trọn bộ Extension)">
+          {/* Section 9: Class voting */}
+          <Section id="binh-chon-trong-lop" title="9. Tiện ích: Bình chọn trong lớp (QR điểm danh + bầu team)">
+            <p>Truy cập tại: <Tag>/dashboard/tien-ich/binh-chon</Tag> (menu Tiện ích ➔ Bình chọn trong lớp)</p>
+            <div className="space-y-3 text-xs md:text-sm">
+              <div className="p-3 rounded-xl border border-border bg-card space-y-1.5">
+                <p className="font-bold text-foreground">Người tổ chức (Admin / Manager / Leader)</p>
+                <ol className="list-decimal pl-5 space-y-1 text-muted-foreground">
+                  <li><strong>Tạo lớp</strong> ➔ nhập tên lớp, tên các giải ➔ <strong>Tạo & chiếu QR</strong>. Bấm <strong>Chiếu</strong> để phóng to mã lên máy chiếu (chỉ hiện QR và số người, không lộ tên).</li>
+                  <li>Người quét QR hiện trong danh sách theo team. Mục <strong>Chờ xác nhận team</strong> (tài khoản chưa có team) phải bấm vào tên để xác nhận. Bấm vào tên bất kỳ để đổi team hoặc <strong>Xoá khỏi danh sách</strong>.</li>
+                  <li>Đủ người ➔ <strong>Bắt đầu bầu chọn</strong>: khoá điểm danh, các team có mặt lên phiếu (cần ít nhất 2 team).</li>
+                  <li>Người đến muộn: bấm <strong>Thêm người đến muộn</strong>, gõ tên. Tối đa 3 người; team của họ không được thêm lên phiếu; tên họ hiện công khai trên kết quả.</li>
+                  <li>Chỉ hiện <strong>Đã bầu x/y</strong> — không ai thấy ai đã/chưa bầu. Bấm <strong>Khoá phiếu</strong> ➔ <strong>Trình chiếu kết quả</strong> từ giải thấp lên giải 1. Chiếu xong giải 1 thì điện thoại học viên mới hiện kết quả (hoặc bấm <strong>Công bố ngay</strong>).</li>
+                  <li>Menu <strong>⋯</strong> ➔ <strong>Đồng tổ chức</strong>: thêm tối đa 5 Leader/Manager cùng điều khiển lớp. Manager xem được mọi lớp ở chế độ chỉ xem.</li>
+                </ol>
+              </div>
+              <div className="p-3 rounded-xl border border-border bg-card space-y-1.5">
+                <p className="font-bold text-foreground">Người tham gia</p>
+                <ol className="list-decimal pl-5 space-y-1 text-muted-foreground">
+                  <li>Quét QR ➔ đăng nhập tài khoản của mình (nếu chưa) ➔ tự điểm danh. Thuộc nhiều team thì chọn team đại diện; chưa có team thì chọn team của mình.</li>
+                  <li>Giữ trang mở, khi người tổ chức đóng QR trang tự chuyển sang phiếu bầu.</li>
+                  <li>Chọn tối đa 3 team (team của mình bị khoá 🔒) ➔ <strong>Nộp phiếu</strong>, hoặc <strong>Bỏ phiếu trắng</strong>. Nộp rồi không sửa được.</li>
+                  <li>Quét nhầm lớp? Bấm <strong>Rời lớp</strong> (khi chưa bầu). Đã ở một lớp chưa bầu thì không quét được lớp khác.</li>
+                  <li>Đến muộn khi QR đã đóng: giơ tay báo người tổ chức — được thêm xong, trang tự mở phiếu.</li>
+                  <li>Kết quả (thứ hạng, giải — không có số phiếu) hiện sau khi người tổ chức công bố trên màn chiếu.</li>
+                </ol>
+              </div>
+              <div className="p-3 rounded-xl border border-indigo-500/30 bg-indigo-500/5 text-muted-foreground">
+                <strong className="text-foreground">Cách xếp giải:</strong> team nhiều phiếu nhất nhận giải đầu tiên, rồi lần lượt xuống. Bằng phiếu thì <strong>đồng giải</strong> (vd hai team cùng Giải 2 thì không có Giải 3). Team 0 phiếu không nhận giải. Không ai xem được ai bầu cho ai.
+              </div>
+              <div className="flex gap-2 p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 text-muted-foreground">
+                <AlertTriangle size={16} className="text-amber-500 shrink-0 mt-0.5" />
+                <span>Mỗi tài khoản đăng nhập được cùng lúc trên 1 máy tính và 1 điện thoại — quét QR bằng điện thoại không làm văng phiên trên máy tính. Người tổ chức đừng quét QR bằng chính tài khoản đang trình chiếu.</span>
+              </div>
+            </div>
+          </Section>
+
+          {/* Section 10: Scenario */}
+          <Section id="kich-ban-thuc-te" title="10. 💡 Ví dụ thực chiến (Lướt Douyin với trọn bộ Extension)">
             <div className="border-2 border-purple-500/40 rounded-2xl p-5 bg-gradient-to-br from-purple-500/5 via-transparent to-blue-500/5 space-y-4">
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-1 rounded-full bg-purple-600 text-white font-bold text-xs">Tình huống thực tế</span>
@@ -327,8 +369,8 @@ export default function TienIchGuidePage() {
             </div>
           </Section>
 
-          {/* Section 10: FAQ */}
-          <Section id="faq" title="10. Câu hỏi thường gặp (FAQ)">
+          {/* Section 11: FAQ */}
+          <Section id="faq" title="11. Câu hỏi thường gặp (FAQ)">
             <div className="space-y-3 text-xs md:text-sm">
               <div className="border border-border rounded-xl p-3.5 bg-card">
                 <p className="font-bold text-foreground">Q: Tính năng tự dịch bằng phím Tab hỗ trợ những trang web nào?</p>

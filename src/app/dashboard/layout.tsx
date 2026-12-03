@@ -1,12 +1,13 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
 import RoutePermissionGuard from '@/components/layout/RoutePermissionGuard';
 import Header from '@/components/layout/Header';
 import { BackgroundTaskManager } from '@/components/social/BackgroundTaskManager';
 import { fetchWithAuth } from '@/lib/api-client';
+import { rememberPostLoginPath } from '@/lib/post-login-redirect';
 
 export default function DashboardLayout({
   children,
@@ -14,6 +15,7 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { user, isAuthenticated, logout } = useAuthStore(s => ({
     user: s.user,
     isAuthenticated: s.isAuthenticated,
@@ -34,12 +36,18 @@ export default function DashboardLayout({
   useEffect(() => {
     if (!isHydrated || isLoggingOut) return;
     if (!user && !isAuthenticated && !useAuthStore.getState().isLoading) {
+      // Trang quét QR (Bình chọn trong lớp) mở trên điện thoại chưa đăng nhập: nhớ lại trang rồi đưa
+      // thẳng tới form đăng nhập — đăng nhập xong LoginClient / Google callback trả về đúng lớp.
+      const goToLogin = () => {
+        const here = `${window.location.pathname}${window.location.search}`;
+        router.push(rememberPostLoginPath(here) ? '/login' : '/');
+      };
       useAuthStore.getState().loadUser().then(() => {
         if (!useAuthStore.getState().isAuthenticated) {
-          router.push('/');
+          goToLogin();
         }
       }).catch(() => {
-        router.push('/');
+        goToLogin();
       });
     }
   }, [isHydrated, isAuthenticated, user, router, isLoggingOut]);
@@ -95,6 +103,19 @@ export default function DashboardLayout({
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600" />
+      </div>
+    );
+  }
+
+  // Trang quét QR / bầu trên điện thoại (Bình chọn trong lớp): bỏ header dashboard — trên điện thoại
+  // header chiếm ~1/4 màn hình và menu dễ dẫn học viên đi lạc khỏi lớp giữa buổi.
+  if (pathname?.startsWith('/dashboard/binh-chon/')) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0E14]">
+        <Suspense fallback={null}>
+          <RoutePermissionGuard user={user} />
+        </Suspense>
+        {children}
       </div>
     );
   }

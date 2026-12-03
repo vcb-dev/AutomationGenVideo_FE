@@ -7,7 +7,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useAuthStore } from '@/store/auth-store';
-import { getDashboardPathForRoles } from '@/lib/post-login-redirect';
+import { peekPostLoginPath, resolvePostLoginPath } from '@/lib/post-login-redirect';
 import { motion } from 'framer-motion';
 import { Loader2, Mail, Lock, ArrowRight } from 'lucide-react';
 import { useLang, type SocialT } from '@/contexts/SocialLanguageContext';
@@ -31,6 +31,11 @@ export default function LoginClient() {
   const loginSchema = useMemo(() => buildLoginSchema(tl), [tl]);
   const { login, error, clearError } = useAuthStore();
   const [isLoading, setIsLoading] = useState(false);
+  // Đến từ QR "Bình chọn trong lớp": giữa buổi học mà quên mật khẩu thì còn đường thoát.
+  const [fromClassQr, setFromClassQr] = useState(false);
+  useEffect(() => {
+    setFromClassQr(!!peekPostLoginPath());
+  }, []);
 
   // Google OAuth redirect trở lại đây kèm ?error=... khi tài khoản chưa tồn tại
   // hoặc đã bị vô hiệu hóa (xem googleAuthRedirect ở backend).
@@ -57,7 +62,7 @@ export default function LoginClient() {
       await login(data);
       const { user } = useAuthStore.getState();
       if (user) {
-        router.push(getDashboardPathForRoles(user.roles));
+        router.push(resolvePostLoginPath(user.roles));
       } else {
         router.push('/dashboard/manager/user-activity?tab=performance');
       }
@@ -106,6 +111,11 @@ export default function LoginClient() {
             <div className="mb-8 text-center">
               <h1 className="text-xl font-semibold text-white mb-2">{tl.title}</h1>
               <p className="text-slate-400 text-sm">{tl.subtitle}</p>
+              {fromClassQr && (
+                <p className="mt-3 rounded-xl bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+                  Đăng nhập xong sẽ quay lại lớp bạn vừa quét. Quên mật khẩu? Báo người tổ chức để được thêm vào lớp.
+                </p>
+              )}
             </div>
 
             {error && (
