@@ -31,6 +31,7 @@ import {
     Undo2,
     ImagePlus,
     Images,
+    Vote,
 } from "lucide-react";
 import { useSocialLang } from "@/contexts/SocialLanguageContext";
 import { NavMenu } from "./types";
@@ -515,6 +516,8 @@ export function useNavMenus(
                     "/dashboard/tools/lucky-spin",
                     "/dashboard/tien-ich/id-photo",
                     "/dashboard/tien-ich/product-image",
+                    "/dashboard/tools/class-vote",
+                    "/dashboard/class-vote",
                 ] as string[],
                 sections: [
                     {
@@ -578,6 +581,14 @@ export function useNavMenus(
                                 href: "/dashboard/tools/lucky-spin",
                                 icon: Sparkles,
                                 description: n.luckySpinDesc,
+                            },
+                            // Mọi vai trò đều vào được (xem lớp đã tham gia); nút tạo lớp chỉ hiện
+                            // với ADMIN/MANAGER/LEADER — khớp @Roles ở VoteClassController bên BE.
+                            {
+                                label: n.classVote,
+                                href: "/dashboard/tools/class-vote",
+                                icon: Vote,
+                                description: n.classVoteDesc,
                             },
                         ],
                     },
