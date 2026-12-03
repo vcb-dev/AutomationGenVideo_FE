@@ -241,7 +241,7 @@ export function CoHostsDialog({ view, onClose, onSaved }: { view: VoteHostView; 
   return (
     <Sheet title="Đồng tổ chức" onClose={onClose}>
       <p className="mb-4 text-[13px] leading-relaxed text-[#6B7280] dark:text-gray-400">
-        Đồng tổ chức mở/đóng QR, thêm người, khoá phiếu và công bố như bạn — hữu ích khi 2 người cùng dạy hoặc bạn
+        Đồng tổ chức mở/đóng QR, thêm người, kết thúc lớp và công bố như bạn — hữu ích khi 2 người cùng dạy hoặc bạn
         bận đột xuất. Tối đa 5 người, phải là Admin/Manager/Leader.
       </p>
       <div className="mb-4 flex flex-wrap gap-2">

@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
-import { CheckCircle2, Hourglass, Loader2, Lock, RotateCw, Trophy, WifiOff } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Hourglass, Loader2, Lock, RotateCw, Trophy, WifiOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   fetchJoinInfo,
@@ -26,6 +26,7 @@ import { ConfirmDialog } from '@/components/lucky-spin/ConfirmDialog';
  */
 
 const MAX_CHOICES = 3;
+const LIST_PATH = '/dashboard/tools/class-vote';
 const BIG_BTN =
   'flex h-14 w-full items-center justify-center gap-2 rounded-[16px] text-[17px] font-semibold transition-all active:scale-[0.99] disabled:cursor-not-allowed';
 const PRIMARY_BTN = `${BIG_BTN} bg-[#F4B63D] text-[#111827] hover:bg-[#E9A616] disabled:bg-[#F3E6BF] disabled:text-[#A38B4A] dark:disabled:bg-[#F4B63D]/20 dark:disabled:text-[#F4B63D]/50`;
@@ -130,7 +131,7 @@ function Notice({ title, text, children }: { title: string; text: string; childr
       <div className="text-[19px] font-semibold text-[#111827] dark:text-white">{title}</div>
       <p className="mt-2 text-[16px] leading-relaxed text-[#6B7280] dark:text-gray-400">{text}</p>
       {children}
-      <Link href="/dashboard/tools/class-vote" className="mt-5 inline-block text-[15px] text-[#6B7280] underline">
+      <Link href={LIST_PATH} className="mt-5 inline-block text-[15px] text-[#6B7280] underline">
         Về danh sách lớp
       </Link>
     </div>
@@ -304,7 +305,7 @@ function ClassView({ classId }: { classId: string }) {
       if (what === 'leave') {
         await leaveClass(classId);
         toast.success('Đã rời lớp');
-        router.push('/dashboard/tools/class-vote');
+        router.push(LIST_PATH);
         return;
       }
       await runAction(() => submitBallot(classId, what === 'blank' ? [] : selected));
@@ -337,8 +338,20 @@ function ClassView({ classId }: { classId: string }) {
   // Người đến muộn: team của họ không có trên phiếu (đã chốt trước khi họ vào) — nói rõ để khỏi thắc mắc.
   const myTeamOffBallot = view.status === 'VOTING' && !!view.me.teamName && mine.length === 0;
 
+  // Lớp đã đóng trước khi bầu (người tổ chức kết thúc lúc còn điểm danh).
+  const closedWithoutVoting = view.status === 'ENDED' && view.candidateTeams.length === 0;
+  // Đã xong việc ở lớp này (bầu xong / lớp kết thúc): mời về danh sách hoặc quét lớp khác.
+  const finished = voted || view.status === 'ENDED';
+
   return (
     <div className="space-y-4">
+      {/* Trang này không có header dashboard → luôn để một đường ra. */}
+      <Link
+        href={LIST_PATH}
+        className="inline-flex items-center gap-1 text-[14px] text-[#6B7280] hover:text-[#111827] dark:text-gray-400 dark:hover:text-white"
+      >
+        <ArrowLeft className="h-4 w-4" /> Danh sách lớp
+      </Link>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 truncate text-[15px] text-[#6B7280] dark:text-gray-400">
           <b className="font-semibold text-[#111827] dark:text-white">{view.title}</b> · {view.me.teamName ?? 'chưa có team'}
@@ -456,7 +469,7 @@ function ClassView({ classId }: { classId: string }) {
           <div className="mt-4 text-[26px] font-bold">Xong rồi!</div>
           <div className="mt-1 text-[17px] text-white/90">
             {view.status === 'ENDED'
-              ? 'Đã khoá phiếu — xem công bố kết quả trên màn chiếu nhé!'
+              ? 'Lớp đã kết thúc — xem công bố kết quả trên màn chiếu nhé!'
               : 'Phiếu của bạn đã được ghi. Kết quả sẽ hiện ở đây khi người tổ chức công bố.'}
           </div>
           <div className="mx-auto mt-6 max-w-xs rounded-[14px] bg-white/15 px-4 py-3 text-[15px]">
@@ -468,14 +481,21 @@ function ClassView({ classId }: { classId: string }) {
       {!voted && view.status === 'ENDED' && !view.results && (
         <div className={cn(CARD, 'py-8 text-center')}>
           <Hourglass className="mx-auto h-10 w-10 text-[#F4B63D]" />
-          <div className="mt-3 text-[19px] font-semibold text-[#111827] dark:text-white">Đã khoá phiếu</div>
+          <div className="mt-3 text-[19px] font-semibold text-[#111827] dark:text-white">Lớp đã kết thúc</div>
           <div className="mt-1 text-[15px] text-[#6B7280]">
             Bạn đã không kịp nộp phiếu trong lớp này. Xem công bố kết quả trên màn chiếu nhé!
           </div>
         </div>
       )}
 
-      {view.status === 'ENDED' && view.results && (
+      {closedWithoutVoting && (
+        <div className={cn(CARD, 'py-8 text-center')}>
+          <div className="text-[19px] font-semibold text-[#111827] dark:text-white">Lớp đã kết thúc</div>
+          <div className="mt-1 text-[15px] text-[#6B7280]">Người tổ chức đã đóng lớp trước khi bầu — lớp này không có bầu chọn.</div>
+        </div>
+      )}
+
+      {view.status === 'ENDED' && view.results && !closedWithoutVoting && (
         <div className={CARD}>
           <h2 className="mb-4 flex items-center gap-2 text-[20px] font-bold text-[#111827] dark:text-white">
             <Trophy className="h-6 w-6 text-[#F4B63D]" /> Kết quả
@@ -483,6 +503,18 @@ function ClassView({ classId }: { classId: string }) {
           {!voted && <p className="mb-3 text-[14px] text-[#9CA3AF]">Bạn không nộp phiếu trong lớp này.</p>}
           <ResultsTable rows={view.results} showVotes={false} highlightTeam={view.me.teamName} />
           <LateAddsNote items={view.lateAdds} />
+        </div>
+      )}
+
+      {finished && (
+        <div className="space-y-3 pt-2 text-center">
+          <Link
+            href={LIST_PATH}
+            className="flex h-14 w-full items-center justify-center rounded-[16px] border border-[#D6DAE1] bg-white text-[17px] font-semibold text-[#111827] dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-gray-100"
+          >
+            Về danh sách lớp
+          </Link>
+          <p className="text-[14px] text-[#9CA3AF]">Muốn vào lớp khác? Quét mã QR của lớp đó.</p>
         </div>
       )}
 

@@ -146,7 +146,7 @@ export default function VoteClassListPage() {
                     : 'Chưa có lớp nào.'}
                 </p>
               ) : past.length === 0 ? (
-                <p className="px-6 py-6 text-[15px] text-[#6B7280] dark:text-gray-400">Chưa có lớp nào đã khoá phiếu.</p>
+                <p className="px-6 py-6 text-[15px] text-[#6B7280] dark:text-gray-400">Chưa có lớp nào đã kết thúc.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full border-separate border-spacing-0">
