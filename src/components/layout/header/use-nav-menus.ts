@@ -516,8 +516,8 @@ export function useNavMenus(
                     "/dashboard/tools/lucky-spin",
                     "/dashboard/tien-ich/id-photo",
                     "/dashboard/tien-ich/product-image",
-                    "/dashboard/tien-ich/binh-chon",
-                    "/dashboard/binh-chon",
+                    "/dashboard/tools/class-vote",
+                    "/dashboard/class-vote",
                 ] as string[],
                 sections: [
                     {
@@ -586,7 +586,7 @@ export function useNavMenus(
                             // với ADMIN/MANAGER/LEADER — khớp @Roles ở VoteClassController bên BE.
                             {
                                 label: n.classVote,
-                                href: "/dashboard/tien-ich/binh-chon",
+                                href: "/dashboard/tools/class-vote",
                                 icon: Vote,
                                 description: n.classVoteDesc,
                             },

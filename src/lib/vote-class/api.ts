@@ -24,7 +24,7 @@ export function voteApiError(err: unknown, fallback: string): string {
 
 /** Link mã hoá trong QR — trang học viên quét để điểm danh + bầu. */
 export function buildJoinUrl(origin: string, classId: string, token: string): string {
-  return `${origin}/dashboard/binh-chon/${classId}?t=${encodeURIComponent(token)}`;
+  return `${origin}/dashboard/class-vote/${classId}?t=${encodeURIComponent(token)}`;
 }
 
 export async function listClasses(): Promise<VoteClassList> {
@@ -78,7 +78,7 @@ export function addAttendee(classId: string, userId: string, teamName?: string) 
 
 /** Link mở phiếu (không kèm mã điểm danh) — cho người đã được thêm tay; ai chưa có trong lớp mở cũng không vào được. */
 export function buildClassUrl(origin: string, classId: string): string {
-  return `${origin}/dashboard/binh-chon/${classId}`;
+  return `${origin}/dashboard/class-vote/${classId}`;
 }
 
 export function closeCheckin(classId: string) {

@@ -18,7 +18,7 @@ export function getDashboardPathForRoles(roles: string[] | undefined | null): st
  * Chỉ nhận đường dẫn NỘI BỘ thuộc danh sách cho phép — chặn open redirect kiểu `//evil.com`.
  */
 const PENDING_KEY = "post_login_redirect";
-const ALLOWED_PREFIXES = ["/dashboard/binh-chon/"];
+const ALLOWED_PREFIXES = ["/dashboard/class-vote/"];
 
 export function isAllowedPostLoginPath(path: string | null | undefined): path is string {
   if (!path || typeof path !== "string") return false;

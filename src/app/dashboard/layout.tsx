@@ -109,7 +109,7 @@ export default function DashboardLayout({
 
   // Trang quét QR / bầu trên điện thoại (Bình chọn trong lớp): bỏ header dashboard — trên điện thoại
   // header chiếm ~1/4 màn hình và menu dễ dẫn học viên đi lạc khỏi lớp giữa buổi.
-  if (pathname?.startsWith('/dashboard/binh-chon/')) {
+  if (pathname?.startsWith('/dashboard/class-vote/')) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0E14]">
         <Suspense fallback={null}>

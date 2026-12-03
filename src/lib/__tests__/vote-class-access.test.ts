@@ -29,9 +29,9 @@ function makeUser(roles: UserRole[], permissions?: string[]): User {
   };
 }
 
-const LIST = '/dashboard/tien-ich/binh-chon';
-const HOST = '/dashboard/tien-ich/binh-chon/to-chuc/abc';
-const JOIN = '/dashboard/binh-chon/abc?t=xyz';
+const LIST = '/dashboard/tools/class-vote';
+const HOST = '/dashboard/tools/class-vote/host/abc';
+const JOIN = '/dashboard/class-vote/abc?t=xyz';
 
 describe('Quyền trang Bình chọn trong lớp', () => {
   it('map đường dẫn → quyền', () => {
@@ -78,15 +78,15 @@ describe('Quay lại trang đã quét sau đăng nhập', () => {
       '',
       null,
       undefined,
-      'https://evil.com/dashboard/binh-chon/x',
-      '//evil.com/dashboard/binh-chon/x',
+      'https://evil.com/dashboard/class-vote/x',
+      '//evil.com/dashboard/class-vote/x',
       '/\\evil.com',
-      '/dashboard/binh-chon/../admin',
-      '/dashboard/binh-chon/%2e%2e/%2e%2e/admin',
-      '/dashboard/binh-chon/%2E%2E/admin',
-      '/dashboard/binh-chon/%E0%A4%A',
+      '/dashboard/class-vote/../admin',
+      '/dashboard/class-vote/%2e%2e/%2e%2e/admin',
+      '/dashboard/class-vote/%2E%2E/admin',
+      '/dashboard/class-vote/%E0%A4%A',
       '/dashboard/admin',
-      'dashboard/binh-chon/x',
+      'dashboard/class-vote/x',
     ]) {
       expect(isAllowedPostLoginPath(bad)).toBe(false);
     }
@@ -126,7 +126,7 @@ describe('Tiện ích Bình chọn', () => {
   });
 
   it('link QR mã hoá token', () => {
-    expect(buildJoinUrl('https://x.vn', 'id1', 'a b')).toBe('https://x.vn/dashboard/binh-chon/id1?t=a%20b');
+    expect(buildJoinUrl('https://x.vn', 'id1', 'a b')).toBe('https://x.vn/dashboard/class-vote/id1?t=a%20b');
   });
 
   it('trước giải 1 có nhịp "Và … là…" cho hồi hộp', () => {

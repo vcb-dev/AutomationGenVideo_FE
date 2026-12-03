@@ -71,7 +71,7 @@ export default function VoteClassListPage() {
   const live = items.filter((c) => c.status !== 'ENDED');
   const past = items.filter((c) => c.status === 'ENDED');
   const hrefFor = (c: VoteClassListItem) =>
-    tab === 'attended' ? `/dashboard/binh-chon/${c.id}` : `/dashboard/tien-ich/binh-chon/to-chuc/${c.id}`;
+    tab === 'attended' ? `/dashboard/class-vote/${c.id}` : `/dashboard/tools/class-vote/host/${c.id}`;
 
   return (
     <div className="min-h-full bg-[#F8FAFC] dark:bg-[#0B0E14]">
@@ -200,7 +200,7 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
     setSaving(true);
     try {
       const { id } = await createClass(cleanTitle, cleanPrizes);
-      router.push(`/dashboard/tien-ich/binh-chon/to-chuc/${id}`);
+      router.push(`/dashboard/tools/class-vote/host/${id}`);
     } catch (err) {
       toast.error(voteApiError(err, 'Không tạo được lớp'));
       setSaving(false);

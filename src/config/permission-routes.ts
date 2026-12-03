@@ -97,10 +97,10 @@ export const ROUTE_PERMISSIONS: RoutePermission[] = [
   { prefix: '/dashboard/tien-ich/id-photo', permission: 'tools:id_photo:create' },
   { prefix: '/dashboard/tien-ich/product-image', permission: 'tools:product_image:use' },
   // Bình chọn trong lớp: danh sách/lịch sử mở cho ai có bất kỳ quyền bình chọn nào; màn điều khiển
-  // lớp chỉ cho người tổ chức. Trang quét QR + bầu (/dashboard/binh-chon/[id]) CỐ Ý không có luật:
+  // lớp chỉ cho người tổ chức. Trang quét QR + bầu (/dashboard/class-vote/[id]) CỐ Ý không có luật:
   // ai được mời vào lớp cũng phải quét được, BE tự kiểm mã QR + điểm danh.
-  { prefix: '/dashboard/tien-ich/binh-chon', permission: 'tools:vote:use', anyOfPrefix: 'tools:vote:' },
-  { prefix: '/dashboard/tien-ich/binh-chon/to-chuc', permission: 'tools:vote:host' },
+  { prefix: '/dashboard/tools/class-vote', permission: 'tools:vote:use', anyOfPrefix: 'tools:vote:' },
+  { prefix: '/dashboard/tools/class-vote/host', permission: 'tools:vote:host' },
 
   // ─── Hướng dẫn sử dụng ──────────────────────────────────────────────────────
   // Mỗi bài hướng dẫn đi theo phân hệ nó mô tả: không có quyền dùng phân hệ thì đọc hướng dẫn

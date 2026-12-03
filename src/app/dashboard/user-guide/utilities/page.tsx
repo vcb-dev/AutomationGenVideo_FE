@@ -41,7 +41,7 @@ const TOC: { id: string; label: string }[] = [
   { id: 'web-downloader', label: '6. Tiện ích Web: Tải Video không Logo' },
   { id: 'dich-tieng-trung-web', label: '7. Tiện ích Web: Dịch Content Creator' },
   { id: 'vong-quay-may-man', label: '8. Tiện ích: Vòng quay may mắn (Lucky Spin)' },
-  { id: 'binh-chon-trong-lop', label: '9. Tiện ích: Bình chọn trong lớp (QR điểm danh + bầu team)' },
+  { id: 'class-vote', label: '9. Tiện ích: Bình chọn trong lớp (QR điểm danh + bầu team)' },
   { id: 'kich-ban-thuc-te', label: '10. 💡 Ví dụ thực chiến (Cầm tay chỉ việc trọn bộ Extension)' },
   { id: 'faq', label: '11. Câu hỏi thường gặp (FAQ)' },
 ];
@@ -302,8 +302,8 @@ export default function TienIchGuidePage() {
           </Section>
 
           {/* Section 9: Class voting */}
-          <Section id="binh-chon-trong-lop" title="9. Tiện ích: Bình chọn trong lớp (QR điểm danh + bầu team)">
-            <p>Truy cập tại: <Tag>/dashboard/tien-ich/binh-chon</Tag> (menu Tiện ích ➔ Bình chọn trong lớp)</p>
+          <Section id="class-vote" title="9. Tiện ích: Bình chọn trong lớp (QR điểm danh + bầu team)">
+            <p>Truy cập tại: <Tag>/dashboard/tools/class-vote</Tag> (menu Tiện ích ➔ Bình chọn trong lớp)</p>
             <div className="space-y-3 text-xs md:text-sm">
               <div className="p-3 rounded-xl border border-border bg-card space-y-1.5">
                 <p className="font-bold text-foreground">Người tổ chức (Admin / Manager / Leader)</p>

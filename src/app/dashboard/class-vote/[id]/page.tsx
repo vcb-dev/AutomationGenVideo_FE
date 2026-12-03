@@ -56,7 +56,7 @@ function VoteJoinContent() {
 
   const goJoined = useCallback(() => {
     // Bỏ mã khỏi thanh địa chỉ: chụp/chia sẻ màn hình sau đó không lộ mã cho người vắng mặt.
-    router.replace(`/dashboard/binh-chon/${id}`);
+    router.replace(`/dashboard/class-vote/${id}`);
     setStage({ kind: 'joined' });
   }, [id, router]);
 
@@ -130,7 +130,7 @@ function Notice({ title, text, children }: { title: string; text: string; childr
       <div className="text-[19px] font-semibold text-[#111827] dark:text-white">{title}</div>
       <p className="mt-2 text-[16px] leading-relaxed text-[#6B7280] dark:text-gray-400">{text}</p>
       {children}
-      <Link href="/dashboard/tien-ich/binh-chon" className="mt-5 inline-block text-[15px] text-[#6B7280] underline">
+      <Link href="/dashboard/tools/class-vote" className="mt-5 inline-block text-[15px] text-[#6B7280] underline">
         Về danh sách lớp
       </Link>
     </div>
@@ -205,7 +205,7 @@ function JoinStep({
         <button type="button" disabled={leaving} onClick={switchHere} className={cn(PRIMARY_BTN, 'mt-5')}>
           {leaving && <Loader2 className="h-5 w-5 animate-spin" />} Rời lớp kia và vào lớp “{info.title}”
         </button>
-        <Link href={`/dashboard/binh-chon/${busyIn.id}`} className="mt-4 block text-[15px] text-[#6B7280] underline">
+        <Link href={`/dashboard/class-vote/${busyIn.id}`} className="mt-4 block text-[15px] text-[#6B7280] underline">
           Không, quay lại lớp “{busyIn.title}”
         </Link>
       </Notice>
@@ -304,7 +304,7 @@ function ClassView({ classId }: { classId: string }) {
       if (what === 'leave') {
         await leaveClass(classId);
         toast.success('Đã rời lớp');
-        router.push('/dashboard/tien-ich/binh-chon');
+        router.push('/dashboard/tools/class-vote');
         return;
       }
       await runAction(() => submitBallot(classId, what === 'blank' ? [] : selected));

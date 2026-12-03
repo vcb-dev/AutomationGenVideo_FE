@@ -496,7 +496,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function BackLink() {
   return (
-    <Link href="/dashboard/tien-ich/binh-chon" className="inline-flex items-center gap-1 text-[14px] text-[#6B7280] hover:text-[#111827] dark:hover:text-white">
+    <Link href="/dashboard/tools/class-vote" className="inline-flex items-center gap-1 text-[14px] text-[#6B7280] hover:text-[#111827] dark:hover:text-white">
       <ArrowLeft className="h-4 w-4" /> Danh sách lớp
     </Link>
   );
