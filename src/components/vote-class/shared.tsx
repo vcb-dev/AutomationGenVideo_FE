@@ -27,7 +27,7 @@ export function joinOrigin(): string {
 const STATUS_LABEL: Record<VoteClassStatus, string> = {
   CHECKIN: 'Đang điểm danh',
   VOTING: 'Đang bầu',
-  ENDED: 'Đã khoá phiếu',
+  ENDED: 'Đã kết thúc',
 };
 
 export function StatusBadge({ status, className }: { status: VoteClassStatus; className?: string }) {

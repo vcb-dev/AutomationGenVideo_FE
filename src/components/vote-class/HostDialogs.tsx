@@ -74,7 +74,7 @@ function SearchBox({ value, onChange, loading }: { value: string; onChange: (v: 
         autoFocus
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Gõ tên hoặc email (ít nhất 2 ký tự)"
+        placeholder="Gõ tên hoặc phần đầu email (ít nhất 2 ký tự)"
         className={cn(inputClass, 'pl-10')}
       />
       {loading && <Loader2 className="absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#9CA3AF]" />}
@@ -198,7 +198,7 @@ export function AddPersonDialog({
           {offBallot && (
             <p className="flex gap-2 rounded-[12px] bg-[#F9FAFB] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F4B63D]" />
-              Team {finalTeam} không có trên phiếu (đã chốt lúc bắt đầu bầu) — người này vẫn bầu được các team khác.
+              “{finalTeam}” không có trên phiếu (đã chốt lúc bắt đầu bầu) — người này vẫn bầu được các team khác.
             </p>
           )}
 
@@ -241,7 +241,7 @@ export function CoHostsDialog({ view, onClose, onSaved }: { view: VoteHostView; 
   return (
     <Sheet title="Đồng tổ chức" onClose={onClose}>
       <p className="mb-4 text-[13px] leading-relaxed text-[#6B7280] dark:text-gray-400">
-        Đồng tổ chức mở/đóng QR, thêm người, khoá phiếu và công bố như bạn — hữu ích khi 2 người cùng dạy hoặc bạn
+        Đồng tổ chức mở/đóng QR, thêm người, kết thúc lớp và công bố như bạn — hữu ích khi 2 người cùng dạy hoặc bạn
         bận đột xuất. Tối đa 5 người, phải là Admin/Manager/Leader.
       </p>
       <div className="mb-4 flex flex-wrap gap-2">
@@ -289,6 +289,13 @@ export function CoHostsDialog({ view, onClose, onSaved }: { view: VoteHostView; 
                   </button>
                 </li>
               ))}
+            {q.trim().length >= 2 && !loading && people.filter((p) => !ids.has(p.id) && !p.isHost).length === 0 && (
+              <li className="py-5 text-center text-[14px] leading-relaxed text-[#9CA3AF]">
+                {people.length
+                  ? 'Người tìm được đều đã là người tổ chức lớp này.'
+                  : 'Không tìm thấy ai. Chỉ Admin/Manager/Leader làm đồng tổ chức được.'}
+              </li>
+            )}
           </ul>
         </>
       )}

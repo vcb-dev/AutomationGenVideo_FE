@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
-import { CheckCircle2, Hourglass, Loader2, Lock, RotateCw, Trophy, WifiOff } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Hourglass, Loader2, Lock, RotateCw, Trophy, WifiOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   fetchJoinInfo,
@@ -26,6 +26,7 @@ import { ConfirmDialog } from '@/components/lucky-spin/ConfirmDialog';
  */
 
 const MAX_CHOICES = 3;
+const LIST_PATH = '/dashboard/tools/class-vote';
 const BIG_BTN =
   'flex h-14 w-full items-center justify-center gap-2 rounded-[16px] text-[17px] font-semibold transition-all active:scale-[0.99] disabled:cursor-not-allowed';
 const PRIMARY_BTN = `${BIG_BTN} bg-[#F4B63D] text-[#111827] hover:bg-[#E9A616] disabled:bg-[#F3E6BF] disabled:text-[#A38B4A] dark:disabled:bg-[#F4B63D]/20 dark:disabled:text-[#F4B63D]/50`;
@@ -41,7 +42,8 @@ export default function VoteJoinPage() {
 
 type Stage =
   | { kind: 'loading' }
-  | { kind: 'error'; message: string }
+  /** retry: chỉ khi lỗi mạng — link sai / lớp không có thì bấm lại cũng vô ích. */
+  | { kind: 'error'; message: string; retry: boolean }
   | { kind: 'join'; info: VoteJoinInfo }
   | { kind: 'joined' };
 
@@ -75,7 +77,12 @@ function VoteJoinContent() {
         goJoined();
       } else setStage({ kind: 'join', info });
     } catch (err) {
-      setStage({ kind: 'error', message: voteApiError(err, 'Không vào được lớp. Kiểm tra mạng rồi thử lại.') });
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      setStage({
+        kind: 'error',
+        message: voteApiError(err, 'Không vào được lớp. Kiểm tra mạng rồi thử lại.'),
+        retry: !status || status >= 500,
+      });
     }
   }, [id, token, goJoined]);
 
@@ -101,10 +108,15 @@ function VoteJoinContent() {
     <div className="mx-auto min-h-screen max-w-lg overflow-x-hidden px-4 pb-32 pt-5 [overflow-wrap:anywhere]">
       {stage.kind === 'loading' && <Spinner text="Đang điểm danh..." />}
       {stage.kind === 'error' && (
-        <Notice title="Chưa vào được lớp" text={stage.message}>
-          <button type="button" onClick={start} className={cn(PRIMARY_BTN, 'mt-5')}>
-            <RotateCw className="h-5 w-5" /> Thử lại
-          </button>
+        <Notice
+          title="Chưa vào được lớp"
+          text={stage.retry ? stage.message : `${stage.message.replace(/[.\s]+$/, '')}. Kiểm tra lại link, hoặc quét mã QR đang chiếu trên màn hình.`}
+        >
+          {stage.retry && (
+            <button type="button" onClick={start} className={cn(PRIMARY_BTN, 'mt-5')}>
+              <RotateCw className="h-5 w-5" /> Thử lại
+            </button>
+          )}
         </Notice>
       )}
       {stage.kind === 'join' && (
@@ -130,15 +142,19 @@ function Notice({ title, text, children }: { title: string; text: string; childr
       <div className="text-[19px] font-semibold text-[#111827] dark:text-white">{title}</div>
       <p className="mt-2 text-[16px] leading-relaxed text-[#6B7280] dark:text-gray-400">{text}</p>
       {children}
-      <Link href="/dashboard/tools/class-vote" className="mt-5 inline-block text-[15px] text-[#6B7280] underline">
+      <Link href={LIST_PATH} className="mt-3 inline-flex min-h-11 items-center px-3 text-[15px] text-[#6B7280] underline">
         Về danh sách lớp
       </Link>
     </div>
   );
 }
 
+/** Màn này không còn gì để chờ: lớp kết thúc, mình là người tổ chức, hoặc mã QR sai. */
+const isFinalJoinState = (info: VoteJoinInfo) =>
+  info.status === 'ENDED' || info.reason === 'HOST' || info.reason === 'BAD_TOKEN';
+
 function JoinStep({
-  info,
+  info: initialInfo,
   token,
   joining,
   onJoin,
@@ -152,26 +168,74 @@ function JoinStep({
   onJoined: () => void;
   onRetry: () => void;
 }) {
+  const router = useRouter();
+  const [info, setInfo] = useState(initialInfo);
   const [team, setTeam] = useState('');
   const [filter, setFilter] = useState('');
   const [leaving, setLeaving] = useState(false);
+  const [confirmSwitch, setConfirmSwitch] = useState(false);
+  const final = isFinalJoinState(info);
 
-  // QR đã đóng: chờ người tổ chức thêm tay — trang tự chuyển khi đã được thêm.
+  useEffect(() => setInfo(initialInfo), [initialInfo]);
+
+  // Hỏi lại lớp vài giây một lần: được người tổ chức thêm tay → tự mở phiếu; lớp đóng / kết thúc /
+  // hết chỗ thêm muộn trong lúc đang chờ hay đang chọn team → màn đổi theo, không đứng yên.
   useEffect(() => {
-    if (info.reason !== 'CLOSED') return;
+    if (final) return;
     const timer = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
-        if ((await fetchJoinInfo(info.id, token)).joined) onJoined();
+        const next = await fetchJoinInfo(info.id, token);
+        if (next.joined) onJoined();
+        // Hết bị chặn (vd lớp kia vừa kết thúc khi đang ở màn "Bạn đang ở một lớp khác") mà tài khoản có
+        // đúng 1 team → điểm danh như lúc mới quét, không rơi xuống màn chọn team rỗng.
+        else if (next.canJoin && !next.needsTeam && !next.needsTeamChoice) onRetry();
+        else setInfo(next);
       } catch {
         /* thử lại lần sau */
       }
     }, VOTE_POLL_MS);
     return () => clearInterval(timer);
-  }, [info.reason, info.id, token, onJoined]);
+  }, [final, info.id, token, onJoined]);
 
-  if (info.reason === 'CLOSED') {
+  if (info.removed && !info.canJoin) {
     return (
-      <Notice title={info.title} text="Lớp đã bắt đầu bầu chọn nên QR đã đóng. Giơ tay báo người tổ chức để được thêm vào lớp.">
+      <Notice
+        title="Bạn đã bị xoá khỏi lớp"
+        text={
+          info.status === 'ENDED'
+            ? `Người tổ chức đã xoá bạn khỏi lớp “${info.title}”. Lớp đã kết thúc.`
+            : `Người tổ chức đã xoá bạn khỏi lớp “${info.title}” nên quét lại QR cũng không vào được. Nếu nhầm, giơ tay báo người tổ chức để được thêm lại — trang sẽ tự mở khi bạn được thêm.`
+        }
+      />
+    );
+  }
+  if (info.reason === 'CLOSED') {
+    if (info.status === 'ENDED') {
+      return (
+        <Notice
+          title={info.title}
+          text={
+            info.votingAt
+              ? 'Lớp đã kết thúc — không vào lớp này được nữa.'
+              : 'Người tổ chức đã đóng lớp trước khi bầu — lớp này không có bầu chọn.'
+          }
+        />
+      );
+    }
+    if (info.lateAddsLeft <= 0) {
+      return (
+        <Notice
+          title={info.title}
+          text="Lớp đang bầu chọn và đã đủ 3 người được thêm muộn — người tổ chức không thêm được ai nữa."
+        />
+      );
+    }
+    return (
+      <Notice
+        title={info.title}
+        text={`Lớp đang bầu chọn nên QR đã đóng. Giơ tay báo người tổ chức để được thêm vào lớp (còn ${info.lateAddsLeft} chỗ cho người đến muộn).`}
+      >
         <div className="mt-5 flex items-center justify-center gap-2 text-[15px] text-[#8A6410] dark:text-[#F4B63D]">
           <span className="h-2 w-2 animate-pulse rounded-full bg-[#F4B63D]" /> Trang sẽ tự mở phiếu khi bạn được thêm
         </div>
@@ -179,7 +243,13 @@ function JoinStep({
     );
   }
   if (info.reason === 'HOST') {
-    return <Notice title={info.title} text="Bạn là người tổ chức lớp này nên không điểm danh vào lớp của mình." />;
+    return (
+      <Notice title={info.title} text="Bạn là người tổ chức lớp này nên không điểm danh vào lớp của mình.">
+        <Link href={`/dashboard/tools/class-vote/host/${info.id}`} className={cn(PRIMARY_BTN, 'mt-5')}>
+          Mở bảng điều khiển lớp
+        </Link>
+      </Notice>
+    );
   }
   if (info.reason === 'BAD_TOKEN') {
     return <Notice title={info.title} text="Mã này đã hết hạn — quét lại mã đang chiếu trên màn hình." />;
@@ -202,12 +272,30 @@ function JoinStep({
         title="Bạn đang ở một lớp khác"
         text={`Bạn đã điểm danh lớp “${busyIn.title}” (${busyIn.ownerName}) và chưa bầu. Mỗi lúc chỉ ở được một lớp.`}
       >
-        <button type="button" disabled={leaving} onClick={switchHere} className={cn(PRIMARY_BTN, 'mt-5')}>
+        <button type="button" disabled={leaving} onClick={() => setConfirmSwitch(true)} className={cn(PRIMARY_BTN, 'mt-5')}>
           {leaving && <Loader2 className="h-5 w-5 animate-spin" />} Rời lớp kia và vào lớp “{info.title}”
         </button>
-        <Link href={`/dashboard/class-vote/${busyIn.id}`} className="mt-4 block text-[15px] text-[#6B7280] underline">
+        {/* replace, không push: link QR lớp này (có mã) không được nằm lại trong lịch sử — bấm Back sau đó
+            sẽ mở lại link và tự điểm danh vào lớp mình vừa từ chối. Nút an toàn đủ to, không phải dòng chữ nhỏ. */}
+        <button
+          type="button"
+          onClick={() => router.replace(`/dashboard/class-vote/${busyIn.id}`)}
+          className="mt-3 flex min-h-12 w-full items-center justify-center rounded-[16px] border border-[#D6DAE1] px-4 text-[16px] font-medium text-[#111827] dark:border-white/[0.09] dark:text-gray-100"
+        >
           Không, quay lại lớp “{busyIn.title}”
-        </Link>
+        </button>
+        <ConfirmDialog
+          open={confirmSwitch}
+          danger
+          title={`Rời lớp “${busyIn.title}”?`}
+          description="Bạn chưa bầu ở lớp đó. Nếu lớp đó đang bầu chọn thì QR đã đóng — rời rồi chỉ người tổ chức thêm lại được (tính vào 3 lượt thêm muộn)."
+          confirmLabel="Rời lớp kia"
+          onConfirm={() => {
+            setConfirmSwitch(false);
+            switchHere();
+          }}
+          onCancel={() => setConfirmSwitch(false)}
+        />
       </Notice>
     );
   }
@@ -218,6 +306,12 @@ function JoinStep({
     : allOptions;
   return (
     <div className="space-y-4">
+      <Link
+        href={LIST_PATH}
+        className="-ml-2 inline-flex min-h-11 items-center gap-1 px-2 text-[14px] text-[#6B7280] hover:text-[#111827] dark:text-gray-400 dark:hover:text-white"
+      >
+        <ArrowLeft className="h-4 w-4" /> Danh sách lớp
+      </Link>
       <div>
         <div className="text-[14px] text-[#6B7280]">Điểm danh · {info.title}</div>
         <h1 className="mt-1 text-[24px] font-bold leading-tight text-[#111827] dark:text-white">
@@ -283,13 +377,32 @@ function ClassView({ classId }: { classId: string }) {
   const [stop, setStop] = useState(false);
   const fetcher = useCallback((signal: AbortSignal) => fetchMyView(classId, signal), [classId]);
   const { data: view, error, offline, runAction } = usePoll<VoteMyView>(fetcher, stop);
-  const [selected, setSelected] = useState<string[]>([]);
+  // Lựa chọn giữ qua tải lại trang (mất mạng lúc nộp rồi tải lại thì không phải chọn lại).
+  const draftKey = `vote-draft:${classId}`;
+  const [selected, setSelected] = useState<string[]>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(draftKey) ?? '[]');
+    } catch {
+      return [];
+    }
+  });
   const [confirm, setConfirm] = useState<'submit' | 'blank' | 'leave' | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Lỗi gửi phiếu ở lại trên màn tới khi gửi được — toast tự tắt thì chỉ còn banner "đang thử lại",
+  // dễ tưởng phiếu đang được tự gửi lại.
+  const [submitError, setSubmitError] = useState('');
 
   useEffect(() => {
     setStop(!!view && view.status === 'ENDED' && !!view.results);
   }, [view]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify(selected));
+    } catch {
+      /* bỏ qua */
+    }
+  }, [draftKey, selected]);
 
   const toggle = (team: string) =>
     setSelected((prev) =>
@@ -304,19 +417,52 @@ function ClassView({ classId }: { classId: string }) {
       if (what === 'leave') {
         await leaveClass(classId);
         toast.success('Đã rời lớp');
-        router.push('/dashboard/tools/class-vote');
+        router.push(LIST_PATH);
         return;
       }
+      setSubmitError('');
       await runAction(() => submitBallot(classId, what === 'blank' ? [] : selected));
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {
+        /* bỏ qua */
+      }
     } catch (err) {
-      toast.error(voteApiError(err, 'Chưa gửi được — kiểm tra mạng rồi bấm lại. Lựa chọn của bạn vẫn còn.'));
+      const msg = voteApiError(err, 'Phiếu CHƯA được gửi — kiểm tra mạng rồi bấm Nộp phiếu lại. Lựa chọn của bạn vẫn còn.');
+      setSubmitError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
   if (!view) {
-    return error ? (
+    if (!error) return <Spinner text="Đang tải lớp..." />;
+    const ended = /đã kết thúc/i.test(error);
+    if (/đã xoá bạn/i.test(error)) {
+      return (
+        <Notice
+          title="Bạn đã bị xoá khỏi lớp"
+          text={
+            ended
+              ? 'Người tổ chức đã xoá bạn khỏi danh sách lớp này. Lớp đã kết thúc.'
+              : 'Người tổ chức đã xoá bạn khỏi danh sách lớp này (thường do điểm danh nhầm lớp). Nếu nhầm, giơ tay báo người tổ chức để được thêm lại — trang sẽ tự mở lại khi bạn được thêm.'
+          }
+        />
+      );
+    }
+    if (ended) {
+      return <Notice title="Lớp đã kết thúc" text="Bạn không tham gia lớp này nên không có phiếu hay kết quả để xem." />;
+    }
+    if (/đang bầu chọn/i.test(error)) {
+      return (
+        <Notice
+          title="Lớp đang bầu chọn"
+          text="QR đã đóng nên bạn không tự vào được nữa. Giơ tay báo người tổ chức để được thêm vào lớp — trang sẽ tự mở phiếu khi bạn được thêm."
+        />
+      );
+    }
+    return (
       <Notice
         title={/không tìm thấy/i.test(error) ? 'Không tìm thấy lớp' : 'Bạn không ở trong lớp này'}
         text={
@@ -325,30 +471,47 @@ function ClassView({ classId }: { classId: string }) {
             : 'Quét mã QR người tổ chức đang chiếu để điểm danh. Nếu lớp đã bắt đầu bầu, giơ tay báo người tổ chức.'
         }
       />
-    ) : (
-      <Spinner text="Đang tải lớp..." />
     );
   }
 
   const voted = !!view.me.votedAt;
   const mine = view.candidates.filter((c) => c.isMine);
   const others = view.candidates.filter((c) => !c.isMine);
+  // "Tối đa 3" khi chỉ có 2 team để bầu là sai — giới hạn theo số team thật sự chọn được.
+  const maxChoices = Math.min(MAX_CHOICES, others.length);
   const canLeave = !voted && view.status !== 'ENDED';
   // Người đến muộn: team của họ không có trên phiếu (đã chốt trước khi họ vào) — nói rõ để khỏi thắc mắc.
   const myTeamOffBallot = view.status === 'VOTING' && !!view.me.teamName && mine.length === 0;
 
+  // Lớp đã đóng trước khi bầu (người tổ chức kết thúc lúc còn điểm danh).
+  const closedWithoutVoting = view.status === 'ENDED' && view.candidateTeams.length === 0;
+  // Đã xong việc ở lớp này (bầu xong / lớp kết thúc): mời về danh sách hoặc quét lớp khác.
+  const finished = voted || view.status === 'ENDED';
+
   return (
     <div className="space-y-4">
+      {/* Trang này không có header dashboard → luôn để một đường ra. */}
       <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 truncate text-[15px] text-[#6B7280] dark:text-gray-400">
-          <b className="font-semibold text-[#111827] dark:text-white">{view.title}</b> · {view.me.teamName ?? 'chưa có team'}
-        </div>
-        {/* Rời lớp để ở góc trên, xa nút Nộp phiếu / Bỏ phiếu trắng — tránh bấm nhầm. */}
+        <Link
+          href={LIST_PATH}
+          className="-ml-2 inline-flex min-h-11 items-center gap-1 px-2 text-[14px] text-[#6B7280] hover:text-[#111827] dark:text-gray-400 dark:hover:text-white"
+        >
+          <ArrowLeft className="h-4 w-4" /> Danh sách lớp
+        </Link>
+        {/* Rời lớp: góc trên, xa nút Nộp phiếu / Bỏ phiếu trắng và tách khỏi tên lớp; đủ to cho ngón tay. */}
         {canLeave && view.status === 'VOTING' && (
-          <button type="button" onClick={() => setConfirm('leave')} className="shrink-0 text-[13px] text-[#9CA3AF] underline">
+          <button
+            type="button"
+            onClick={() => setConfirm('leave')}
+            className="min-h-11 shrink-0 rounded-[12px] border border-[#E8EBEF] px-4 text-[14px] text-[#6B7280] dark:border-white/[0.08] dark:text-gray-400"
+          >
             Rời lớp
           </button>
         )}
+      </div>
+      {/* Tên lớp xuống dòng (không cắt) — hai lớp cùng phần đầu tên vẫn phân biệt được. */}
+      <div className="text-[15px] leading-snug text-[#6B7280] [overflow-wrap:anywhere] dark:text-gray-400">
+        <b className="font-semibold text-[#111827] dark:text-white">{view.title}</b> · {view.me.teamName ?? 'chưa có team'}
       </div>
       {offline && (
         <div className="flex items-center gap-2 rounded-[14px] bg-[#FFF8E7] px-4 py-2.5 text-[14px] text-[#8A6410]">
@@ -370,7 +533,7 @@ function ClassView({ classId }: { classId: string }) {
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#F4B63D]" /> Chờ người tổ chức mở bầu…
           </div>
           <div className="mt-1 text-[14px] text-[#9CA3AF]">Đã có {view.progress.attended} người vào lớp · giữ trang này mở</div>
-          <button type="button" onClick={() => setConfirm('leave')} className="mt-8 text-[14px] text-[#9CA3AF] underline">
+          <button type="button" onClick={() => setConfirm('leave')} className="mt-6 inline-flex min-h-11 items-center px-3 text-[14px] text-[#9CA3AF] underline">
             Quét nhầm lớp? Rời lớp
           </button>
         </div>
@@ -381,12 +544,15 @@ function ClassView({ classId }: { classId: string }) {
           <div>
             <div className="flex items-baseline justify-between">
               <h1 className="text-[24px] font-bold text-[#111827] dark:text-white">Bầu chọn</h1>
-              <span className={cn('text-[16px] font-semibold tabular-nums', selected.length === MAX_CHOICES ? 'text-[#8A6410]' : 'text-[#6B7280]')}>
-                {selected.length}/{MAX_CHOICES}
+              <span className={cn('text-[16px] font-semibold tabular-nums', selected.length === maxChoices ? 'text-[#8A6410]' : 'text-[#6B7280]')}>
+                {selected.length}/{maxChoices}
               </span>
             </div>
             <p className="mt-1 text-[15px] leading-relaxed text-[#6B7280] dark:text-gray-400">
-              Chọn tối đa 3 team bạn thấy xuất sắc nhất (không bắt buộc). Nộp rồi không sửa được.
+              {maxChoices === 1
+                ? 'Chỉ có 1 team để bầu — chọn nếu bạn thấy team đó xuất sắc (không bắt buộc).'
+                : `Chọn tối đa ${maxChoices} team bạn thấy xuất sắc nhất (không bắt buộc).`}{' '}
+              Nộp rồi không sửa được.
             </p>
             {myTeamOffBallot && (
               <p className="mt-3 rounded-[14px] bg-[#F9FAFB] px-4 py-3 text-[14px] leading-relaxed text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
@@ -409,7 +575,7 @@ function ClassView({ classId }: { classId: string }) {
             ))}
             {others.map((c) => {
               const on = selected.includes(c.team);
-              const full = !on && selected.length >= MAX_CHOICES;
+              const full = !on && selected.length >= maxChoices;
               return (
                 <button
                   key={c.team}
@@ -437,6 +603,11 @@ function ClassView({ classId }: { classId: string }) {
             </button>
           </div>
           <BottomBar>
+            {submitError && !submitting && (
+              <div role="alert" className="mb-2 flex items-start gap-2 rounded-[12px] bg-[#FEF2F2] px-3 py-2 text-[14px] leading-snug text-[#B91C1C] dark:bg-[#EF4444]/10 dark:text-[#FCA5A5]">
+                <WifiOff className="mt-0.5 h-4 w-4 shrink-0" /> {submitError}
+              </div>
+            )}
             <button
               type="button"
               disabled={!selected.length || submitting}
@@ -456,7 +627,7 @@ function ClassView({ classId }: { classId: string }) {
           <div className="mt-4 text-[26px] font-bold">Xong rồi!</div>
           <div className="mt-1 text-[17px] text-white/90">
             {view.status === 'ENDED'
-              ? 'Đã khoá phiếu — xem công bố kết quả trên màn chiếu nhé!'
+              ? 'Lớp đã kết thúc. Kết quả sẽ hiện ở đây khi người tổ chức công bố.'
               : 'Phiếu của bạn đã được ghi. Kết quả sẽ hiện ở đây khi người tổ chức công bố.'}
           </div>
           <div className="mx-auto mt-6 max-w-xs rounded-[14px] bg-white/15 px-4 py-3 text-[15px]">
@@ -468,21 +639,45 @@ function ClassView({ classId }: { classId: string }) {
       {!voted && view.status === 'ENDED' && !view.results && (
         <div className={cn(CARD, 'py-8 text-center')}>
           <Hourglass className="mx-auto h-10 w-10 text-[#F4B63D]" />
-          <div className="mt-3 text-[19px] font-semibold text-[#111827] dark:text-white">Đã khoá phiếu</div>
+          <div className="mt-3 text-[19px] font-semibold text-[#111827] dark:text-white">Lớp đã kết thúc</div>
           <div className="mt-1 text-[15px] text-[#6B7280]">
-            Bạn đã không kịp nộp phiếu trong lớp này. Xem công bố kết quả trên màn chiếu nhé!
+            Bạn đã không kịp nộp phiếu trong lớp này. Kết quả sẽ hiện ở đây khi người tổ chức công bố.
           </div>
         </div>
       )}
 
-      {view.status === 'ENDED' && view.results && (
+      {closedWithoutVoting && (
+        <div className={cn(CARD, 'py-8 text-center')}>
+          <div className="text-[19px] font-semibold text-[#111827] dark:text-white">Lớp đã kết thúc</div>
+          <div className="mt-1 text-[15px] text-[#6B7280]">Người tổ chức đã đóng lớp trước khi bầu — lớp này không có bầu chọn.</div>
+        </div>
+      )}
+
+      {view.status === 'ENDED' && view.results && !closedWithoutVoting && (
         <div className={CARD}>
           <h2 className="mb-4 flex items-center gap-2 text-[20px] font-bold text-[#111827] dark:text-white">
             <Trophy className="h-6 w-6 text-[#F4B63D]" /> Kết quả
           </h2>
           {!voted && <p className="mb-3 text-[14px] text-[#9CA3AF]">Bạn không nộp phiếu trong lớp này.</p>}
+          {view.results.length > 0 && !view.results.some((r) => r.prize) && (
+            <p className="mb-3 rounded-[12px] bg-[#F9FAFB] px-3 py-2 text-[14px] text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
+              Không team nào nhận được phiếu (mọi người bỏ phiếu trắng) nên lớp này không có giải.
+            </p>
+          )}
           <ResultsTable rows={view.results} showVotes={false} highlightTeam={view.me.teamName} />
           <LateAddsNote items={view.lateAdds} />
+        </div>
+      )}
+
+      {finished && (
+        <div className="space-y-3 pt-2 text-center">
+          <Link
+            href={LIST_PATH}
+            className="flex h-14 w-full items-center justify-center rounded-[16px] border border-[#D6DAE1] bg-white text-[17px] font-semibold text-[#111827] dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-gray-100"
+          >
+            Về danh sách lớp
+          </Link>
+          <p className="text-[14px] text-[#9CA3AF]">Muốn vào lớp khác? Quét mã QR của lớp đó.</p>
         </div>
       )}
 
@@ -492,7 +687,9 @@ function ClassView({ classId }: { classId: string }) {
         title={confirm === 'leave' ? 'Rời lớp này?' : confirm === 'blank' ? 'Bỏ phiếu trắng?' : 'Nộp phiếu?'}
         description={
           confirm === 'leave'
-            ? 'Bạn sẽ không bầu được trong lớp này nữa (trừ khi quét lại QR lúc còn điểm danh).'
+            ? view.status === 'VOTING'
+              ? 'Bạn sẽ không bầu được trong lớp này nữa — QR đã đóng, chỉ người tổ chức thêm lại được (tính vào 3 lượt thêm muộn).'
+              : 'Bạn sẽ ra khỏi danh sách lớp. Muốn vào lại thì quét lại QR khi lớp còn điểm danh.'
             : confirm === 'blank'
               ? selected.length
                 ? `Bạn đang chọn ${selected.length} team (${selected.join(', ')}) — các lựa chọn này sẽ BỊ BỎ. Bạn không bầu team nào và không sửa lại được.`

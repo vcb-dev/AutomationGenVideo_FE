@@ -13,6 +13,7 @@ import {
   Loader2,
   Maximize2,
   MoreHorizontal,
+  Power,
   Presentation,
   RefreshCw,
   UserPlus,
@@ -67,6 +68,15 @@ export default function VoteHostPage() {
     setStopPoll(!!view && view.status === 'ENDED' && !!view.publishedAt);
   }, [view]);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
+  const cancelPending = useCallback(() => setPending(null), []);
+
   const qrToken = view?.qrToken ?? null;
   useEffect(() => {
     if (!qrToken) {
@@ -95,7 +105,11 @@ export default function VoteHostPage() {
       if (success) toast.success(success);
       return true;
     } catch (err) {
-      toast.error(voteApiError(err, 'Thao tác không thành công'));
+      const msg = voteApiError(err, 'Thao tác không thành công');
+      // Người tổ chức khác vừa bấm cùng thao tác (BE báo "tải lại trang"): runAction đã tải lại màn hình,
+      // nên chỉ báo nhẹ — toast đỏ bảo tải lại trang trong khi màn đã đúng làm người dùng hoang mang.
+      if (/tải lại trang/i.test(msg)) toast('Người tổ chức khác vừa thao tác — màn hình đã cập nhật');
+      else toast.error(msg);
       return false;
     } finally {
       setBusy(false);
@@ -106,7 +120,8 @@ export default function VoteHostPage() {
   const confirmPending = async () => {
     if (pending === 'close') await act(() => closeCheckin(id), 'Đã khoá điểm danh — mọi người bầu được rồi');
     else if (pending === 'end') {
-      if (await act(() => endClass(id), 'Đã khoá phiếu')) setShowDetails(false);
+      const msg = view?.status === 'CHECKIN' ? 'Đã đóng lớp (không bầu)' : 'Đã kết thúc lớp';
+      if (await act(() => endClass(id), msg)) setShowDetails(false);
     } else if (pending === 'publish') await act(() => publishResults(id), 'Đã công bố cho học viên');
     else if (pending && 'remove' in pending) {
       await act(() => removeAttendee(id, pending.remove.id), `Đã xoá ${pending.remove.fullName} khỏi danh sách`);
@@ -133,6 +148,7 @@ export default function VoteHostPage() {
   }
 
   const manage = view.canManage;
+  const hasPrizes = !!view.results?.some((r) => r.prize);
   const unconfirmed = view.attendees.filter((a) => a.selfDeclared);
   const teamCount = new Set(view.attendees.map((a) => a.teamName ?? '')).size;
   // Chặn sẵn ở nút (kèm lý do) thay vì để bấm rồi mới báo lỗi.
@@ -153,7 +169,12 @@ export default function VoteHostPage() {
             onClick: () => setPending('close'),
           }
         : view.status === 'VOTING'
-          ? { label: 'Khoá phiếu', hint: 'Khoá xong mới công bố — học viên chưa thấy kết quả', blocked: false, onClick: () => setPending('end') }
+          ? {
+              label: 'Kết thúc lớp',
+              hint: 'Dừng bầu, ra kết quả. Học viên chỉ thấy kết quả khi bạn trình chiếu / công bố',
+              blocked: false,
+              onClick: () => setPending('end'),
+            }
           : null;
 
   return (
@@ -173,7 +194,8 @@ export default function VoteHostPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* ml-auto: khi xuống dòng trên điện thoại vẫn bám mép phải → menu ⋯ (neo right-0) không tràn mép trái. */}
+        <div className="ml-auto flex items-center gap-2">
           {offline && (
             <span className="flex items-center gap-1.5 rounded-full bg-[#FFF8E7] px-3 py-1.5 text-[13px] text-[#8A6410]">
               <WifiOff className="h-3.5 w-3.5" /> Mất kết nối — đang thử lại
@@ -184,7 +206,8 @@ export default function VoteHostPage() {
               <Maximize2 className="h-4 w-4" /> Chiếu
             </ActionButton>
           )}
-          {manage && (
+          {/* Lớp đã kết thúc không còn thao tác nào trong menu → không hiện nút ⋯ (mở ra ô trống). */}
+          {manage && view.status !== 'ENDED' && (
             <div className="relative">
               <ActionButton variant="secondary" className="!px-3" aria-label="Thêm thao tác" onClick={() => setMenuOpen((o) => !o)}>
                 <MoreHorizontal className="h-5 w-5" />
@@ -223,6 +246,15 @@ export default function VoteHostPage() {
                         }}
                       />
                     )}
+                    <MenuItem
+                      icon={<Power className="h-4 w-4" />}
+                      label={view.status === 'CHECKIN' ? 'Đóng lớp (không bầu)' : 'Kết thúc lớp'}
+                      danger
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setPending('end');
+                      }}
+                    />
                   </div>
                 </>
               )}
@@ -277,16 +309,37 @@ export default function VoteHostPage() {
                 <div className="mb-2 text-[14px] font-semibold text-[#8A6410] dark:text-[#F4B63D]">
                   Chờ xác nhận team ({unconfirmed.length}) — phải xác nhận trước khi bắt đầu bầu
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="space-y-2">
                   {unconfirmed.map((a) => (
-                    <button
+                    <div
                       key={a.id}
-                      type="button"
-                      onClick={() => setDialog({ person: a })}
-                      className="rounded-full border border-[#F4B63D]/50 bg-white px-3 py-1.5 text-[14px] text-[#111827] hover:border-[#F4B63D] dark:bg-white/[0.04] dark:text-gray-100"
+                      className="flex flex-wrap items-center gap-2 rounded-[12px] bg-white px-3 py-2 dark:bg-white/[0.04]"
                     >
-                      {a.fullName} · {a.teamName}
-                    </button>
+                      <span className="min-w-0 flex-1 text-[14px] text-[#111827] [overflow-wrap:anywhere] dark:text-gray-100">
+                        <b className="font-semibold">{a.fullName}</b> tự chọn <b className="font-semibold">{a.teamName}</b>
+                      </span>
+                      {manage && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy || !a.teamName}
+                            onClick={() =>
+                              a.teamName && act(() => updateAttendeeTeam(id, a.id, a.teamName!), `Đã xác nhận ${a.fullName}: ${a.teamName}`)
+                            }
+                            className="h-9 rounded-[10px] bg-[#F4B63D] px-3 text-[13px] font-semibold text-[#111827] hover:bg-[#E9A616] disabled:opacity-50"
+                          >
+                            Xác nhận
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDialog({ person: a })}
+                            className="h-9 rounded-[10px] border border-[#D6DAE1] px-3 text-[13px] font-medium text-[#374151] hover:border-[#C3C9D2] dark:border-white/[0.09] dark:text-gray-300"
+                          >
+                            Đổi team / xoá
+                          </button>
+                        </>
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>
@@ -312,7 +365,7 @@ export default function VoteHostPage() {
               />
             </div>
             <p className="mt-3 text-[14px] text-[#6B7280] dark:text-gray-400">
-              Chỉ hiện tổng số — không ai thấy ai đã/chưa bầu. Số phiếu từng team giữ kín tới khi khoá phiếu.
+              Chỉ hiện tổng số — không ai thấy ai đã/chưa bầu. Số phiếu từng team giữ kín tới khi kết thúc lớp.
             </p>
             <div className="mt-5 text-[12px] font-semibold uppercase tracking-[0.04em] text-[#6B7280] dark:text-gray-400">
               Team trên phiếu ({view.candidateTeams.length})
@@ -350,28 +403,43 @@ export default function VoteHostPage() {
         <div className="space-y-5">
           <section className={cn(cardClass, 'flex flex-wrap items-center gap-5')}>
             <div className="min-w-0 flex-1">
-              <h2 className={cardTitleClass}>Đã khoá phiếu</h2>
+              <h2 className={cardTitleClass}>Đã kết thúc lớp</h2>
               <p className="mt-1 text-[15px] text-[#6B7280] dark:text-gray-400">
-                {view.progress.voted}/{view.progress.attended} người đã bầu ·{' '}
-                {view.publishedAt ? (
-                  <b className="font-semibold text-[#111827] dark:text-white">Học viên đã thấy kết quả</b>
+                {view.candidateTeams.length === 0 ? (
+                  'Lớp đã đóng trước khi bắt đầu bầu — không có kết quả.'
                 ) : (
-                  'Điện thoại học viên đang chờ công bố'
+                  <>
+                    {view.progress.voted}/{view.progress.attended} người đã bầu ·{' '}
+                    {/* results null = người chỉ xem (MANAGER lớp người khác) chưa được thấy kết quả — không kết luận gì. */}
+                    {view.results && !hasPrizes && 'không team nào nhận phiếu nên không có giải · '}
+                    {!view.results && 'kết quả hiện cho bạn sau khi người tổ chức công bố · '}
+                    {view.publishedAt ? (
+                      <b className="font-semibold text-[#111827] dark:text-white">Học viên đã thấy kết quả</b>
+                    ) : (
+                      'Điện thoại học viên đang chờ công bố'
+                    )}
+                  </>
                 )}
               </p>
             </div>
-            {view.results && view.results.some((r) => r.prize) && (
-              <ActionButton onClick={() => setPresenting(true)}>
-                <Presentation className="h-4 w-4" /> Trình chiếu kết quả
-              </ActionButton>
+            {hasPrizes && (
+              <div className="flex flex-col items-start gap-1">
+                <ActionButton onClick={() => setPresenting(true)}>
+                  <Presentation className="h-4 w-4" /> Trình chiếu kết quả
+                </ActionButton>
+                {/* Trình chiếu chỉ chạy trên chính thiết bị bấm nút — nói rõ để không bấm trên điện thoại. */}
+                <span className="text-[12px] text-[#9CA3AF]">Hiện trên màn hình này — bấm trên máy nối máy chiếu</span>
+              </div>
             )}
             {manage && !view.publishedAt && (
-              <ActionButton variant="secondary" onClick={() => setPending('publish')}>
-                Công bố ngay
+              // Không team nào có giải (vd toàn phiếu trắng) thì không có gì để trình chiếu — công bố là nút chính.
+              <ActionButton variant={hasPrizes ? 'secondary' : 'primary'} onClick={() => setPending('publish')}>
+                {hasPrizes ? 'Công bố ngay' : 'Công bố kết quả'}
               </ActionButton>
             )}
           </section>
 
+          {view.candidateTeams.length > 0 && view.results && (
           <section className={cardClass}>
             <button
               type="button"
@@ -393,6 +461,7 @@ export default function VoteHostPage() {
               </div>
             )}
           </section>
+          )}
         </div>
       )}
 
@@ -406,6 +475,17 @@ export default function VoteHostPage() {
           >
             {primary.hint}
           </span>
+          {/* Đóng lớp khi chưa bầu (mở nhầm / buổi huỷ): để ngay cạnh, khỏi phải đoán mở menu ⋯. */}
+          {view.status === 'CHECKIN' && (
+            <ActionButton
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setPending('end')}
+              className="w-full !text-[#DC2626] sm:w-auto"
+            >
+              Đóng lớp (không bầu)
+            </ActionButton>
+          )}
           <ActionButton disabled={busy || primary.blocked} onClick={primary.onClick} className="w-full sm:w-auto">
             {primary.label}
           </ActionButton>
@@ -421,6 +501,14 @@ export default function VoteHostPage() {
             setProjecting(false);
             primary?.onClick();
           }}
+          onPresent={
+            view.status === 'ENDED' && hasPrizes
+              ? () => {
+                  setProjecting(false);
+                  setPresenting(true);
+                }
+              : undefined
+          }
           onClose={() => setProjecting(false)}
         />
       )}
@@ -431,7 +519,9 @@ export default function VoteHostPage() {
           rows={view.results}
           prizeNames={view.prizeNames}
           onClose={() => setPresenting(false)}
-          onFinished={manage && !view.publishedAt ? onPresentationFinished : undefined}
+          // Chỉ tự công bố khi trình chiếu trên màn lớn (máy chiếu). Bấm trên điện thoại thì máy chiếu không
+          // hiện gì — tự công bố lúc đó là lộ kết quả cho học viên trước khi cả lớp được xem.
+          onFinished={manage && !view.publishedAt && window.innerWidth >= 1024 ? onPresentationFinished : undefined}
         />
       )}
 
@@ -456,31 +546,51 @@ export default function VoteHostPage() {
       )}
 
       <ConfirmDialog
-        open={pending !== null && !busy}
-        danger={!!pending && typeof pending === 'object'}
+        // Giữ hộp thoại (nút bị khoá) trong lúc đang chạy: double-click không rơi xuống danh sách bên dưới.
+        open={pending !== null}
+        busy={busy}
+        danger={(!!pending && typeof pending === 'object') || (pending === 'end' && view.status === 'CHECKIN')}
         title={
           pending === 'close'
             ? 'Bắt đầu bầu chọn?'
             : pending === 'end'
-              ? 'Khoá phiếu?'
+              ? view.status === 'CHECKIN'
+                ? 'Đóng lớp mà không bầu?'
+                : 'Kết thúc lớp?'
               : pending === 'publish'
-                ? 'Công bố ngay, không trình chiếu?'
+                ? hasPrizes
+                  ? 'Công bố ngay, không trình chiếu?'
+                  : 'Công bố kết quả?'
                 : 'Xoá khỏi danh sách?'
         }
         description={
           pending === 'close'
             ? `Khoá danh sách ${view.progress.attended} người — không ai tự quét QR vào được nữa. Các team có mặt lên phiếu bầu.`
             : pending === 'end'
-              ? `Đã bầu ${view.progress.voted}/${view.progress.attended}. Khoá xong không ai bầu được nữa. Học viên chỉ thấy kết quả sau khi bạn công bố.`
+              ? view.status === 'CHECKIN'
+                ? `Lớp chưa bắt đầu bầu (${view.progress.attended} người đã điểm danh). Đóng bây giờ thì lớp kết thúc hẳn, không có bầu chọn và không có kết quả — dùng khi mở nhầm hoặc buổi bị huỷ.`
+                : `Đã bầu ${view.progress.voted}/${view.progress.attended}. Kết thúc là khoá phiếu, không ai bầu được nữa. Học viên chỉ thấy kết quả sau khi bạn trình chiếu / công bố.`
               : pending === 'publish'
-                ? 'Điện thoại học viên sẽ hiện ngay thứ hạng và giải.'
+                ? hasPrizes
+                  ? 'Điện thoại học viên sẽ hiện ngay thứ hạng và giải.'
+                  : 'Không team nào nhận phiếu nên không có giải và không có màn trình chiếu. Điện thoại học viên sẽ hiện kết quả này ngay.'
                 : pending && typeof pending === 'object'
                   ? `${pending.remove.fullName} sẽ bị xoá khỏi lớp (vd không có mặt mà vẫn quét được QR).`
                   : ''
         }
-        confirmLabel={pending === 'close' ? 'Bắt đầu bầu' : pending === 'end' ? 'Khoá phiếu' : pending === 'publish' ? 'Công bố' : 'Xoá'}
+        confirmLabel={
+          pending === 'close'
+            ? 'Bắt đầu bầu'
+            : pending === 'end'
+              ? view.status === 'CHECKIN'
+                ? 'Đóng lớp'
+                : 'Kết thúc lớp'
+              : pending === 'publish'
+                ? 'Công bố'
+                : 'Xoá'
+        }
         onConfirm={confirmPending}
-        onCancel={() => setPending(null)}
+        onCancel={cancelPending}
       />
     </Shell>
   );
@@ -502,14 +612,27 @@ function BackLink() {
   );
 }
 
-function MenuItem({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+function MenuItem({
+  icon,
+  label,
+  onClick,
+  danger,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[14px] text-[#111827] hover:bg-[#F9FAFB] dark:text-gray-200 dark:hover:bg-white/[0.04]"
+      className={cn(
+        'flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[14px] hover:bg-[#F9FAFB] dark:hover:bg-white/[0.04]',
+        danger ? 'border-t border-[#F1F3F6] text-[#DC2626] dark:border-white/[0.06]' : 'text-[#111827] dark:text-gray-200',
+      )}
     >
-      <span className="text-[#6B7280]">{icon}</span>
+      <span className={danger ? 'text-[#DC2626]' : 'text-[#6B7280]'}>{icon}</span>
       {label}
     </button>
   );
