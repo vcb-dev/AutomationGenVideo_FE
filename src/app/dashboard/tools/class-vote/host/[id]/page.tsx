@@ -49,7 +49,7 @@ const QR_OPTIONS = { width: 720, margin: 1, color: { dark: '#0B0E14', light: '#f
 
 type HostRound = VoteHostView['rounds'][number];
 type Pending =
-  | { kind: 'endRound' }
+  | { kind: 'endRound'; roundId: string | null }
   | { kind: 'end' }
   | { kind: 'publish'; round: HostRound }
   | { kind: 'publishAward'; award: VoteHostAward }
@@ -81,7 +81,13 @@ export default function VoteHostPage() {
 
   // Lớp đã kết thúc và mọi vòng đã công bố: không còn gì thay đổi, thôi hỏi lại.
   useEffect(() => {
-    setStopPoll(!!view && view.status === 'ENDED' && view.rounds.every((r) => r.publishedAt));
+    setStopPoll(
+      !!view &&
+        view.status === 'ENDED' &&
+        (view.mode === 'AWARDS'
+          ? view.awards.every((a) => a.publishedAt || a.status === 'PENDING')
+          : view.rounds.every((r) => r.publishedAt)),
+    );
   }, [view]);
 
   useEffect(() => {
@@ -106,7 +112,7 @@ export default function VoteHostPage() {
       setAwardToOpen(null);
       toast('Người tổ chức khác vừa mở bầu — màn hình đã cập nhật');
     }
-    if (pending?.kind === 'endRound' && !liveOpenRoundId) {
+    if (pending?.kind === 'endRound' && pending.roundId !== liveOpenRoundId) {
       setPending(null);
       toast('Người tổ chức khác vừa chốt phiếu — màn hình đã cập nhật');
     }
@@ -154,7 +160,7 @@ export default function VoteHostPage() {
 
   const confirmPending = async () => {
     if (!pending) return;
-    if (pending.kind === 'endRound') await act(() => endRound(id), 'Đã kết thúc vòng — xem kết quả bên dưới');
+    if (pending.kind === 'endRound') await act(() => endRound(id, pending.roundId ?? undefined), 'Đã kết thúc vòng — xem kết quả bên dưới');
     else if (pending.kind === 'end') {
       await act(() => endClass(id), view?.status === 'CHECKIN' ? 'Đã đóng lớp (không bầu)' : 'Đã kết thúc lớp');
     } else if (pending.kind === 'publish') {
@@ -215,6 +221,11 @@ export default function VoteHostPage() {
   const awardsGiven = awards.filter((a) => a.status === 'AWARDED');
   const awardsLeft = awards.filter((a) => a.status === 'PENDING' || a.status === 'OPEN' || a.status === 'TIE' || a.status === 'NO_VOTES');
   const allAwardsDone = awardsMode && awards.length > 0 && awardsLeft.length === 0;
+  // Ghi nhớ ĐÚNG giải lúc bấm — không để hộp tự đổi sang giải khác khi màn hình hỏi lại BE.
+  const openAwardDialog = (awardId: string | null) => {
+    setAwardToOpen(awardId);
+    setDialog('round');
+  };
   const awardPrimary =
     !manage || !awardsMode || view.status === 'ENDED'
       ? null
@@ -223,14 +234,14 @@ export default function VoteHostPage() {
             label: `Bắt đầu: ${nextAward?.title ?? 'giải đầu tiên'}`,
             hint: startBlocker ?? 'Danh sách sẽ khoá — người đến sau phải được thêm tay',
             blocked: !!startBlocker || !nextAward,
-            onClick: () => setDialog('round'),
+            onClick: () => openAwardDialog(nextAward?.id ?? null),
           }
         : openRound
           ? {
               label: `Chốt phiếu: ${openRound.title}`,
               hint: 'Khoá phiếu giải này. Có đội thắng rõ thì trao luôn; hoà thì bạn chọn cách xử lý',
               blocked: false,
-              onClick: () => setPending({ kind: 'endRound' }),
+              onClick: () => setPending({ kind: 'endRound', roundId: openRound?.id ?? null }),
             }
           : decisionAward
             ? {
@@ -244,7 +255,7 @@ export default function VoteHostPage() {
                   label: `Mở bầu: ${nextAward.title}`,
                   hint: `Đã trao ${awardsGiven.length}/${awards.length} giải — học viên tự thấy phiếu, không phải quét lại QR`,
                   blocked: false,
-                  onClick: () => setDialog('round'),
+                  onClick: () => openAwardDialog(nextAward.id),
                 }
               : {
                   label: 'Kết thúc lớp',
@@ -269,7 +280,7 @@ export default function VoteHostPage() {
                 label: `Kết thúc ${openRound.title}`,
                 hint: 'Khoá phiếu vòng này và ra kết quả vòng — lớp vẫn mở cho vòng sau',
                 blocked: false,
-                onClick: () => setPending({ kind: 'endRound' }),
+                onClick: () => setPending({ kind: 'endRound', roundId: openRound?.id ?? null }),
               }
             : {
                 label: `Mở vòng ${nextNumber}`,
@@ -475,7 +486,7 @@ export default function VoteHostPage() {
               <h2 className={cardTitleClass}>{openRound.title} · đang bầu</h2>
               <div className="mt-4 text-[64px] font-bold leading-none tracking-[-0.03em]">
                 <span className="text-[#F4B63D]">{openRound.voted}</span>
-                <span className="text-[32px] text-[#9CA3AF]"> / {view.progress.attended}</span>
+                <span className="text-[32px] text-[#9CA3AF]"> / {openRound.attended}</span>
               </div>
               <div className="mt-4 h-3 overflow-hidden rounded-full bg-[#F3F4F6] dark:bg-white/[0.06]">
                 <div
@@ -713,7 +724,7 @@ export default function VoteHostPage() {
         />
       )}
 
-      {presentingRound?.results && (
+      {!awardsMode && presentingRound?.results && (
         <ResultsPresentation
           title={`${view.title} · ${presentingRound.title}`}
           rows={presentingRound.results}
@@ -731,11 +742,14 @@ export default function VoteHostPage() {
 
       {dialog === 'add' && <AddPersonDialog view={view} onClose={() => setDialog(null)} onAdded={() => refresh()} />}
       {dialog === 'cohosts' && <CoHostsDialog view={view} onClose={() => setDialog(null)} onSaved={() => refresh()} />}
-      {dialog === 'round' && (
+      {/* Trao giải: giải được chọn không còn "chưa bầu" (người khác vừa mở) → không hiện hộp nữa. */}
+      {dialog === 'round' && (!awardsMode || awards.some((a) => a.id === awardToOpen && a.status === 'PENDING')) && (
         <OpenRoundDialog
+          // key theo giải: đổi giải thì dựng lại hộp (ô tên giải không giữ tên của giải cũ).
+          key={awardToOpen ?? 'next-round'}
           view={view}
           number={nextNumber}
-          award={awardsMode ? awards.find((a) => a.id === awardToOpen) ?? nextAward : null}
+          award={awardsMode ? awards.find((a) => a.id === awardToOpen && a.status === 'PENDING') ?? null : null}
           onClose={() => {
             setDialog(null);
             setAwardToOpen(null);
@@ -792,7 +806,7 @@ function confirmTitle(p: Pending, view: VoteHostView): string {
 
 function confirmDescription(p: Pending, view: VoteHostView, openRound: HostRound | null): string {
   if (!p) return '';
-  const voted = openRound ? `${openRound.title}: đã bầu ${openRound.voted}/${view.progress.attended}. ` : '';
+  const voted = openRound ? `${openRound.title}: đã bầu ${openRound.voted}/${openRound.attended}. ` : '';
   if (p.kind === 'endRound') {
     return view.mode === 'AWARDS'
       ? `${voted}Khoá phiếu giải này. Một đội nhiều phiếu nhất thì trao luôn; hoà thì bạn chọn bầu lại hoặc trao đồng giải (màn chiếu chưa hiện gì).`
@@ -811,7 +825,7 @@ function confirmDescription(p: Pending, view: VoteHostView, openRound: HostRound
         ? `Còn ${left.length} giải chưa trao (${left.map((a) => a.title).join(', ')}) — kết thúc bây giờ thì ${openRound ? 'giải đang bầu được chốt luôn, ' : ''}các giải chưa bầu sẽ không được trao. Các giải đã trao được công bố cho học viên.`
         : 'Đã trao hết các giải. Kết thúc lớp sẽ công bố bảng tổng kết cho mọi học viên.';
     }
-    return `${openRound ? `${openRound.title} đang mở sẽ kết thúc luôn (đã bầu ${openRound.voted}/${view.progress.attended}). ` : ''}Kết thúc lớp là đóng hẳn buổi — không mở thêm vòng nào nữa. Học viên chỉ thấy kết quả từng vòng sau khi bạn trình chiếu / công bố.`;
+    return `${openRound ? `${openRound.title} đang mở sẽ kết thúc luôn (đã bầu ${openRound.voted}/${openRound.attended}). ` : ''}Kết thúc lớp là đóng hẳn buổi — không mở thêm vòng nào nữa. Học viên chỉ thấy kết quả từng vòng sau khi bạn trình chiếu / công bố.`;
   }
   if (p.kind === 'publish') {
     return roundHasPrizes(p.round)
@@ -920,6 +934,7 @@ const AWARD_STATUS_LABEL: Record<VoteHostAward['status'], string> = {
   NO_VOTES: 'Không có phiếu — cần xử lý',
   AWARDED: 'Đã trao',
   NOT_AWARDED: 'Không trao',
+  WAITING: 'Chờ công bố',
 };
 
 /** Một giải (trao giải theo hạng mục): trạng thái, xử lý hoà, trình chiếu / công bố đội thắng, chi tiết phiếu. */

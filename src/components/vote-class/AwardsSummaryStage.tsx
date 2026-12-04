@@ -33,7 +33,7 @@ export function AwardsSummaryStage({ title, awards, onClose }: { title: string; 
 
   const many = awards.length > 4;
   const stage = (
-    <div className="fixed inset-0 z-[9999] flex flex-col bg-[#0B0E14] text-white">
+    <div role="dialog" aria-modal="true" aria-label={`Tổng kết: ${given.length} giải đã trao`} className="fixed inset-0 z-[9999] flex flex-col bg-[#0B0E14] text-white">
       <div className="flex items-center justify-between gap-4 px-8 py-6">
         <div className="min-w-0">
           <div className="truncate text-[20px] font-semibold text-white/60">{title}</div>

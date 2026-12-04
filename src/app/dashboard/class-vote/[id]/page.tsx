@@ -514,7 +514,12 @@ function ClassView({ classId }: { classId: string }) {
   const current = view.currentRound;
   const currentView = current ? view.rounds.find((r) => r.id === current.id) ?? null : null;
   const votedCurrent = !!currentView?.myVoted;
-  const lastRound = view.rounds.length ? view.rounds[view.rounds.length - 1] : null;
+  // Vòng mở gần nhất theo lúc mở (vòng bầu lại của giải 1 có số lớn hơn giải 2 mở sau đó).
+  const lastRound =
+    view.rounds
+      .filter((r) => r.openedAt)
+      .sort((a, b) => (a.openedAt! < b.openedAt! ? -1 : 1))
+      .pop() ?? null;
   const mine = view.candidates.filter((c) => c.isMine);
   const others = view.candidates.filter((c) => !c.isMine);
   // "Tối đa 3" khi chỉ có 2 team để bầu là sai — giới hạn theo số team thật sự chọn được.

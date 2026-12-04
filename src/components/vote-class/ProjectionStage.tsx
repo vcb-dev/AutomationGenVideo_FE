@@ -55,9 +55,16 @@ export function ProjectionStage({
 
   const { attended } = view.progress;
   const openRound = view.rounds.find((r) => r.id === view.openRoundId) ?? null;
-  const lastRound = view.rounds.length ? view.rounds[view.rounds.length - 1] : null;
+  // Vòng mở gần nhất (theo lúc mở) — không lấy giải đặt sẵn chưa mở ở cuối danh sách.
+  const lastRound =
+    view.rounds
+      .filter((r) => r.openedAt)
+      .sort((a, b) => (a.openedAt! < b.openedAt! ? -1 : 1))
+      .pop() ?? null;
+  const awards = view.mode === 'AWARDS';
   const voted = openRound?.voted ?? 0;
-  const pct = attended ? Math.round((voted / attended) * 100) : 0;
+  const roundAttended = openRound?.attended ?? attended;
+  const pct = roundAttended ? Math.round((voted / roundAttended) * 100) : 0;
 
   // Gắn thẳng vào <body> để phủ kín cả thanh menu dashboard (xem ResultsPresentation).
   if (typeof document === 'undefined') return null;
@@ -89,13 +96,13 @@ export function ProjectionStage({
         // tiếp tục bảo cả lớp "mở điện thoại để bầu".
         <div className="flex flex-1 flex-col items-center justify-center text-center">
           <div className="text-[clamp(56px,7vw,104px)] font-bold tracking-[-0.02em]">
-            {!lastRound ? 'Lớp đã đóng' : `Đã kết thúc ${lastRound.title}`}
+            {!lastRound ? 'Lớp đã đóng' : `${awards ? 'Đã chốt phiếu' : 'Đã kết thúc'} ${lastRound.title}`}
           </div>
           <div className="mt-5 text-[30px] text-white/55">
             {!lastRound
               ? 'Lớp này không có bầu chọn'
-              : `${lastRound.voted} / ${attended} người đã bầu · ${
-                  view.status === 'ENDED' ? 'lớp đã kết thúc' : 'chờ vòng tiếp theo'
+              : `${lastRound.voted} / ${lastRound.attended} người đã bầu · ${
+                  view.status === 'ENDED' ? 'lớp đã kết thúc' : awards ? 'chờ giải tiếp theo' : 'chờ vòng tiếp theo'
                 }`}
           </div>
           {onPresent && (
@@ -112,7 +119,7 @@ export function ProjectionStage({
         <div className="flex flex-1 flex-col items-center justify-center">
           <div className="text-[clamp(96px,14vw,200px)] font-bold leading-none tracking-[-0.03em]">
             <span className="text-[#F4B63D]">{voted}</span>
-            <span className="text-white/30"> / {attended}</span>
+            <span className="text-white/30"> / {roundAttended}</span>
           </div>
           <div className="mt-4 text-[34px] text-white/55">đã bầu · {openRound.title}</div>
           <div className="mt-10 h-4 w-[60vw] overflow-hidden rounded-full bg-white/10">

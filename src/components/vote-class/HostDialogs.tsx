@@ -387,6 +387,7 @@ export function OpenRoundDialog({
             <button
               key={t}
               type="button"
+              aria-pressed={on}
               onClick={() => toggle(t)}
               className={cn(
                 'flex min-h-11 w-full items-center justify-between rounded-[12px] border px-3.5 text-left text-[15px] transition-colors',

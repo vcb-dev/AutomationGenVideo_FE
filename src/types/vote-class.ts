@@ -9,7 +9,8 @@ export type VoteClassMode = 'RANKED' | 'AWARDS';
  * Trạng thái một giải (góc người tổ chức): PENDING chưa mở · OPEN đang bầu (giải gốc hoặc bầu lại) · TIE hoà phiếu,
  * chờ người tổ chức chọn · NO_VOTES không ai nhận phiếu · AWARDED đã trao · NOT_AWARDED chọn không trao.
  */
-export type VoteAwardStatus = 'PENDING' | 'OPEN' | 'TIE' | 'NO_VOTES' | 'AWARDED' | 'NOT_AWARDED';
+export type VoteAwardStatus = 'PENDING' | 'OPEN' | 'TIE' | 'NO_VOTES' | 'AWARDED' | 'NOT_AWARDED' | 'WAITING';
+// WAITING: chỉ người chỉ xem (MANAGER lớp người khác) nhận — giải đã chốt mà chưa công bố (không lộ hoà / đội thắng).
 
 export interface VoteHostAward {
   id: string;

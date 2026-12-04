@@ -100,8 +100,9 @@ export function openRound(classId: string, input: { roundId?: string; title?: st
 }
 
 /** Kết thúc vòng đang mở: khoá phiếu vòng đó, ra kết quả (chưa công bố). */
-export function endRound(classId: string) {
-  return apiClient.post<{ roundId: string; number: number }>(`${BASE}/${classId}/rounds/current/end`);
+export function endRound(classId: string, roundId?: string) {
+  // roundId = vòng lúc mở hộp xác nhận — người tổ chức khác đã sang vòng mới thì BE từ chối (không kết thúc nhầm).
+  return apiClient.post<{ roundId: string; number: number }>(`${BASE}/${classId}/rounds/current/end`, { roundId });
 }
 
 /** Kết thúc lớp — đóng hẳn buổi (vòng đang mở cũng kết thúc). */
