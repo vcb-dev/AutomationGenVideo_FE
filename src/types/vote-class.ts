@@ -12,12 +12,28 @@ export interface VoteClassListItem {
   attendeeCount: number;
   /** Mình điều khiển được lớp này (người tạo / đồng tổ chức / ADMIN). */
   canManage: boolean;
-  /** Đã kết thúc khi chưa từng mở bầu (đóng lớp không bầu — không có kết quả). */
+  /** Số vòng đã mở. */
+  roundCount: number;
+  /** Vòng đang mở; null = chưa mở vòng / đang nghỉ giữa các vòng / đã kết thúc. */
+  openRound: { number: number; title: string } | null;
+  /** Đã kết thúc khi chưa từng mở vòng nào (đóng lớp không bầu — không có kết quả). */
   withoutVoting: boolean;
-  /** Người tổ chức đã công bố kết quả. */
+  /** Mọi vòng đã kết thúc đều đã công bố. */
   published: boolean;
-  /** Phiếu của mình: null = mình không điểm danh lớp này. */
+  /** Mình đã bầu vòng đang mở chưa: null = mình không điểm danh lớp này / không có vòng mở. */
   myVoted: boolean | null;
+}
+
+/** Một vòng bầu trong lớp — mỗi vòng có team trên phiếu, phiếu và giải riêng. */
+export interface VoteRoundSummary {
+  id: string;
+  number: number;
+  title: string;
+  candidateTeams: string[];
+  openedAt: string;
+  /** null = đang mở. */
+  endedAt: string | null;
+  publishedAt: string | null;
 }
 
 export interface VoteClassList {
@@ -97,6 +113,13 @@ export interface VoteHostView extends VoteClassSummary {
   lateAddsLeft: number | null;
   /** Danh sách team để xác nhận team người tự khai — rỗng khi không cần. */
   teamOptions: string[];
+  /** Team chọn được cho vòng mới (team của người đang có mặt). */
+  presentTeams: string[];
+  /** Mọi vòng theo thứ tự; `results` null khi vòng chưa kết thúc / người chỉ xem chưa được thấy. */
+  rounds: Array<VoteRoundSummary & { voted: number; results: VoteResultRow[] | null }>;
+  /** Vòng đang mở (null = chưa mở / nghỉ giữa vòng / đã kết thúc). */
+  openRoundId: string | null;
+  /** Kết quả vòng gần nhất. */
   results: VoteResultRow[] | null;
 }
 
@@ -142,14 +165,21 @@ export interface VoteMyView extends VoteClassSummary {
   me: {
     teamName: string | null;
     blockedTeams: string[];
+    /** Đã nộp phiếu ở vòng gần nhất. */
     votedAt: string | null;
     /** Tự chọn team, đang chờ người tổ chức xác nhận. */
     teamPending: boolean;
   };
+  /** Vòng đang mở để bầu; null = chưa mở / nghỉ giữa các vòng / lớp đã kết thúc. */
+  currentRound: VoteRoundSummary | null;
+  /** Team trên phiếu của vòng gần nhất. */
   candidates: Array<{ team: string; isMine: boolean }>;
+  /** Lựa chọn của mình ở vòng gần nhất. */
   myChoices: string[];
   progress: VoteProgress;
+  /** Mọi vòng; `results` chỉ có khi vòng đó đã được công bố (thứ hạng, không số phiếu). */
+  rounds: Array<VoteRoundSummary & { myVoted: boolean; myChoices: string[]; results: VoteResultRow[] | null }>;
   lateAdds: VoteLateAdd[];
-  /** null tới khi người tổ chức công bố. */
+  /** Kết quả vòng gần nhất — null tới khi vòng đó được công bố. */
   results: VoteResultRow[] | null;
 }

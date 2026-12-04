@@ -102,7 +102,8 @@ export default function VoteClassListPage() {
                   Đang diễn ra
                 </h2>
                 {live.map((c) => {
-                  const mine = tab === 'attended' ? myLiveStatus(c) : null;
+                  const mine = tab === 'attended' ? myLiveStatus(c) : hostLiveStatus(c);
+                  const urgent = tab === 'attended' && !!(mine as { urgent?: boolean } | null)?.urgent;
                   return (
                     <Link
                       key={c.id}
@@ -110,7 +111,7 @@ export default function VoteClassListPage() {
                       className={cn(
                         cardClass,
                         'block !p-5 transition-all hover:-translate-y-0.5 hover:border-[#F4B63D]/60',
-                        mine?.urgent && 'border-[#F4B63D]',
+                        urgent && 'border-[#F4B63D]',
                       )}
                     >
                       {/* Tên lớp xuống dòng (không cắt "B2 Kỹ n…") — trên điện thoại tên là thứ phân biệt các lớp. */}
@@ -131,7 +132,7 @@ export default function VoteClassListPage() {
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                         {mine ? <Chip tone={mine.tone}>{mine.label}</Chip> : <span />}
                         <span className="flex items-center gap-1 text-[14px] font-semibold text-[#8A6410] dark:text-[#F4B63D]">
-                          {tab === 'attended' ? (mine?.urgent ? 'Bầu ngay' : 'Mở') : c.canManage ? 'Bảng điều khiển' : 'Xem'}
+                          {tab === 'attended' ? (urgent ? 'Bầu ngay' : 'Mở') : c.canManage ? 'Bảng điều khiển' : 'Xem'}
                           <ArrowRight className="h-4 w-4" />
                         </span>
                       </div>
@@ -176,9 +177,6 @@ export default function VoteClassListPage() {
                               </div>
                               <div className="mt-2 flex flex-wrap gap-1.5">
                                 <Chip tone={outcome.tone}>{outcome.label}</Chip>
-                                {tab === 'attended' && c.myVoted !== null && !c.withoutVoting && (
-                                  <Chip tone="muted">{c.myVoted ? 'Bạn đã bầu' : 'Bạn không bầu'}</Chip>
-                                )}
                               </div>
                             </div>
                             <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[#9CA3AF]" />
@@ -218,16 +216,25 @@ function Chip({ tone, children }: { tone: ChipTone; children: React.ReactNode })
 
 /** Lớp đang mở mình đã tham gia: mình cần làm gì? */
 function myLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone; urgent: boolean } {
-  if (c.status === 'CHECKIN') return { label: 'Đã điểm danh · chờ mở bầu', tone: 'muted', urgent: false };
-  if (c.myVoted) return { label: 'Bạn đã bầu · chờ kết quả', tone: 'green', urgent: false };
-  return { label: 'Đang mở bầu — bạn chưa bầu', tone: 'gold', urgent: true };
+  if (c.status === 'CHECKIN') return { label: 'Đã điểm danh · chờ mở vòng 1', tone: 'muted', urgent: false };
+  if (!c.openRound) return { label: 'Đang nghỉ giữa các vòng', tone: 'muted', urgent: false };
+  if (c.myVoted) return { label: `Đã bầu ${c.openRound.title} · chờ vòng sau`, tone: 'green', urgent: false };
+  return { label: `${c.openRound.title} đang mở — bạn chưa bầu`, tone: 'gold', urgent: true };
+}
+
+/** Lớp mình tổ chức đang ở bước nào (vòng nào đang bầu). */
+function hostLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone } | null {
+  if (c.status === 'CHECKIN') return { label: 'Đang điểm danh', tone: 'muted' };
+  if (c.openRound) return { label: `${c.openRound.title} đang bầu`, tone: 'gold' };
+  return { label: `Nghỉ sau vòng ${c.roundCount}`, tone: 'muted' };
 }
 
 /** Lớp đã kết thúc ra sao: có kết quả / chờ công bố / đóng không bầu. */
 function pastOutcome(c: VoteClassListItem): { label: string; tone: ChipTone } {
   if (c.withoutVoting) return { label: 'Đóng lớp, không bầu', tone: 'muted' };
-  if (c.published) return { label: 'Có kết quả', tone: 'green' };
-  return { label: 'Chờ công bố kết quả', tone: 'gold' };
+  const rounds = c.roundCount > 1 ? ` · ${c.roundCount} vòng` : '';
+  if (c.published) return { label: `Có kết quả${rounds}`, tone: 'green' };
+  return { label: `Chờ công bố kết quả${rounds}`, tone: 'gold' };
 }
 
 function CreateClassDialog({ onClose }: { onClose: () => void }) {

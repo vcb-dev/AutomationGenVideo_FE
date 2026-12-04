@@ -53,7 +53,10 @@ export function ProjectionStage({
     };
   }, [onClose]);
 
-  const { attended, voted } = view.progress;
+  const { attended } = view.progress;
+  const openRound = view.rounds.find((r) => r.id === view.openRoundId) ?? null;
+  const lastRound = view.rounds.length ? view.rounds[view.rounds.length - 1] : null;
+  const voted = openRound?.voted ?? 0;
   const pct = attended ? Math.round((voted / attended) * 100) : 0;
 
   // Gắn thẳng vào <body> để phủ kín cả thanh menu dashboard (xem ResultsPresentation).
@@ -81,16 +84,19 @@ export function ProjectionStage({
             <div className="mt-2 text-[20px] text-white/40">Đăng nhập tài khoản của bạn</div>
           </div>
         </div>
-      ) : view.status === 'ENDED' ? (
-        // Lớp vừa kết thúc / bị đóng từ thiết bị khác: máy chiếu không được tiếp tục bảo cả lớp "mở điện thoại để bầu".
+      ) : !openRound ? (
+        // Vòng vừa kết thúc / nghỉ giữa vòng / lớp kết thúc (kể cả do thiết bị khác bấm): máy chiếu không được
+        // tiếp tục bảo cả lớp "mở điện thoại để bầu".
         <div className="flex flex-1 flex-col items-center justify-center text-center">
           <div className="text-[clamp(56px,7vw,104px)] font-bold tracking-[-0.02em]">
-            {view.candidateTeams.length === 0 ? 'Lớp đã đóng' : 'Đã kết thúc bầu chọn'}
+            {!lastRound ? 'Lớp đã đóng' : `Đã kết thúc ${lastRound.title}`}
           </div>
           <div className="mt-5 text-[30px] text-white/55">
-            {view.candidateTeams.length === 0
+            {!lastRound
               ? 'Lớp này không có bầu chọn'
-              : `${view.progress.voted} / ${view.progress.attended} người đã bầu · kết quả sắp được công bố`}
+              : `${lastRound.voted} / ${attended} người đã bầu · ${
+                  view.status === 'ENDED' ? 'lớp đã kết thúc' : 'chờ vòng tiếp theo'
+                }`}
           </div>
           {onPresent && (
             <button
@@ -108,7 +114,7 @@ export function ProjectionStage({
             <span className="text-[#F4B63D]">{voted}</span>
             <span className="text-white/30"> / {attended}</span>
           </div>
-          <div className="mt-4 text-[34px] text-white/55">đã bầu</div>
+          <div className="mt-4 text-[34px] text-white/55">đã bầu · {openRound.title}</div>
           <div className="mt-10 h-4 w-[60vw] overflow-hidden rounded-full bg-white/10">
             <div className="h-full rounded-full bg-[#F4B63D] transition-all duration-700" style={{ width: `${pct}%` }} />
           </div>

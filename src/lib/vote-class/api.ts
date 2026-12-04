@@ -81,20 +81,32 @@ export function buildClassUrl(origin: string, classId: string): string {
   return `${origin}/dashboard/class-vote/${classId}`;
 }
 
-export function closeCheckin(classId: string) {
-  return apiClient.post<{ candidateTeams: string[] }>(`${BASE}/${classId}/close-checkin`);
+/**
+ * Mở vòng bầu (còn điểm danh thì đóng QR luôn). `teams` rỗng = mọi team có mặt; `title` rỗng = "Vòng N".
+ */
+export function openRound(classId: string, input: { title?: string; teams?: string[] }) {
+  return apiClient.post<{ roundId: string; number: number; title: string; candidateTeams: string[] }>(
+    `${BASE}/${classId}/rounds`,
+    input,
+  );
 }
 
+/** Kết thúc vòng đang mở: khoá phiếu vòng đó, ra kết quả (chưa công bố). */
+export function endRound(classId: string) {
+  return apiClient.post<{ roundId: string; number: number }>(`${BASE}/${classId}/rounds/current/end`);
+}
+
+/** Kết thúc lớp — đóng hẳn buổi (vòng đang mở cũng kết thúc). */
 export function endClass(classId: string) {
   return apiClient.post(`${BASE}/${classId}/end`);
 }
 
-/** Công bố kết quả cho học viên (trình chiếu xong / bấm công bố). */
-export function publishResults(classId: string) {
-  return apiClient.post(`${BASE}/${classId}/publish`);
+/** Công bố kết quả một vòng cho học viên (trình chiếu xong / bấm công bố). */
+export function publishRound(classId: string, roundId: string) {
+  return apiClient.post(`${BASE}/${classId}/rounds/${roundId}/publish`);
 }
 
-/** Học viên tự rời lớp khi chưa bầu. */
+/** Học viên tự rời lớp (phiếu đã nộp ở các vòng trước vẫn giữ). */
 export function leaveClass(classId: string) {
   return apiClient.post(`${BASE}/${classId}/leave`);
 }
@@ -113,8 +125,9 @@ export async function fetchMyView(classId: string, signal?: AbortSignal): Promis
   return data;
 }
 
-export function submitBallot(classId: string, teams: string[]) {
-  return apiClient.post<{ teams: string[] }>(`${BASE}/${classId}/ballot`, { teams });
+/** Nộp phiếu cho vòng `roundId` (vòng đang hiện trên màn) — BE từ chối nếu vòng đã đổi. */
+export function submitBallot(classId: string, teams: string[], roundId?: string) {
+  return apiClient.post<{ teams: string[] }>(`${BASE}/${classId}/ballot`, { teams, roundId });
 }
 
 /** Mỗi lần màn hình hỏi lại trạng thái (điểm danh / tiến độ bầu). */

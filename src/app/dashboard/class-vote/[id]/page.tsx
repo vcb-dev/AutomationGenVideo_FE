@@ -371,38 +371,50 @@ function BottomBar({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Sau khi điểm danh: chờ mở bầu → bầu → xong → chờ công bố → kết quả. */
+/** Sau khi điểm danh: chờ mở vòng → bầu vòng → chờ vòng sau → … → lớp kết thúc; kết quả từng vòng khi công bố. */
 function ClassView({ classId }: { classId: string }) {
   const router = useRouter();
   const [stop, setStop] = useState(false);
   const fetcher = useCallback((signal: AbortSignal) => fetchMyView(classId, signal), [classId]);
   const { data: view, error, offline, runAction } = usePoll<VoteMyView>(fetcher, stop);
-  // Lựa chọn giữ qua tải lại trang (mất mạng lúc nộp rồi tải lại thì không phải chọn lại).
-  const draftKey = `vote-draft:${classId}`;
-  const [selected, setSelected] = useState<string[]>(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem(draftKey) ?? '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [selected, setSelected] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<'submit' | 'blank' | 'leave' | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Lỗi gửi phiếu ở lại trên màn tới khi gửi được — toast tự tắt thì chỉ còn banner "đang thử lại",
   // dễ tưởng phiếu đang được tự gửi lại.
   const [submitError, setSubmitError] = useState('');
 
-  useEffect(() => {
-    setStop(!!view && view.status === 'ENDED' && !!view.results);
-  }, [view]);
+  const currentRoundId = view?.currentRound?.id ?? null;
+  // Lựa chọn giữ qua tải lại trang, theo từng vòng (mất mạng lúc nộp rồi tải lại thì không phải chọn lại;
+  // sang vòng mới thì bắt đầu phiếu trống).
+  const draftKey = currentRoundId ? `vote-draft:${classId}:${currentRoundId}` : null;
 
   useEffect(() => {
+    setSubmitError('');
+    if (!draftKey) {
+      setSelected([]);
+      return;
+    }
+    try {
+      setSelected(JSON.parse(sessionStorage.getItem(draftKey) ?? '[]'));
+    } catch {
+      setSelected([]);
+    }
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!draftKey) return;
     try {
       sessionStorage.setItem(draftKey, JSON.stringify(selected));
     } catch {
       /* bỏ qua */
     }
   }, [draftKey, selected]);
+
+  // Lớp kết thúc và mọi vòng đã công bố: không còn gì thay đổi, thôi hỏi lại.
+  useEffect(() => {
+    setStop(!!view && view.status === 'ENDED' && view.rounds.every((r) => r.results));
+  }, [view]);
 
   const toggle = (team: string) =>
     setSelected((prev) =>
@@ -421,11 +433,13 @@ function ClassView({ classId }: { classId: string }) {
         return;
       }
       setSubmitError('');
-      await runAction(() => submitBallot(classId, what === 'blank' ? [] : selected));
-      try {
-        sessionStorage.removeItem(draftKey);
-      } catch {
-        /* bỏ qua */
+      await runAction(() => submitBallot(classId, what === 'blank' ? [] : selected, currentRoundId ?? undefined));
+      if (draftKey) {
+        try {
+          sessionStorage.removeItem(draftKey);
+        } catch {
+          /* bỏ qua */
+        }
       }
     } catch (err) {
       const msg = voteApiError(err, 'Phiếu CHƯA được gửi — kiểm tra mạng rồi bấm Nộp phiếu lại. Lựa chọn của bạn vẫn còn.');
@@ -474,19 +488,21 @@ function ClassView({ classId }: { classId: string }) {
     );
   }
 
-  const voted = !!view.me.votedAt;
+  const current = view.currentRound;
+  const currentView = current ? view.rounds.find((r) => r.id === current.id) ?? null : null;
+  const votedCurrent = !!currentView?.myVoted;
+  const lastRound = view.rounds.length ? view.rounds[view.rounds.length - 1] : null;
   const mine = view.candidates.filter((c) => c.isMine);
   const others = view.candidates.filter((c) => !c.isMine);
   // "Tối đa 3" khi chỉ có 2 team để bầu là sai — giới hạn theo số team thật sự chọn được.
   const maxChoices = Math.min(MAX_CHOICES, others.length);
-  const canLeave = !voted && view.status !== 'ENDED';
-  // Người đến muộn: team của họ không có trên phiếu (đã chốt trước khi họ vào) — nói rõ để khỏi thắc mắc.
-  const myTeamOffBallot = view.status === 'VOTING' && !!view.me.teamName && mine.length === 0;
-
+  const canLeave = view.status !== 'ENDED';
+  // Team của mình không có trên phiếu vòng này (người tổ chức không chọn / vào muộn) — nói rõ để khỏi thắc mắc.
+  const myTeamOffBallot = !!current && !!view.me.teamName && mine.length === 0;
   // Lớp đã đóng trước khi bầu (người tổ chức kết thúc lúc còn điểm danh).
-  const closedWithoutVoting = view.status === 'ENDED' && view.candidateTeams.length === 0;
-  // Đã xong việc ở lớp này (bầu xong / lớp kết thúc): mời về danh sách hoặc quét lớp khác.
-  const finished = voted || view.status === 'ENDED';
+  const closedWithoutVoting = view.status === 'ENDED' && view.rounds.length === 0;
+  // Các vòng đã kết thúc, mới nhất trước — có kết quả (đã công bố) hoặc đang chờ công bố.
+  const endedRounds = view.rounds.filter((r) => r.endedAt).slice().reverse();
 
   return (
     <div className="space-y-4">
@@ -530,34 +546,37 @@ function ClassView({ classId }: { classId: string }) {
             </div>
           )}
           <div className="mt-8 flex items-center justify-center gap-2 text-[16px] text-[#111827] dark:text-gray-200">
-            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#F4B63D]" /> Chờ người tổ chức mở bầu…
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#F4B63D]" /> Chờ người tổ chức mở vòng bầu…
           </div>
-          <div className="mt-1 text-[14px] text-[#9CA3AF]">Đã có {view.progress.attended} người vào lớp · giữ trang này mở</div>
+          <div className="mt-1 text-[14px] text-[#9CA3AF]">
+            Đã có {view.progress.attended} người vào lớp · giữ trang này mở, các vòng bầu sẽ tự hiện
+          </div>
           <button type="button" onClick={() => setConfirm('leave')} className="mt-6 inline-flex min-h-11 items-center px-3 text-[14px] text-[#9CA3AF] underline">
             Quét nhầm lớp? Rời lớp
           </button>
         </div>
       )}
 
-      {view.status === 'VOTING' && !voted && (
+      {current && !votedCurrent && (
         <>
           <div>
-            <div className="flex items-baseline justify-between">
-              <h1 className="text-[24px] font-bold text-[#111827] dark:text-white">Bầu chọn</h1>
-              <span className={cn('text-[16px] font-semibold tabular-nums', selected.length === maxChoices ? 'text-[#8A6410]' : 'text-[#6B7280]')}>
+            <div className="flex items-baseline justify-between gap-3">
+              <h1 className="min-w-0 text-[24px] font-bold leading-tight text-[#111827] [overflow-wrap:anywhere] dark:text-white">
+                {current.title}
+              </h1>
+              <span className={cn('shrink-0 text-[16px] font-semibold tabular-nums', selected.length === maxChoices ? 'text-[#8A6410]' : 'text-[#6B7280]')}>
                 {selected.length}/{maxChoices}
               </span>
             </div>
             <p className="mt-1 text-[15px] leading-relaxed text-[#6B7280] dark:text-gray-400">
               {maxChoices === 1
                 ? 'Chỉ có 1 team để bầu — chọn nếu bạn thấy team đó xuất sắc (không bắt buộc).'
-                : `Chọn tối đa ${maxChoices} team bạn thấy xuất sắc nhất (không bắt buộc).`}{' '}
+                : `Chọn tối đa ${maxChoices} team bạn thấy xuất sắc nhất ở vòng này (không bắt buộc).`}{' '}
               Nộp rồi không sửa được.
             </p>
             {myTeamOffBallot && (
               <p className="mt-3 rounded-[14px] bg-[#F9FAFB] px-4 py-3 text-[14px] leading-relaxed text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
-                {view.me.teamName} không có trên phiếu vì danh sách team đã chốt trước khi bạn vào lớp. Bạn vẫn bầu được các
-                team khác; tên bạn sẽ hiện ở mục “Thêm muộn” trên kết quả.
+                {view.me.teamName} không có trên phiếu vòng này. Bạn vẫn bầu được các team khác.
               </p>
             )}
           </div>
@@ -621,28 +640,29 @@ function ClassView({ classId }: { classId: string }) {
         </>
       )}
 
-      {voted && !(view.status === 'ENDED' && view.results) && (
-        <div className="rounded-[24px] bg-[#22C55E] px-6 py-12 text-center text-white">
-          <CheckCircle2 className="mx-auto h-16 w-16" strokeWidth={2.2} />
-          <div className="mt-4 text-[26px] font-bold">Xong rồi!</div>
-          <div className="mt-1 text-[17px] text-white/90">
-            {view.status === 'ENDED'
-              ? 'Lớp đã kết thúc. Kết quả sẽ hiện ở đây khi người tổ chức công bố.'
-              : 'Phiếu của bạn đã được ghi. Kết quả sẽ hiện ở đây khi người tổ chức công bố.'}
+      {current && votedCurrent && (
+        <div className="rounded-[24px] bg-[#22C55E] px-6 py-10 text-center text-white">
+          <CheckCircle2 className="mx-auto h-14 w-14" strokeWidth={2.2} />
+          <div className="mt-3 text-[24px] font-bold [overflow-wrap:anywhere]">Đã bầu {current.title}</div>
+          <div className="mt-1 text-[16px] text-white/90">
+            Bạn vẫn ở trong lớp — giữ trang này mở, vòng tiếp theo sẽ tự hiện. Kết quả vòng này hiện khi người tổ chức công bố.
           </div>
-          <div className="mx-auto mt-6 max-w-xs rounded-[14px] bg-white/15 px-4 py-3 text-[15px]">
-            {view.myChoices.length ? `Bạn đã bầu: ${view.myChoices.join(', ')}` : 'Bạn đã bỏ phiếu trắng'}
+          <div className="mx-auto mt-5 max-w-xs rounded-[14px] bg-white/15 px-4 py-3 text-[15px]">
+            {currentView?.myChoices.length ? `Bạn đã bầu: ${currentView.myChoices.join(', ')}` : 'Bạn đã bỏ phiếu trắng'}
           </div>
         </div>
       )}
 
-      {!voted && view.status === 'ENDED' && !view.results && (
+      {view.status === 'VOTING' && !current && (
         <div className={cn(CARD, 'py-8 text-center')}>
           <Hourglass className="mx-auto h-10 w-10 text-[#F4B63D]" />
-          <div className="mt-3 text-[19px] font-semibold text-[#111827] dark:text-white">Lớp đã kết thúc</div>
-          <div className="mt-1 text-[15px] text-[#6B7280]">
-            Bạn đã không kịp nộp phiếu trong lớp này. Kết quả sẽ hiện ở đây khi người tổ chức công bố.
+          <div className="mt-3 text-[19px] font-semibold text-[#111827] [overflow-wrap:anywhere] dark:text-white">
+            {lastRound ? `${lastRound.title} đã kết thúc` : 'Chờ vòng bầu'}
           </div>
+          <div className="mt-2 flex items-center justify-center gap-2 text-[15px] text-[#6B7280]">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#F4B63D]" /> Chờ người tổ chức mở vòng tiếp theo…
+          </div>
+          <div className="mt-1 text-[13px] text-[#9CA3AF]">Giữ trang này mở — phiếu vòng mới sẽ tự hiện.</div>
         </div>
       )}
 
@@ -653,23 +673,51 @@ function ClassView({ classId }: { classId: string }) {
         </div>
       )}
 
-      {view.status === 'ENDED' && view.results && !closedWithoutVoting && (
-        <div className={CARD}>
-          <h2 className="mb-4 flex items-center gap-2 text-[20px] font-bold text-[#111827] dark:text-white">
-            <Trophy className="h-6 w-6 text-[#F4B63D]" /> Kết quả
-          </h2>
-          {!voted && <p className="mb-3 text-[14px] text-[#9CA3AF]">Bạn không nộp phiếu trong lớp này.</p>}
-          {view.results.length > 0 && !view.results.some((r) => r.prize) && (
-            <p className="mb-3 rounded-[12px] bg-[#F9FAFB] px-3 py-2 text-[14px] text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
-              Không team nào nhận được phiếu (mọi người bỏ phiếu trắng) nên lớp này không có giải.
-            </p>
-          )}
-          <ResultsTable rows={view.results} showVotes={false} highlightTeam={view.me.teamName} />
+      {view.status === 'ENDED' && !closedWithoutVoting && (
+        <div className={cn(CARD, 'py-6 text-center')}>
+          <div className="text-[19px] font-semibold text-[#111827] dark:text-white">Lớp đã kết thúc</div>
+          <div className="mt-1 text-[15px] text-[#6B7280]">
+            {view.rounds.length} vòng bầu.{' '}
+            {view.rounds.every((r) => r.results) ? 'Kết quả từng vòng ở bên dưới.' : 'Vòng nào được công bố sẽ hiện kết quả ở bên dưới.'}
+          </div>
+        </div>
+      )}
+
+      {endedRounds.length > 0 && (
+        <div className="space-y-3">
+          {endedRounds.map((r) => (
+            <div key={r.id} className={CARD}>
+              <h2 className="flex items-center gap-2 text-[18px] font-bold text-[#111827] [overflow-wrap:anywhere] dark:text-white">
+                <Trophy className="h-5 w-5 shrink-0 text-[#F4B63D]" /> Kết quả {r.title}
+              </h2>
+              <p className="mt-1 text-[13px] text-[#9CA3AF]">
+                {r.myVoted
+                  ? r.myChoices.length
+                    ? `Bạn đã bầu: ${r.myChoices.join(', ')}`
+                    : 'Bạn đã bỏ phiếu trắng'
+                  : 'Bạn không nộp phiếu ở vòng này'}
+              </p>
+              {!r.results ? (
+                <div className="mt-3 flex items-center gap-2 rounded-[12px] bg-[#F9FAFB] px-3 py-2.5 text-[14px] text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
+                  <Hourglass className="h-4 w-4 text-[#F4B63D]" /> Chờ người tổ chức công bố kết quả vòng này
+                </div>
+              ) : (
+                <div className="mt-3">
+                  {r.results.length > 0 && !r.results.some((x) => x.prize) && (
+                    <p className="mb-3 rounded-[12px] bg-[#F9FAFB] px-3 py-2 text-[14px] text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
+                      Không team nào nhận được phiếu (mọi người bỏ phiếu trắng) nên vòng này không có giải.
+                    </p>
+                  )}
+                  <ResultsTable rows={r.results} showVotes={false} highlightTeam={view.me.teamName} />
+                </div>
+              )}
+            </div>
+          ))}
           <LateAddsNote items={view.lateAdds} />
         </div>
       )}
 
-      {finished && (
+      {view.status === 'ENDED' && (
         <div className="space-y-3 pt-2 text-center">
           <Link
             href={LIST_PATH}
@@ -688,13 +736,13 @@ function ClassView({ classId }: { classId: string }) {
         description={
           confirm === 'leave'
             ? view.status === 'VOTING'
-              ? 'Bạn sẽ không bầu được trong lớp này nữa — QR đã đóng, chỉ người tổ chức thêm lại được (tính vào 3 lượt thêm muộn).'
+              ? 'Bạn sẽ không bầu được các vòng sau nữa — QR đã đóng, chỉ người tổ chức thêm lại được (tính vào 3 lượt thêm muộn). Phiếu đã nộp ở các vòng trước vẫn được tính.'
               : 'Bạn sẽ ra khỏi danh sách lớp. Muốn vào lại thì quét lại QR khi lớp còn điểm danh.'
             : confirm === 'blank'
               ? selected.length
-                ? `Bạn đang chọn ${selected.length} team (${selected.join(', ')}) — các lựa chọn này sẽ BỊ BỎ. Bạn không bầu team nào và không sửa lại được.`
-                : 'Bạn không bầu team nào. Nộp rồi không sửa được.'
-              : `Bạn bầu cho: ${selected.join(', ')}. Nộp rồi không sửa được.`
+                ? `Bạn đang chọn ${selected.length} team (${selected.join(', ')}) — các lựa chọn này sẽ BỊ BỎ. Bạn không bầu team nào ở vòng này và không sửa lại được.`
+                : 'Bạn không bầu team nào ở vòng này. Nộp rồi không sửa được.'
+              : `${current?.title ?? 'Vòng này'}: bạn bầu cho ${selected.join(', ')}. Nộp rồi không sửa được.`
         }
         confirmLabel={confirm === 'leave' ? 'Rời lớp' : confirm === 'blank' ? 'Nộp phiếu trắng' : 'Nộp phiếu'}
         onConfirm={doConfirm}
