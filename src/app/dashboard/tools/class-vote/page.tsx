@@ -12,16 +12,7 @@ import type { VoteClassList, VoteClassListItem } from '@/types/vote-class';
 import { canHostVote, formatDateTime, StatusBadge } from '@/components/vote-class/shared';
 import { ActionButton } from '@/components/lucky-spin/ActionButton';
 import { SegToggle } from '@/components/lucky-spin/SegToggle';
-import {
-  cardClass,
-  fieldLabelClass,
-  inputClass,
-  mutedClass,
-  pageTitleClass,
-  tdClass,
-  thClass,
-  trClass,
-} from '@/components/lucky-spin/styles';
+import { cardClass, fieldLabelClass, inputClass, mutedClass, pageTitleClass } from '@/components/lucky-spin/styles';
 
 type Tab = 'hosted' | 'attended' | 'all';
 const DEFAULT_PRIZES = ['Giải Nhất', 'Giải Nhì', 'Giải Ba', 'Giải Khuyến khích'];
@@ -110,71 +101,94 @@ export default function VoteClassListPage() {
                 <h2 className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#6B7280] dark:text-gray-400">
                   Đang diễn ra
                 </h2>
-                {live.map((c) => (
-                  <Link
-                    key={c.id}
-                    href={hrefFor(c)}
-                    className={cn(
-                      cardClass,
-                      'flex flex-wrap items-center gap-4 !p-5 transition-all hover:-translate-y-0.5 hover:border-[#F4B63D]/60',
-                    )}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[18px] font-semibold text-[#111827] dark:text-white">{c.title}</div>
-                      <div className="mt-0.5 text-[13px] text-[#6B7280] dark:text-gray-400">
-                        {c.ownerName} · {formatDateTime(c.createdAt)}
+                {live.map((c) => {
+                  const mine = tab === 'attended' ? myLiveStatus(c) : null;
+                  return (
+                    <Link
+                      key={c.id}
+                      href={hrefFor(c)}
+                      className={cn(
+                        cardClass,
+                        'block !p-5 transition-all hover:-translate-y-0.5 hover:border-[#F4B63D]/60',
+                        mine?.urgent && 'border-[#F4B63D]',
+                      )}
+                    >
+                      {/* Tên lớp xuống dòng (không cắt "B2 Kỹ n…") — trên điện thoại tên là thứ phân biệt các lớp. */}
+                      <div className="flex items-start gap-3">
+                        <div className="min-w-0 flex-1 text-[18px] font-semibold leading-snug text-[#111827] [overflow-wrap:anywhere] dark:text-white">
+                          {c.title}
+                        </div>
+                        <StatusBadge status={c.status} />
                       </div>
-                    </div>
-                    <span className="flex items-center gap-1.5 text-[15px] text-[#6B7280] dark:text-gray-400">
-                      <Users className="h-4 w-4" /> {c.attendeeCount}
-                    </span>
-                    <StatusBadge status={c.status} />
-                    <span className="flex items-center gap-1 text-[14px] font-semibold text-[#8A6410] dark:text-[#F4B63D]">
-                      {tab === 'attended' ? 'Mở' : c.canManage ? 'Bảng điều khiển' : 'Xem'}
-                      <ArrowRight className="h-4 w-4" />
-                    </span>
-                  </Link>
-                ))}
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#6B7280] dark:text-gray-400">
+                        <span>
+                          {c.ownerName} · {formatDateTime(c.createdAt)}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Users className="h-3.5 w-3.5" /> {c.attendeeCount}
+                        </span>
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        {mine ? <Chip tone={mine.tone}>{mine.label}</Chip> : <span />}
+                        <span className="flex items-center gap-1 text-[14px] font-semibold text-[#8A6410] dark:text-[#F4B63D]">
+                          {tab === 'attended' ? (mine?.urgent ? 'Bầu ngay' : 'Mở') : c.canManage ? 'Bảng điều khiển' : 'Xem'}
+                          <ArrowRight className="h-4 w-4" />
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
               </section>
             )}
 
-            <section className={cn(cardClass, '!p-0 overflow-hidden')}>
-              {past.length === 0 && live.length === 0 ? (
-                <p className="px-6 py-12 text-center text-[15px] text-[#6B7280] dark:text-gray-400">
-                  {tab === 'attended'
-                    ? 'Chưa tham gia lớp nào. Quét mã QR người tổ chức chiếu lên để điểm danh.'
-                    : 'Chưa có lớp nào.'}
-                </p>
-              ) : past.length === 0 ? (
-                <p className="px-6 py-6 text-[15px] text-[#6B7280] dark:text-gray-400">Chưa có lớp nào đã kết thúc.</p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full border-separate border-spacing-0">
-                    <thead>
-                      <tr>
-                        <th className={thClass}>Lớp</th>
-                        <th className={thClass}>Tổ chức</th>
-                        <th className={thClass}>Ngày</th>
-                        <th className={cn(thClass, 'text-right')}>Người</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {past.map((c) => (
-                        <tr key={c.id} className={trClass}>
-                          <td className={tdClass}>
-                            <Link href={hrefFor(c)} className="font-medium hover:text-[#8A6410] dark:hover:text-[#F4B63D]">
-                              {c.title}
-                            </Link>
-                          </td>
-                          <td className={tdClass}>{c.ownerName}</td>
-                          <td className={cn(tdClass, 'whitespace-nowrap text-[#6B7280]')}>{formatDateTime(c.createdAt)}</td>
-                          <td className={cn(tdClass, 'text-right tabular-nums')}>{c.attendeeCount}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+            <section className="space-y-3">
+              {past.length > 0 && (
+                <h2 className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#6B7280] dark:text-gray-400">
+                  Đã kết thúc
+                </h2>
               )}
+              <div className={cn(cardClass, '!p-0 overflow-hidden')}>
+                {past.length === 0 && live.length === 0 ? (
+                  <p className="px-6 py-12 text-center text-[15px] text-[#6B7280] dark:text-gray-400">
+                    {tab === 'attended'
+                      ? 'Chưa tham gia lớp nào. Quét mã QR người tổ chức chiếu lên để điểm danh.'
+                      : 'Chưa có lớp nào.'}
+                  </p>
+                ) : past.length === 0 ? (
+                  <p className="px-6 py-6 text-[15px] text-[#6B7280] dark:text-gray-400">Chưa có lớp nào đã kết thúc.</p>
+                ) : (
+                  // Danh sách dòng thay cho bảng: không tràn ngang trên điện thoại, tên lớp xuống dòng được.
+                  <ul className="divide-y divide-[#F1F3F6] dark:divide-white/[0.06]">
+                    {past.map((c) => {
+                      const outcome = pastOutcome(c);
+                      return (
+                        <li key={c.id}>
+                          <Link
+                            href={hrefFor(c)}
+                            className="flex items-start gap-3 px-5 py-4 transition-colors hover:bg-[#F9FAFB] dark:hover:bg-white/[0.03]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[15px] font-medium leading-snug text-[#111827] [overflow-wrap:anywhere] dark:text-white">
+                                {c.title}
+                              </div>
+                              <div className="mt-0.5 text-[13px] text-[#6B7280] dark:text-gray-400">
+                                {c.ownerName} · {formatDateTime(c.createdAt)} · {c.attendeeCount} người
+                              </div>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                <Chip tone={outcome.tone}>{outcome.label}</Chip>
+                                {tab === 'attended' && c.myVoted !== null && !c.withoutVoting && (
+                                  <Chip tone="muted">{c.myVoted ? 'Bạn đã bầu' : 'Bạn không bầu'}</Chip>
+                                )}
+                              </div>
+                            </div>
+                            <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[#9CA3AF]" />
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             </section>
           </div>
         ) : null}
@@ -183,6 +197,37 @@ export default function VoteClassListPage() {
       {creating && <CreateClassDialog onClose={() => setCreating(false)} />}
     </div>
   );
+}
+
+type ChipTone = 'gold' | 'green' | 'muted';
+
+function Chip({ tone, children }: { tone: ChipTone; children: React.ReactNode }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-full px-2.5 py-1 text-[12px] font-medium',
+        tone === 'gold' && 'bg-[#FFF8E7] text-[#8A6410] dark:bg-[#F4B63D]/12 dark:text-[#F4B63D]',
+        tone === 'green' && 'bg-[#22C55E]/10 text-[#15803D] dark:text-[#4ADE80]',
+        tone === 'muted' && 'bg-[#F3F4F6] text-[#6B7280] dark:bg-white/[0.06] dark:text-gray-400',
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** Lớp đang mở mình đã tham gia: mình cần làm gì? */
+function myLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone; urgent: boolean } {
+  if (c.status === 'CHECKIN') return { label: 'Đã điểm danh · chờ mở bầu', tone: 'muted', urgent: false };
+  if (c.myVoted) return { label: 'Bạn đã bầu · chờ kết quả', tone: 'green', urgent: false };
+  return { label: 'Đang mở bầu — bạn chưa bầu', tone: 'gold', urgent: true };
+}
+
+/** Lớp đã kết thúc ra sao: có kết quả / chờ công bố / đóng không bầu. */
+function pastOutcome(c: VoteClassListItem): { label: string; tone: ChipTone } {
+  if (c.withoutVoting) return { label: 'Đóng lớp, không bầu', tone: 'muted' };
+  if (c.published) return { label: 'Có kết quả', tone: 'green' };
+  return { label: 'Chờ công bố kết quả', tone: 'gold' };
 }
 
 function CreateClassDialog({ onClose }: { onClose: () => void }) {

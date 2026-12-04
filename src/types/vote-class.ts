@@ -12,6 +12,12 @@ export interface VoteClassListItem {
   attendeeCount: number;
   /** Mình điều khiển được lớp này (người tạo / đồng tổ chức / ADMIN). */
   canManage: boolean;
+  /** Đã kết thúc khi chưa từng mở bầu (đóng lớp không bầu — không có kết quả). */
+  withoutVoting: boolean;
+  /** Người tổ chức đã công bố kết quả. */
+  published: boolean;
+  /** Phiếu của mình: null = mình không điểm danh lớp này. */
+  myVoted: boolean | null;
 }
 
 export interface VoteClassList {
@@ -104,6 +110,10 @@ export interface VoteJoinInfo extends VoteClassSummary {
   joined: boolean;
   canJoin: boolean;
   reason: JoinBlockReason;
+  /** Bị người tổ chức xoá khỏi lớp (chưa được thêm lại). */
+  removed: boolean;
+  /** Lớp đã đóng QR mà đang bầu: còn bao nhiêu chỗ thêm muộn (0 = không còn chỗ). */
+  lateAddsLeft: number;
   busyIn: { id: string; title: string; ownerName: string } | null;
   myTeams: string[];
   needsTeam: boolean;

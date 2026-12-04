@@ -42,7 +42,8 @@ export default function VoteJoinPage() {
 
 type Stage =
   | { kind: 'loading' }
-  | { kind: 'error'; message: string }
+  /** retry: chỉ khi lỗi mạng — link sai / lớp không có thì bấm lại cũng vô ích. */
+  | { kind: 'error'; message: string; retry: boolean }
   | { kind: 'join'; info: VoteJoinInfo }
   | { kind: 'joined' };
 
@@ -76,7 +77,12 @@ function VoteJoinContent() {
         goJoined();
       } else setStage({ kind: 'join', info });
     } catch (err) {
-      setStage({ kind: 'error', message: voteApiError(err, 'Không vào được lớp. Kiểm tra mạng rồi thử lại.') });
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      setStage({
+        kind: 'error',
+        message: voteApiError(err, 'Không vào được lớp. Kiểm tra mạng rồi thử lại.'),
+        retry: !status || status >= 500,
+      });
     }
   }, [id, token, goJoined]);
 
@@ -102,10 +108,15 @@ function VoteJoinContent() {
     <div className="mx-auto min-h-screen max-w-lg overflow-x-hidden px-4 pb-32 pt-5 [overflow-wrap:anywhere]">
       {stage.kind === 'loading' && <Spinner text="Đang điểm danh..." />}
       {stage.kind === 'error' && (
-        <Notice title="Chưa vào được lớp" text={stage.message}>
-          <button type="button" onClick={start} className={cn(PRIMARY_BTN, 'mt-5')}>
-            <RotateCw className="h-5 w-5" /> Thử lại
-          </button>
+        <Notice
+          title="Chưa vào được lớp"
+          text={stage.retry ? stage.message : `${stage.message.replace(/[.\s]+$/, '')}. Kiểm tra lại link, hoặc quét mã QR đang chiếu trên màn hình.`}
+        >
+          {stage.retry && (
+            <button type="button" onClick={start} className={cn(PRIMARY_BTN, 'mt-5')}>
+              <RotateCw className="h-5 w-5" /> Thử lại
+            </button>
+          )}
         </Notice>
       )}
       {stage.kind === 'join' && (
@@ -138,8 +149,12 @@ function Notice({ title, text, children }: { title: string; text: string; childr
   );
 }
 
+/** Màn này không còn gì để chờ: lớp kết thúc, mình là người tổ chức, hoặc mã QR sai. */
+const isFinalJoinState = (info: VoteJoinInfo) =>
+  info.status === 'ENDED' || info.reason === 'HOST' || info.reason === 'BAD_TOKEN';
+
 function JoinStep({
-  info,
+  info: initialInfo,
   token,
   joining,
   onJoin,
@@ -153,26 +168,65 @@ function JoinStep({
   onJoined: () => void;
   onRetry: () => void;
 }) {
+  const [info, setInfo] = useState(initialInfo);
   const [team, setTeam] = useState('');
   const [filter, setFilter] = useState('');
   const [leaving, setLeaving] = useState(false);
+  const final = isFinalJoinState(info);
 
-  // QR đã đóng: chờ người tổ chức thêm tay — trang tự chuyển khi đã được thêm.
+  useEffect(() => setInfo(initialInfo), [initialInfo]);
+
+  // Hỏi lại lớp vài giây một lần: được người tổ chức thêm tay → tự mở phiếu; lớp đóng / kết thúc /
+  // hết chỗ thêm muộn trong lúc đang chờ hay đang chọn team → màn đổi theo, không đứng yên.
   useEffect(() => {
-    if (info.reason !== 'CLOSED') return;
+    if (final) return;
     const timer = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
-        if ((await fetchJoinInfo(info.id, token)).joined) onJoined();
+        const next = await fetchJoinInfo(info.id, token);
+        if (next.joined) onJoined();
+        else setInfo(next);
       } catch {
         /* thử lại lần sau */
       }
     }, VOTE_POLL_MS);
     return () => clearInterval(timer);
-  }, [info.reason, info.id, token, onJoined]);
+  }, [final, info.id, token, onJoined]);
 
-  if (info.reason === 'CLOSED') {
+  if (info.removed && !info.canJoin) {
     return (
-      <Notice title={info.title} text="Lớp đã bắt đầu bầu chọn nên QR đã đóng. Giơ tay báo người tổ chức để được thêm vào lớp.">
+      <Notice
+        title="Bạn đã bị xoá khỏi lớp"
+        text={`Người tổ chức đã xoá bạn khỏi lớp “${info.title}”. Nếu nhầm, giơ tay báo người tổ chức để được thêm lại.`}
+      />
+    );
+  }
+  if (info.reason === 'CLOSED') {
+    if (info.status === 'ENDED') {
+      return (
+        <Notice
+          title={info.title}
+          text={
+            info.votingAt
+              ? 'Lớp đã kết thúc — không vào lớp này được nữa.'
+              : 'Người tổ chức đã đóng lớp trước khi bầu — lớp này không có bầu chọn.'
+          }
+        />
+      );
+    }
+    if (info.lateAddsLeft <= 0) {
+      return (
+        <Notice
+          title={info.title}
+          text="Lớp đang bầu chọn và đã đủ 3 người được thêm muộn — người tổ chức không thêm được ai nữa."
+        />
+      );
+    }
+    return (
+      <Notice
+        title={info.title}
+        text={`Lớp đang bầu chọn nên QR đã đóng. Giơ tay báo người tổ chức để được thêm vào lớp (còn ${info.lateAddsLeft} chỗ cho người đến muộn).`}
+      >
         <div className="mt-5 flex items-center justify-center gap-2 text-[15px] text-[#8A6410] dark:text-[#F4B63D]">
           <span className="h-2 w-2 animate-pulse rounded-full bg-[#F4B63D]" /> Trang sẽ tự mở phiếu khi bạn được thêm
         </div>
@@ -180,7 +234,13 @@ function JoinStep({
     );
   }
   if (info.reason === 'HOST') {
-    return <Notice title={info.title} text="Bạn là người tổ chức lớp này nên không điểm danh vào lớp của mình." />;
+    return (
+      <Notice title={info.title} text="Bạn là người tổ chức lớp này nên không điểm danh vào lớp của mình.">
+        <Link href={`/dashboard/tools/class-vote/host/${info.id}`} className={cn(PRIMARY_BTN, 'mt-5')}>
+          Mở bảng điều khiển lớp
+        </Link>
+      </Notice>
+    );
   }
   if (info.reason === 'BAD_TOKEN') {
     return <Notice title={info.title} text="Mã này đã hết hạn — quét lại mã đang chiếu trên màn hình." />;
@@ -219,6 +279,12 @@ function JoinStep({
     : allOptions;
   return (
     <div className="space-y-4">
+      <Link
+        href={LIST_PATH}
+        className="inline-flex items-center gap-1 text-[14px] text-[#6B7280] hover:text-[#111827] dark:text-gray-400 dark:hover:text-white"
+      >
+        <ArrowLeft className="h-4 w-4" /> Danh sách lớp
+      </Link>
       <div>
         <div className="text-[14px] text-[#6B7280]">Điểm danh · {info.title}</div>
         <h1 className="mt-1 text-[24px] font-bold leading-tight text-[#111827] dark:text-white">
@@ -317,7 +383,16 @@ function ClassView({ classId }: { classId: string }) {
   };
 
   if (!view) {
-    return error ? (
+    if (!error) return <Spinner text="Đang tải lớp..." />;
+    if (/đã xoá bạn/i.test(error)) {
+      return (
+        <Notice
+          title="Bạn đã bị xoá khỏi lớp"
+          text="Người tổ chức đã xoá bạn khỏi danh sách lớp này (thường do điểm danh nhầm lớp). Nếu nhầm, giơ tay báo người tổ chức để được thêm lại — trang sẽ tự mở lại khi bạn được thêm."
+        />
+      );
+    }
+    return (
       <Notice
         title={/không tìm thấy/i.test(error) ? 'Không tìm thấy lớp' : 'Bạn không ở trong lớp này'}
         text={
@@ -326,14 +401,14 @@ function ClassView({ classId }: { classId: string }) {
             : 'Quét mã QR người tổ chức đang chiếu để điểm danh. Nếu lớp đã bắt đầu bầu, giơ tay báo người tổ chức.'
         }
       />
-    ) : (
-      <Spinner text="Đang tải lớp..." />
     );
   }
 
   const voted = !!view.me.votedAt;
   const mine = view.candidates.filter((c) => c.isMine);
   const others = view.candidates.filter((c) => !c.isMine);
+  // "Tối đa 3" khi chỉ có 2 team để bầu là sai — giới hạn theo số team thật sự chọn được.
+  const maxChoices = Math.min(MAX_CHOICES, others.length);
   const canLeave = !voted && view.status !== 'ENDED';
   // Người đến muộn: team của họ không có trên phiếu (đã chốt trước khi họ vào) — nói rõ để khỏi thắc mắc.
   const myTeamOffBallot = view.status === 'VOTING' && !!view.me.teamName && mine.length === 0;
@@ -394,12 +469,15 @@ function ClassView({ classId }: { classId: string }) {
           <div>
             <div className="flex items-baseline justify-between">
               <h1 className="text-[24px] font-bold text-[#111827] dark:text-white">Bầu chọn</h1>
-              <span className={cn('text-[16px] font-semibold tabular-nums', selected.length === MAX_CHOICES ? 'text-[#8A6410]' : 'text-[#6B7280]')}>
-                {selected.length}/{MAX_CHOICES}
+              <span className={cn('text-[16px] font-semibold tabular-nums', selected.length === maxChoices ? 'text-[#8A6410]' : 'text-[#6B7280]')}>
+                {selected.length}/{maxChoices}
               </span>
             </div>
             <p className="mt-1 text-[15px] leading-relaxed text-[#6B7280] dark:text-gray-400">
-              Chọn tối đa 3 team bạn thấy xuất sắc nhất (không bắt buộc). Nộp rồi không sửa được.
+              {maxChoices === 1
+                ? 'Chỉ có 1 team để bầu — chọn nếu bạn thấy team đó xuất sắc (không bắt buộc).'
+                : `Chọn tối đa ${maxChoices} team bạn thấy xuất sắc nhất (không bắt buộc).`}{' '}
+              Nộp rồi không sửa được.
             </p>
             {myTeamOffBallot && (
               <p className="mt-3 rounded-[14px] bg-[#F9FAFB] px-4 py-3 text-[14px] leading-relaxed text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
@@ -422,7 +500,7 @@ function ClassView({ classId }: { classId: string }) {
             ))}
             {others.map((c) => {
               const on = selected.includes(c.team);
-              const full = !on && selected.length >= MAX_CHOICES;
+              const full = !on && selected.length >= maxChoices;
               return (
                 <button
                   key={c.team}
@@ -469,7 +547,7 @@ function ClassView({ classId }: { classId: string }) {
           <div className="mt-4 text-[26px] font-bold">Xong rồi!</div>
           <div className="mt-1 text-[17px] text-white/90">
             {view.status === 'ENDED'
-              ? 'Lớp đã kết thúc — xem công bố kết quả trên màn chiếu nhé!'
+              ? 'Lớp đã kết thúc. Kết quả sẽ hiện ở đây khi người tổ chức công bố.'
               : 'Phiếu của bạn đã được ghi. Kết quả sẽ hiện ở đây khi người tổ chức công bố.'}
           </div>
           <div className="mx-auto mt-6 max-w-xs rounded-[14px] bg-white/15 px-4 py-3 text-[15px]">
@@ -483,7 +561,7 @@ function ClassView({ classId }: { classId: string }) {
           <Hourglass className="mx-auto h-10 w-10 text-[#F4B63D]" />
           <div className="mt-3 text-[19px] font-semibold text-[#111827] dark:text-white">Lớp đã kết thúc</div>
           <div className="mt-1 text-[15px] text-[#6B7280]">
-            Bạn đã không kịp nộp phiếu trong lớp này. Xem công bố kết quả trên màn chiếu nhé!
+            Bạn đã không kịp nộp phiếu trong lớp này. Kết quả sẽ hiện ở đây khi người tổ chức công bố.
           </div>
         </div>
       )}

@@ -309,11 +309,11 @@ export default function TienIchGuidePage() {
                 <p className="font-bold text-foreground">Người tổ chức (Admin / Manager / Leader)</p>
                 <ol className="list-decimal pl-5 space-y-1 text-muted-foreground">
                   <li><strong>Tạo lớp</strong> ➔ nhập tên lớp, tên các giải ➔ <strong>Tạo & chiếu QR</strong>. Bấm <strong>Chiếu</strong> để phóng to mã lên máy chiếu (chỉ hiện QR và số người, không lộ tên).</li>
-                  <li>Người quét QR hiện trong danh sách theo team. Mục <strong>Chờ xác nhận team</strong> (tài khoản chưa có team) phải bấm vào tên để xác nhận. Bấm vào tên bất kỳ để đổi team hoặc <strong>Xoá khỏi danh sách</strong>.</li>
+                  <li>Người quét QR hiện trong danh sách theo team. Mục <strong>Chờ xác nhận team</strong> (tài khoản chưa có team): bấm <strong>Xác nhận</strong> cạnh từng người, hoặc <strong>Đổi team / xoá</strong>. Bấm vào tên bất kỳ để đổi team hoặc <strong>Xoá khỏi danh sách</strong>.</li>
                   <li>Đủ người ➔ <strong>Bắt đầu bầu chọn</strong>: khoá điểm danh, các team có mặt lên phiếu (cần ít nhất 2 team).</li>
                   <li>Người đến muộn: bấm <strong>Thêm người đến muộn</strong>, gõ tên. Tối đa 3 người; team của họ không được thêm lên phiếu; tên họ hiện công khai trên kết quả.</li>
-                  <li>Chỉ hiện <strong>Đã bầu x/y</strong> — không ai thấy ai đã/chưa bầu. Bấm <strong>Kết thúc lớp</strong> (nút vàng góc dưới phải, hoặc menu <strong>⋯</strong>) để khoá phiếu ➔ <strong>Trình chiếu kết quả</strong> từ giải thấp lên giải 1. Chiếu xong giải 1 thì điện thoại học viên mới hiện kết quả (hoặc bấm <strong>Công bố ngay</strong>).</li>
-                  <li>Mở nhầm lớp / buổi bị huỷ: menu <strong>⋯</strong> ➔ <strong>Kết thúc lớp (không bầu)</strong> — lớp đóng hẳn, không có kết quả.</li>
+                  <li>Chỉ hiện <strong>Đã bầu x/y</strong> — không ai thấy ai đã/chưa bầu. Bấm <strong>Kết thúc lớp</strong> (nút vàng góc dưới phải, hoặc menu <strong>⋯</strong>) để khoá phiếu ➔ <strong>Trình chiếu kết quả</strong> từ giải thấp lên giải 1. Chiếu xong giải 1 thì điện thoại học viên mới hiện kết quả (hoặc bấm <strong>Công bố ngay</strong>). Không team nào nhận phiếu (toàn phiếu trắng) thì không có màn trình chiếu — bấm <strong>Công bố kết quả</strong>.</li>
+                  <li>Mở nhầm lớp / buổi bị huỷ: bấm <strong>Đóng lớp (không bầu)</strong> cạnh nút Bắt đầu bầu chọn — lớp đóng hẳn, không có kết quả.</li>
                   <li>Menu <strong>⋯</strong> ➔ <strong>Đồng tổ chức</strong>: thêm tối đa 5 Leader/Manager cùng điều khiển lớp. Manager xem được mọi lớp ở chế độ chỉ xem.</li>
                 </ol>
               </div>
@@ -324,8 +324,8 @@ export default function TienIchGuidePage() {
                   <li>Giữ trang mở, khi người tổ chức đóng QR trang tự chuyển sang phiếu bầu.</li>
                   <li>Chọn tối đa 3 team (team của mình bị khoá 🔒) ➔ <strong>Nộp phiếu</strong>, hoặc <strong>Bỏ phiếu trắng</strong>. Nộp rồi không sửa được.</li>
                   <li>Quét nhầm lớp? Bấm <strong>Rời lớp</strong> (khi chưa bầu). Đã ở một lớp chưa bầu thì không quét được lớp khác.</li>
-                  <li>Đến muộn khi QR đã đóng: giơ tay báo người tổ chức — được thêm xong, trang tự mở phiếu.</li>
-                  <li>Kết quả (thứ hạng, giải — không có số phiếu) hiện sau khi người tổ chức công bố trên màn chiếu.</li>
+                  <li>Đến muộn khi QR đã đóng: giơ tay báo người tổ chức — được thêm xong, trang tự mở phiếu (tối đa 3 người đến muộn mỗi lớp; hết chỗ hoặc lớp kết thúc thì trang báo ngay).</li>
+                  <li>Kết quả (thứ hạng, giải — không có số phiếu) hiện sau khi người tổ chức trình chiếu xong hoặc bấm công bố.</li>
                   <li>Bầu xong muốn sang lớp khác: bấm <strong>Về danh sách lớp</strong> (hoặc link <strong>← Danh sách lớp</strong> trên cùng), rồi quét mã QR của lớp mới.</li>
                 </ol>
               </div>

@@ -74,7 +74,7 @@ function SearchBox({ value, onChange, loading }: { value: string; onChange: (v: 
         autoFocus
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Gõ tên hoặc email (ít nhất 2 ký tự)"
+        placeholder="Gõ tên hoặc phần đầu email (ít nhất 2 ký tự)"
         className={cn(inputClass, 'pl-10')}
       />
       {loading && <Loader2 className="absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#9CA3AF]" />}
@@ -289,6 +289,13 @@ export function CoHostsDialog({ view, onClose, onSaved }: { view: VoteHostView; 
                   </button>
                 </li>
               ))}
+            {q.trim().length >= 2 && !loading && people.filter((p) => !ids.has(p.id) && !p.isHost).length === 0 && (
+              <li className="py-5 text-center text-[14px] leading-relaxed text-[#9CA3AF]">
+                {people.length
+                  ? 'Người tìm được đều đã là người tổ chức lớp này.'
+                  : 'Không tìm thấy ai. Chỉ Admin/Manager/Leader làm đồng tổ chức được.'}
+              </li>
+            )}
           </ul>
         </>
       )}
