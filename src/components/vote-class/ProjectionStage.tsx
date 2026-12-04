@@ -64,6 +64,12 @@ export function ProjectionStage({
   const awards = view.mode === 'AWARDS';
   const nextAward = view.awards.find((a) => a.status === 'PENDING') ?? null;
   const openRoundAward = openRound ? view.awards.find((a) => a.roundIds.includes(openRound.id) || a.id === openRound.id) ?? null : null;
+  // Trao giải: tên GIẢI của lượt vừa chốt ("Giải C", không phải "Giải C · bầu lại lần 2").
+  const lastTitle = lastRound
+    ? awards
+      ? view.awards.find((a) => a.id === lastRound.id || a.roundIds.includes(lastRound.id))?.title ?? lastRound.title
+      : lastRound.title
+    : '';
   const givenCount = view.awards.filter((a) => a.status === 'AWARDED').length;
   // Chỉ nêu đội thắng của giải ĐÃ công bố — máy chiếu không lộ giải chưa trình chiếu.
   const publishedWinners = view.awards.filter((a) => a.status === 'AWARDED' && a.publishedAt && a.winners.length);
@@ -117,7 +123,7 @@ export function ProjectionStage({
           ) : (
             <>
               <div className="text-[clamp(56px,7vw,104px)] font-bold tracking-[-0.02em] [overflow-wrap:anywhere]">
-                {!lastRound ? 'Lớp đã đóng' : `${awards ? 'Đã chốt phiếu' : 'Đã kết thúc'} ${lastRound.title}`}
+                {!lastRound ? 'Lớp đã đóng' : awards ? `Đã chốt phiếu: ${lastTitle}` : `Đã kết thúc ${lastTitle}`}
               </div>
               <div className="mt-5 text-[30px] text-white/55">
                 {!lastRound

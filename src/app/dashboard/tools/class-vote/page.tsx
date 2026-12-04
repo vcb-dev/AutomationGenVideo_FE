@@ -122,7 +122,11 @@ export default function VoteClassListPage() {
                         {c.status === 'VOTING' && !c.openRound ? (
                           // Giữa hai vòng / hai giải không ai bầu được — "Đang bầu" sẽ mâu thuẫn với dòng trạng thái bên dưới.
                           <span className="shrink-0 rounded-full bg-[#F3F4F6] px-2.5 py-1 text-[12px] font-medium text-[#6B7280] dark:bg-white/[0.06] dark:text-gray-400">
-                            {c.mode === 'AWARDS' ? 'Giữa các giải' : 'Nghỉ giữa vòng'}
+                            {c.mode === 'AWARDS'
+                              ? c.awardCount > 0 && c.awardsDone >= c.awardCount
+                                ? 'Đã xong các giải'
+                                : 'Giữa các giải'
+                              : 'Nghỉ giữa vòng'}
                           </span>
                         ) : (
                           <StatusBadge status={c.status} />

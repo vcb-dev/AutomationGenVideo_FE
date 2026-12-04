@@ -53,6 +53,8 @@ type Pending =
   | { kind: 'end' }
   | { kind: 'publish'; round: HostRound }
   | { kind: 'publishAward'; award: VoteHostAward }
+  /** Xử lý giải hoà / không có phiếu — không hoàn tác được nên luôn hỏi lại. */
+  | { kind: 'resolve'; award: VoteHostAward; action: ResolveAwardAction }
   | { kind: 'remove'; attendee: VoteAttendee }
   | null;
 type DialogState = 'add' | 'cohosts' | 'round' | { person: VoteAttendee } | null;
@@ -164,8 +166,18 @@ export default function VoteHostPage() {
 
   const confirmPending = async () => {
     if (!pending) return;
-    if (pending.kind === 'endRound') await act(() => endRound(id, pending.roundId ?? undefined), 'Đã kết thúc vòng — xem kết quả bên dưới');
-    else if (pending.kind === 'end') {
+    if (pending.kind === 'endRound') {
+      await act(
+        () => endRound(id, pending.roundId ?? undefined),
+        view?.mode === 'AWARDS' ? 'Đã chốt phiếu' : 'Đã kết thúc vòng — xem kết quả bên dưới',
+      );
+    } else if (pending.kind === 'resolve') {
+      const { award: a, action } = pending;
+      await act(
+        () => resolveAward(id, a.id, action),
+        action === 'REVOTE' ? `Đã mở bầu lại giải “${a.title}”` : action === 'CO_WINNERS' ? `Đã trao đồng giải “${a.title}”` : `Không trao giải “${a.title}”`,
+      );
+    } else if (pending.kind === 'end') {
       await act(() => endClass(id), view?.status === 'CHECKIN' ? 'Đã đóng lớp (không bầu)' : 'Đã kết thúc lớp');
     } else if (pending.kind === 'publish') {
       const r = pending.round;
@@ -230,11 +242,7 @@ export default function VoteHostPage() {
     setAwardToOpen(awardId);
     setDialog('round');
   };
-  const resolveDecision = (a: VoteHostAward, action: ResolveAwardAction) =>
-    act(
-      () => resolveAward(id, a.id, action),
-      action === 'REVOTE' ? `Đã mở bầu lại giải “${a.title}”` : action === 'CO_WINNERS' ? `Đã trao đồng giải “${a.title}”` : `Không trao giải “${a.title}”`,
-    );
+  const resolveDecision = (a: VoteHostAward, action: ResolveAwardAction) => setPending({ kind: 'resolve', award: a, action });
   // Giải đã trao mà chưa công bố gần nhất — bước tiếp theo tự nhiên là trình chiếu đội thắng.
   const toReveal = [...awardsGiven].reverse().find((a) => !a.publishedAt) ?? null;
   // Thanh dưới: MỘT nút chính theo đúng bước tiếp theo (+ tối đa một nút phụ).
@@ -361,7 +369,7 @@ export default function VoteHostPage() {
           </div>
           <p className="mt-1 text-[14px] text-[#6B7280] dark:text-gray-400">
             {view.ownerName}
-            {view.coHosts.length > 0 && ` · cùng ${view.coHosts.map((c) => c.fullName).join(', ')}`} · {view.prizeNames.join(' · ')}
+            {view.coHosts.length > 0 && ` · cùng ${view.coHosts.map((c) => c.fullName).join(', ')}`} · {(awardsMode ? awards.map((a) => a.title) : view.prizeNames).join(' · ')}
           </p>
         </div>
 
@@ -653,7 +661,11 @@ export default function VoteHostPage() {
             {rounds.filter((r) => r.openedAt).length === 0
               ? 'Lớp đã đóng trước khi bắt đầu bầu — không có kết quả.'
               : awardsMode
-                ? `Đã trao ${awardsGiven.length}/${awards.length} giải · ${view.progress.attended} người trong lớp. Bảng tổng kết đã công bố cho học viên.`
+                ? `Đã trao ${awardsGiven.length}/${awards.length} giải · ${view.progress.attended} người trong lớp. Bảng tổng kết đã công bố cho học viên.${
+                    decisionAward && manage
+                      ? ` Còn “${decisionAward.title}” chưa xử lý — chọn ở thẻ giải bên dưới, học viên thấy ngay.`
+                      : ''
+                  }`
                 : `${rounds.length} vòng bầu · ${view.progress.attended} người trong lớp. Kết quả từng vòng ở bên dưới.`}
           </p>
         </section>
@@ -682,16 +694,7 @@ export default function VoteHostPage() {
                 setAwardToOpen(a.id);
                 setDialog('round');
               }}
-              onResolve={(action) =>
-                act(
-                  () => resolveAward(id, a.id, action),
-                  action === 'REVOTE'
-                    ? `Đã mở bầu lại giải “${a.title}”`
-                    : action === 'CO_WINNERS'
-                      ? `Đã trao đồng giải “${a.title}”`
-                      : `Không trao giải “${a.title}”`,
-                )
-              }
+              onResolve={(action) => resolveDecision(a, action)}
               onPresent={() => setPresentingId(a.id)}
               onPublish={() => setPending({ kind: 'publishAward', award: a })}
             />
@@ -890,7 +893,7 @@ export default function VoteHostPage() {
         // Giữ hộp thoại (nút bị khoá) trong lúc đang chạy: double-click không rơi xuống danh sách bên dưới.
         open={pending !== null}
         busy={busy}
-        danger={pending?.kind === 'remove' || (pending?.kind === 'end' && (view.status === 'CHECKIN' || (awardsMode && !allAwardsDone)))}
+        danger={pending?.kind === 'remove' || (pending?.kind === 'resolve' && pending.action === 'SKIP') || (pending?.kind === 'end' && (view.status === 'CHECKIN' || (awardsMode && !allAwardsDone)))}
         title={confirmTitle(pending, view)}
         description={confirmDescription(pending, view, openRound)}
         confirmLabel={confirmLabel(pending, view)}
@@ -905,6 +908,13 @@ function confirmTitle(p: Pending, view: VoteHostView): string {
   if (!p) return '';
   if (p.kind === 'endRound') return view.mode === 'AWARDS' ? 'Chốt phiếu giải này?' : 'Kết thúc vòng này?';
   if (p.kind === 'publishAward') return `Công bố giải “${p.award.title}”, không trình chiếu?`;
+  if (p.kind === 'resolve') {
+    return p.action === 'REVOTE'
+      ? `Bầu lại giải “${p.award.title}”?`
+      : p.action === 'CO_WINNERS'
+        ? `Trao đồng giải “${p.award.title}”?`
+        : `Không trao giải “${p.award.title}”?`;
+  }
   if (p.kind === 'end') return view.status === 'CHECKIN' ? 'Đóng lớp mà không bầu?' : 'Kết thúc lớp?';
   if (p.kind === 'publish') return roundHasPrizes(p.round) ? `Công bố ${p.round.title}, không trình chiếu?` : `Công bố ${p.round.title}?`;
   return 'Xoá khỏi danh sách?';
@@ -921,14 +931,27 @@ function confirmDescription(p: Pending, view: VoteHostView, openRound: HostRound
   if (p.kind === 'publishAward') {
     return `Điện thoại học viên sẽ hiện ngay đội nhận giải: ${p.award.winners.join(', ') || '—'}.`;
   }
+  if (p.kind === 'resolve') {
+    const teams = p.award.tieTeams.join(', ');
+    return p.action === 'REVOTE'
+      ? `Mở ngay một lượt bầu mới${p.award.status === 'TIE' ? ` chỉ gồm các đội hoà (${teams})` : ''} — điện thoại học viên tự hiện phiếu. Phiếu lượt trước không tính nữa.`
+      : p.action === 'CO_WINNERS'
+        ? `${teams} cùng nhận giải này. Không hoàn tác được.`
+        : 'Giải này sẽ không trao cho đội nào — học viên thấy “Không trao giải này”. Không hoàn tác được.';
+  }
   if (p.kind === 'end') {
     if (view.status === 'CHECKIN') {
       return `Lớp chưa bắt đầu bầu (${view.progress.attended} người đã điểm danh). Đóng bây giờ thì lớp kết thúc hẳn, không có bầu chọn và không có kết quả — dùng khi mở nhầm hoặc buổi bị huỷ.`;
     }
     if (view.mode === 'AWARDS') {
       const left = view.awards.filter((a) => a.status !== 'AWARDED' && a.status !== 'NOT_AWARDED');
+      const ties = view.awards.filter((a) => a.status === 'TIE' || a.status === 'NO_VOTES');
+      // Giải đang hoà không tự xử lý khi kết thúc: nói trước, và sau đó vẫn trao đồng giải / không trao được.
+      const tieNote = ties.length
+        ? ` ${ties.map((a) => `“${a.title}”`).join(', ')} đang ${ties.length === 1 && ties[0].status === 'NO_VOTES' ? 'không có phiếu' : 'hoà'} — sau khi kết thúc không bầu lại được nữa; bạn vẫn chọn trao đồng giải / không trao ở thẻ giải, học viên thấy ngay.`
+        : '';
       return left.length
-        ? `Còn ${left.length} giải chưa trao (${left.map((a) => a.title).join(', ')}) — kết thúc bây giờ thì ${openRound ? 'giải đang bầu được chốt luôn, ' : ''}các giải chưa bầu sẽ không được trao. Các giải đã trao được công bố cho học viên.`
+        ? `Còn ${left.length} giải chưa trao (${left.map((a) => a.title).join(', ')}) — kết thúc bây giờ thì ${openRound ? 'giải đang bầu được chốt luôn, ' : ''}các giải chưa bầu sẽ không được trao. Các giải đã trao được công bố cho học viên.${tieNote}`
         : 'Đã trao hết các giải. Kết thúc lớp sẽ công bố bảng tổng kết cho mọi học viên.';
     }
     return `${openRound ? `${openRound.title} đang mở sẽ kết thúc luôn (đã bầu ${openRound.voted}/${openRound.attended}). ` : ''}Kết thúc lớp là đóng hẳn buổi — không mở thêm vòng nào nữa. Học viên chỉ thấy kết quả từng vòng sau khi bạn trình chiếu / công bố.`;
@@ -945,6 +968,7 @@ function confirmLabel(p: Pending, view: VoteHostView): string {
   if (!p) return '';
   if (p.kind === 'endRound') return view.mode === 'AWARDS' ? 'Chốt phiếu' : 'Kết thúc vòng';
   if (p.kind === 'publishAward') return 'Công bố';
+  if (p.kind === 'resolve') return p.action === 'REVOTE' ? 'Mở bầu lại' : p.action === 'CO_WINNERS' ? 'Trao đồng giải' : 'Không trao';
   if (p.kind === 'end') return view.status === 'CHECKIN' ? 'Đóng lớp' : 'Kết thúc lớp';
   if (p.kind === 'publish') return 'Công bố';
   return 'Xoá';
@@ -1070,6 +1094,7 @@ function AwardCard({
   onPublish: () => void;
 }) {
   const [showDetails, setShowDetails] = useState(false);
+  const [revealWinner, setRevealWinner] = useState(false);
   const open = rounds.find((r) => r.id === award.openRoundId) ?? null;
   const needsDecision = award.status === 'TIE' || award.status === 'NO_VOTES';
   const tone =
@@ -1098,7 +1123,12 @@ function AwardCard({
           <p className="mt-1 text-[14px] text-[#6B7280] [overflow-wrap:anywhere] dark:text-gray-400">
             {award.status === 'OPEN' && open && `${open.parentRoundId ? 'Đang bầu lại' : 'Đang bầu'} · đã bầu ${open.voted}/${open.attended}`}
             {award.status === 'AWARDED' &&
-              (award.winners.length ? (
+              (award.winners.length && !award.publishedAt && !revealWinner ? (
+                // Chưa công bố: ẩn tên đội thắng — laptop hay nhân bản lên máy chiếu, lộ trước màn trình chiếu.
+                <button type="button" onClick={() => setRevealWinner(true)} className="inline-flex items-center gap-1.5 font-medium text-[#8A6410] dark:text-[#F4B63D]">
+                  <EyeOff className="h-4 w-4" /> Đã có đội thắng · ẩn tới khi công bố — bấm để xem
+                </button>
+              ) : award.winners.length ? (
                 <>
                   <Trophy className="mr-1 inline h-4 w-4 text-[#F4B63D]" />
                   <b className="text-[#111827] dark:text-white">{award.winners.join(' & ')}</b>
