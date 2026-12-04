@@ -252,7 +252,7 @@ function hostLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone }
   if (c.status === 'CHECKIN') return null; // nhãn trạng thái góc trên đã ghi "Đang điểm danh"
   if (c.openRound) return { label: `${c.openRound.title} đang bầu`, tone: 'gold' };
   // Giải vừa chốt đang hoà / không có phiếu: người tổ chức phải vào xử lý mới đi tiếp được.
-  if (c.mode === 'AWARDS' && c.canManage && c.needsDecision) return { label: 'Cần xử lý hoà', tone: 'gold' };
+  if (c.mode === 'AWARDS' && c.canManage && c.needsDecision) return { label: 'Cần xử lý giải vừa chốt', tone: 'gold' };
   if (c.mode === 'AWARDS') return { label: `Đã trao ${c.awardsGiven}/${c.awardCount} giải`, tone: 'muted' };
   return { label: `Nghỉ sau vòng ${c.roundCount}`, tone: 'muted' };
 }

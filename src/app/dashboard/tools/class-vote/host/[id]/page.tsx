@@ -80,6 +80,11 @@ export default function VoteHostPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   /** Trao giải: chiếu bảng tổng kết toàn màn hình. */
   const [showSummary, setShowSummary] = useState(false);
+  /**
+   * Trình chiếu / tổng kết mở từ màn "Chiếu": đóng xong quay về màn Chiếu — không rơi về trang điều khiển
+   * (trang này có thể đang hiện người đang hoà kèm số phiếu, mà máy chiếu thì cả phòng đang nhìn).
+   */
+  const [resumeProjection, setResumeProjection] = useState(false);
   /** Đã chiếu tổng kết ít nhất một lần → "Kết thúc lớp" thành nút chính. */
   const [summaryShown, setSummaryShown] = useState(false);
   /** Trao giải: giải được chọn để mở bầu (null = giải chưa mở đầu tiên). */
@@ -249,6 +254,23 @@ export default function VoteHostPage() {
     setDialog('round');
   };
   const resolveDecision = (a: VoteHostAward, action: ResolveAwardAction) => setPending({ kind: 'resolve', award: a, action });
+  // `projecting` đọc lúc bấm: bấm từ màn Chiếu (onPrimary tắt màn Chiếu rồi mới gọi hàm này) thì còn là true.
+  const presentAward = (awardId: string) => {
+    if (projecting) setResumeProjection(true);
+    setPresentingId(awardId);
+  };
+  const openSummary = () => {
+    if (projecting) setResumeProjection(true);
+    setShowSummary(true);
+  };
+  const closeStage = () => {
+    setPresentingId(null);
+    setShowSummary(false);
+    if (resumeProjection) {
+      setResumeProjection(false);
+      setProjecting(true);
+    }
+  };
   // Giải đã trao mà chưa công bố gần nhất — bước tiếp theo tự nhiên là trình chiếu đội thắng.
   const toReveal = [...awardsGiven].reverse().find((a) => !a.publishedAt) ?? null;
   // Thanh dưới: MỘT nút chính theo đúng bước tiếp theo (+ tối đa một nút phụ).
@@ -290,7 +312,7 @@ export default function VoteHostPage() {
                   label: `Trình chiếu ${toReveal.target === 'PERSON' ? 'người' : 'đội'} thắng: ${shortTitle(toReveal.title)}`,
                   hint: 'Chiếu trên máy nối máy chiếu — chiếu xong học viên thấy kết quả. Hoặc mở giải tiếp, công bố sau',
                   blocked: false,
-                  onClick: () => setPresentingId(toReveal.id),
+                  onClick: () => presentAward(toReveal.id),
                   secondary: { label: `Mở bầu: ${shortTitle(nextAward.title)}`, onClick: () => openAwardDialog(nextAward.id) },
                 }
               : nextAward
@@ -304,6 +326,16 @@ export default function VoteHostPage() {
                     blocked: nextAward.target !== 'PERSON' && view.presentTeams.length < 2,
                     onClick: () => openAwardDialog(nextAward.id),
                   }
+                : toReveal
+                  ? {
+                      // Hết giải nhưng còn giải đã trao mà chưa công bố: trình chiếu / công bố nó TRƯỚC — bảng tổng kết
+                      // chiếu lên cả phòng không được lộ người thắng của giải chưa công bố.
+                      label: `Trình chiếu ${toReveal.target === 'PERSON' ? 'người' : 'đội'} thắng: ${shortTitle(toReveal.title)}`,
+                      hint: 'Công bố xong mọi giải mới chiếu tổng kết — chiếu trên máy nối máy chiếu, xong học viên thấy kết quả',
+                      blocked: false,
+                      onClick: () => presentAward(toReveal.id),
+                      secondary: { label: 'Công bố ngay (không chiếu)', onClick: () => setPending({ kind: 'publishAward', award: toReveal }) },
+                    }
                 : !summaryShown
                   ? {
                       label: 'Chiếu tổng kết',
@@ -311,7 +343,7 @@ export default function VoteHostPage() {
                       blocked: false,
                       onClick: () => {
                         setSummaryShown(true);
-                        setShowSummary(true);
+                        openSummary();
                       },
                       secondary: { label: 'Kết thúc lớp', onClick: () => setPending({ kind: 'end' }) },
                     }
@@ -320,7 +352,7 @@ export default function VoteHostPage() {
                       hint: 'Kết thúc lớp sẽ công bố bảng tổng kết lên điện thoại học viên',
                       blocked: false,
                       onClick: () => setPending({ kind: 'end' }),
-                      secondary: { label: 'Chiếu lại tổng kết', onClick: () => setShowSummary(true) },
+                      secondary: { label: 'Chiếu lại tổng kết', onClick: openSummary },
                     };
 
   const rankedPrimary =
@@ -365,7 +397,7 @@ export default function VoteHostPage() {
             {view.status === 'VOTING' && !openRound ? (
               // Giữa hai vòng không ai bầu được — nhãn "Đang bầu" sẽ sai.
               <span className="rounded-full bg-[#F3F4F6] px-3 py-1 text-[13px] font-medium text-[#6B7280] dark:bg-white/[0.06] dark:text-gray-400">
-                {awardsMode ? (decisionAward ? 'Cần xử lý hoà' : allAwardsDone ? 'Đã xong các giải' : 'Giữa các giải') : 'Nghỉ giữa các vòng'}
+                {awardsMode ? (decisionAward ? (decisionAward.status === 'TIE' ? 'Cần xử lý hoà' : 'Giải chưa có phiếu') : allAwardsDone ? 'Đã xong các giải' : 'Giữa các giải') : 'Nghỉ giữa các vòng'}
               </span>
             ) : (
               // Đang có vòng mở thì nhãn "<vòng> đang bầu" bên cạnh đã đủ — không hiện thêm "Đang bầu".
@@ -601,7 +633,9 @@ export default function VoteHostPage() {
                           ))}
                         </ul>
                       ) : (
-                        <p className="mt-2 text-[15px] text-[#6B7280] dark:text-gray-400">Không {decisionAward.target === 'PERSON' ? 'ai' : 'đội nào'} nhận phiếu (mọi người bỏ phiếu trắng).</p>
+                        <p className="mt-2 text-[15px] text-[#6B7280] dark:text-gray-400">{last && last.voted === 0
+                            ? 'Chưa ai nộp phiếu giải này.'
+                            : `Không ${decisionAward.target === 'PERSON' ? 'ai' : 'đội nào'} nhận phiếu (mọi người bỏ phiếu trắng).`}</p>
                       );
                     })()}
                     {manage && (
@@ -627,7 +661,9 @@ export default function VoteHostPage() {
                     Đã trao {awardsGiven.length}/{awards.length} giải.{' '}
                     {toReveal
                       ? `“${toReveal.title}” chưa công bố — trình chiếu ${toReveal.target === 'PERSON' ? 'người' : 'đội'} thắng, hoặc mở giải tiếp rồi công bố sau.`
-                      : 'Học viên vẫn ở trong lớp và tự thấy phiếu khi bạn mở giải tiếp.'}
+                      : manage
+                        ? 'Học viên vẫn ở trong lớp và tự thấy phiếu khi bạn mở giải tiếp.'
+                        : 'Học viên tự thấy phiếu khi người tổ chức mở giải tiếp.'}
                   </p>
                 )}
               </section>
@@ -779,29 +815,17 @@ export default function VoteHostPage() {
         <ProjectionStage
           view={view}
           qrDataUrl={qrDataUrl}
-          primaryLabel={primary && !primary.blocked ? primary.label : null}
+          // Trao giải đang chờ xử lý hoà: nút trên màn chiếu ("Bầu lại giữa…") làm lộ có hoà — không hiện.
+          primaryLabel={primary && !primary.blocked && !(awardsMode && decisionAward) ? primary.label : null}
           onPrimary={() => {
-            setProjecting(false);
+            // Gọi trước khi tắt màn Chiếu: presentAward/openSummary còn đọc được projecting = true.
             primary?.onClick();
+            setProjecting(false);
           }}
           onPresent={
+            // Trao giải: nút chính đã là bước trình chiếu / tổng kết — không thêm nút "Trình chiếu kết quả" trùng.
             awardsMode
-              ? (() => {
-                  // Trao giải: chiếu đội thắng của giải vừa trao mà chưa công bố (hoặc bảng tổng kết khi đã trao hết).
-                  const toShow = [...awardsGiven].reverse().find((a) => !a.publishedAt);
-                  if (toShow) {
-                    return () => {
-                      setProjecting(false);
-                      setPresentingId(toShow.id);
-                    };
-                  }
-                  return allAwardsDone
-                    ? () => {
-                        setProjecting(false);
-                        setShowSummary(true);
-                      }
-                    : undefined;
-                })()
+              ? undefined
               : lastRound && lastRound.endedAt && roundHasPrizes(lastRound)
                 ? () => {
                     setProjecting(false);
@@ -826,7 +850,7 @@ export default function VoteHostPage() {
           prizeNames={[presentingAward.title]}
           intro={{ kicker: `Giải ${presentingAward.number}/${awards.length}`, heading: presentingAward.title, sub: 'Ai sẽ nhận?' }}
           cheer
-          onClose={() => setPresentingId(null)}
+          onClose={closeStage}
           onFinished={
             manage && !presentingAward.publishedAt && window.innerWidth >= 1024
               ? () => onPresentationFinished(presentingAward.id)
@@ -839,7 +863,7 @@ export default function VoteHostPage() {
         <AwardsSummaryStage
           title={view.title}
           awards={awards}
-          onClose={() => setShowSummary(false)}
+          onClose={closeStage}
         />
       )}
 
@@ -1261,8 +1285,16 @@ function AwardsSummaryCard({ title, awards, onProject }: { title: string; awards
           <div key={a.id} className="rounded-[16px] border border-[#E8EBEF] px-4 py-3 dark:border-white/[0.07]">
             <div className="text-[13px] font-medium text-[#8A6410] [overflow-wrap:anywhere] dark:text-[#F4B63D]">{a.title}</div>
             <div className="mt-1 text-[17px] font-bold text-[#111827] [overflow-wrap:anywhere] dark:text-white">
-              {a.status === 'AWARDED' ? a.winners.join(' & ') || '—' : a.status === 'NOT_AWARDED' ? 'Không trao' : 'Chưa trao'}
+              {a.status === 'AWARDED'
+                ? a.publishedAt
+                  ? a.winners.join(' & ') || '—'
+                  : // Chưa công bố: trang này hay được nhân bản lên máy chiếu — không lộ người thắng.
+                    'Chờ công bố'
+                : a.status === 'NOT_AWARDED'
+                  ? 'Không trao'
+                  : 'Chưa trao'}
             </div>
+            {a.target === 'PERSON' && <div className="mt-0.5 text-[12px] text-[#9CA3AF]">Cá nhân</div>}
           </div>
         ))}
       </div>
