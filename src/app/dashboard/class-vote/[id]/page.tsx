@@ -371,6 +371,11 @@ function BottomBar({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Tên giải gốc của một lượt bầu: "Giải C · bầu lại (lần 2)" → "Giải C". */
+function plainTitle(title: string) {
+  return title.replace(/ · bầu lại.*$/, '');
+}
+
 /** Sau khi điểm danh: chờ mở vòng → bầu vòng → chờ vòng sau → … → lớp kết thúc; kết quả từng vòng khi công bố. */
 function ClassView({ classId }: { classId: string }) {
   const router = useRouter();
@@ -395,6 +400,24 @@ function ClassView({ classId }: { classId: string }) {
     confirmRoundRef.current = currentRoundId;
     setConfirm(what);
   };
+  // Lượt bầu bị chốt khi mình đang chọn dở (chưa nộp): báo rõ và GIỮ trên màn tới khi bấm "Đã hiểu" —
+  // trước đây hộp xác nhận tự đóng, các team đang chọn biến mất mà không một lời nào.
+  const [lostNotice, setLostNotice] = useState('');
+  const currentTitle = view?.currentRound ? plainTitle(view.currentRound.title) : '';
+  const votedNow = !!view?.rounds.find((r) => r.id === currentRoundId)?.myVoted;
+  const prevRoundRef = useRef<{ id: string | null; title: string; voted: boolean; picked: number }>({
+    id: null,
+    title: '',
+    voted: false,
+    picked: 0,
+  });
+  useEffect(() => {
+    const prev = prevRoundRef.current;
+    if (prev.id && prev.id !== currentRoundId && !prev.voted && prev.picked > 0) {
+      setLostNotice(`“${prev.title}” đã chốt phiếu — ${prev.picked} team bạn đang chọn CHƯA được gửi.`);
+    }
+    prevRoundRef.current = { id: currentRoundId, title: currentTitle, voted: votedNow, picked: selected.length };
+  }, [currentRoundId, currentTitle, votedNow, selected.length]);
   // Lựa chọn giữ qua tải lại trang, theo từng vòng (mất mạng lúc nộp rồi tải lại thì không phải chọn lại;
   // sang vòng mới thì bắt đầu phiếu trống).
   const draftKey = currentRoundId ? `vote-draft:${classId}:${currentRoundId}` : null;
@@ -454,6 +477,7 @@ function ClassView({ classId }: { classId: string }) {
         throw new Error('stale');
       }
       await runAction(() => submitBallot(classId, what === 'blank' ? [] : selected, roundId));
+      setLostNotice('');
       if (draftKey) {
         try {
           sessionStorage.removeItem(draftKey);
@@ -464,10 +488,13 @@ function ClassView({ classId }: { classId: string }) {
     } catch (err) {
       const msg =
         err instanceof Error && err.message === 'stale'
-          ? 'Lượt bầu đã đổi — phiếu CHƯA được gửi. Xem phiếu mới trên màn hình.'
+          ? `${currentTitle ? `Phiếu đang hiện là “${currentTitle}”` : 'Lượt bầu đã đổi'} — phiếu của bạn CHƯA được gửi.`
           : voteApiError(err, 'Phiếu CHƯA được gửi — kiểm tra mạng rồi bấm Nộp phiếu lại. Lựa chọn của bạn vẫn còn.');
-      setSubmitError(msg);
       toast.error(msg);
+      // Lượt bầu đã chốt (máy mất mạng lúc chốt): lỗi gắn với phiếu cũ, nên giữ ở thông báo trên cùng —
+      // lỗi dưới nút Nộp bị xoá ngay khi phiếu giải mới hiện.
+      if ((err instanceof Error && err.message === 'stale') || /đã chốt phiếu/.test(msg)) setLostNotice(msg);
+      else setSubmitError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -568,6 +595,15 @@ function ClassView({ classId }: { classId: string }) {
           <WifiOff className="h-4 w-4" /> Mất kết nối — đang thử lại
         </div>
       )}
+      {lostNotice && (
+        <div role="alert" className="rounded-[14px] bg-[#FEF2F2] px-4 py-3 text-[14px] leading-relaxed text-[#B91C1C] dark:bg-[#EF4444]/10 dark:text-[#FCA5A5]">
+          {lostNotice}
+          {current && !votedCurrent ? ' Phiếu bên dưới là lượt bầu mới.' : ''}
+          <button type="button" onClick={() => setLostNotice('')} className="ml-2 inline-flex min-h-9 items-center font-semibold underline">
+            Đã hiểu
+          </button>
+        </div>
+      )}
 
       {view.status === 'CHECKIN' && (
         <div className={cn(CARD, 'py-10 text-center')}>
@@ -604,7 +640,7 @@ function ClassView({ classId }: { classId: string }) {
               <h1 className="min-w-0 text-[24px] font-bold leading-tight text-[#111827] [overflow-wrap:anywhere] dark:text-white">
                 {awardsMode
                   ? current.parentRoundId
-                    ? `Bầu lại: ${current.title.replace(/ · bầu lại.*$/, '')}`
+                    ? `Bầu lại: ${plainTitle(current.title)}`
                     : `Bầu chọn: ${current.title}`
                   : current.title}
               </h1>
@@ -695,7 +731,7 @@ function ClassView({ classId }: { classId: string }) {
       {current && votedCurrent && (
         <div className="rounded-[24px] bg-[#22C55E] px-6 py-10 text-center text-white">
           <CheckCircle2 className="mx-auto h-14 w-14" strokeWidth={2.2} />
-          <div className="mt-3 text-[24px] font-bold [overflow-wrap:anywhere]">Đã bầu {current.title}</div>
+          <div className="mt-3 text-[24px] font-bold [overflow-wrap:anywhere]">Đã bầu {awardsMode ? plainTitle(current.title) : current.title}</div>
           <div className="mt-1 text-[16px] text-white/90">
             Bạn vẫn ở trong lớp — giữ trang này mở, {unit} tiếp theo sẽ tự hiện. Kết quả {unit} này hiện khi người tổ chức công bố.
           </div>
@@ -722,7 +758,9 @@ function ClassView({ classId }: { classId: string }) {
             {awardsAllDone
               ? `Đã bầu xong cả ${view.awards.length} giải`
               : lastRound
-                ? `${lastRound.title} đã ${awardsMode ? 'chốt phiếu' : 'kết thúc'}`
+                ? awardsMode
+                  ? `“${plainTitle(lastRound.title)}” đã chốt phiếu`
+                  : `${lastRound.title} đã kết thúc`
                 : `Chờ ${unit} bầu`}
           </div>
           <div className="mt-2 flex items-center justify-center gap-2 text-[15px] text-[#6B7280]">
@@ -861,13 +899,13 @@ function ClassView({ classId }: { classId: string }) {
         description={
           confirm === 'leave'
             ? view.status === 'VOTING'
-              ? 'Bạn sẽ không bầu được các vòng sau nữa — QR đã đóng, chỉ người tổ chức thêm lại được (tính vào 3 lượt thêm muộn). Phiếu đã nộp ở các vòng trước vẫn được tính.'
+              ? `Bạn sẽ không bầu được các ${unit} sau nữa — QR đã đóng, chỉ người tổ chức thêm lại được (tính vào 3 lượt thêm muộn). Phiếu đã nộp ở các ${unit} trước vẫn được tính.`
               : 'Bạn sẽ ra khỏi danh sách lớp. Muốn vào lại thì quét lại QR khi lớp còn điểm danh.'
             : confirm === 'blank'
               ? selected.length
-                ? `Bạn đang chọn ${selected.length} team (${selected.join(', ')}) — các lựa chọn này sẽ BỊ BỎ. Bạn không bầu team nào ở vòng này và không sửa lại được.`
-                : 'Bạn không bầu team nào ở vòng này. Nộp rồi không sửa được.'
-              : `${current?.title ?? 'Vòng này'}: bạn bầu cho ${selected.join(', ')}. Nộp rồi không sửa được.`
+                ? `Bạn đang chọn ${selected.length} team (${selected.join(', ')}) — các lựa chọn này sẽ BỊ BỎ. Bạn không bầu team nào ở ${unit} này và không sửa lại được.`
+                : `Bạn không bầu team nào ở ${unit} này. Nộp rồi không sửa được.`
+              : `${current ? (awardsMode ? plainTitle(current.title) : current.title) : `${unit} này`}: bạn bầu cho ${selected.join(', ')}. Nộp rồi không sửa được.`
         }
         confirmLabel={confirm === 'leave' ? 'Rời lớp' : confirm === 'blank' ? 'Nộp phiếu trắng' : 'Nộp phiếu'}
         onConfirm={doConfirm}

@@ -227,9 +227,14 @@ function myLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone; ur
   if (c.status === 'CHECKIN') {
     return { label: awards ? 'Đã điểm danh · chờ bầu giải đầu tiên' : 'Đã điểm danh · chờ mở vòng 1', tone: 'muted', urgent: false };
   }
+  if (c.myLeft) return { label: 'Bạn đã rời lớp · xem kết quả khi công bố', tone: 'muted', urgent: false };
   if (!c.openRound) {
     return {
-      label: awards ? `Đã trao ${c.awardsGiven}/${c.awardCount} giải · chờ giải tiếp theo` : 'Đang nghỉ giữa các vòng',
+      label: awards
+        ? c.awardCount > 0 && c.awardsDone >= c.awardCount
+          ? `Đã xong cả ${c.awardCount} giải · chờ tổng kết`
+          : `Đã trao ${c.awardsGiven}/${c.awardCount} giải · chờ giải tiếp theo`
+        : 'Đang nghỉ giữa các vòng',
       tone: 'muted',
       urgent: false,
     };

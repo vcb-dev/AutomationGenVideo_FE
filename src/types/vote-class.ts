@@ -68,6 +68,8 @@ export interface VoteClassListItem {
   published: boolean;
   /** Mình đã bầu vòng đang mở chưa: null = mình không điểm danh lớp này / không có vòng mở. */
   myVoted: boolean | null;
+  /** Mình đã tự rời lớp này (không bầu được nữa, vẫn xem kết quả). */
+  myLeft?: boolean;
 }
 
 /** Một vòng bầu trong lớp — mỗi vòng có team trên phiếu, phiếu và giải riêng. */
