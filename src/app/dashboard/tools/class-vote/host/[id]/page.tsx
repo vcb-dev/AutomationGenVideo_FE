@@ -105,7 +105,11 @@ export default function VoteHostPage() {
       if (success) toast.success(success);
       return true;
     } catch (err) {
-      toast.error(voteApiError(err, 'Thao tác không thành công'));
+      const msg = voteApiError(err, 'Thao tác không thành công');
+      // Người tổ chức khác vừa bấm cùng thao tác (BE báo "tải lại trang"): runAction đã tải lại màn hình,
+      // nên chỉ báo nhẹ — toast đỏ bảo tải lại trang trong khi màn đã đúng làm người dùng hoang mang.
+      if (/tải lại trang/i.test(msg)) toast('Người tổ chức khác vừa thao tác — màn hình đã cập nhật');
+      else toast.error(msg);
       return false;
     } finally {
       setBusy(false);
