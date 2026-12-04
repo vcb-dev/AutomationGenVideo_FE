@@ -17,7 +17,12 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#111827]/50 backdrop-blur-sm sm:items-center sm:p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-[#111827]/50 backdrop-blur-sm sm:items-center sm:p-4"
+    >
       <div className="max-h-[88vh] w-full max-w-md overflow-y-auto rounded-t-[22px] border border-[#E8EBEF] bg-white p-6 shadow-[0_24px_48px_rgba(17,24,39,0.18)] sm:rounded-[22px] dark:border-white/[0.08] dark:bg-[#141821]">
         <div className="mb-5 flex items-center justify-between gap-3">
           <h3 className="text-[19px] font-semibold text-[#111827] dark:text-white">{title}</h3>
