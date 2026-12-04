@@ -246,7 +246,10 @@ export default function VoteHostPage() {
   const decisionAward = awards.find((a) => a.status === 'TIE' || a.status === 'NO_VOTES') ?? null;
   const nextAward = awards.find((a) => a.status === 'PENDING') ?? null;
   const awardsGiven = awards.filter((a) => a.status === 'AWARDED');
-  const awardsLeft = awards.filter((a) => a.status === 'PENDING' || a.status === 'OPEN' || a.status === 'TIE' || a.status === 'NO_VOTES');
+  // WAITING (người chỉ xem: giải đã chốt mà chưa công bố) cũng là chưa xong — không ghi "Đã xong các giải".
+  const awardsLeft = awards.filter(
+    (a) => a.status === 'PENDING' || a.status === 'OPEN' || a.status === 'TIE' || a.status === 'NO_VOTES' || a.status === 'WAITING',
+  );
   const allAwardsDone = awardsMode && awards.length > 0 && awardsLeft.length === 0;
   // Ghi nhớ ĐÚNG giải lúc bấm — không để hộp tự đổi sang giải khác khi màn hình hỏi lại BE.
   const openAwardDialog = (awardId: string | null) => {
@@ -1200,7 +1203,8 @@ function AwardCard({
               </ActionButton>
             )}
             {/* Lớp đã kết thúc (không bầu lại được nữa): giải hoà cũng phải đóng được ở dạng "không trao". */}
-            {(award.status === 'NO_VOTES' || !classOpen) && (
+            {/* Hoà mà không muốn trao cho ai cũng được chọn — không chỉ khi không có phiếu. */}
+            {(award.status === 'NO_VOTES' || award.status === 'TIE') && (
               <ActionButton variant="secondary" disabled={busy} onClick={() => onResolve('SKIP')}>
                 Không trao giải này
               </ActionButton>
@@ -1292,7 +1296,9 @@ function AwardsSummaryCard({ title, awards, onProject }: { title: string; awards
                     'Chờ công bố'
                 : a.status === 'NOT_AWARDED'
                   ? 'Không trao'
-                  : 'Chưa trao'}
+                  : a.status === 'WAITING'
+                    ? 'Chờ công bố'
+                    : 'Chưa trao'}
             </div>
             {a.target === 'PERSON' && <div className="mt-0.5 text-[12px] text-[#9CA3AF]">Cá nhân</div>}
           </div>
