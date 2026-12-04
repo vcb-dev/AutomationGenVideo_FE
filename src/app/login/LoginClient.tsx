@@ -14,7 +14,7 @@ import { useLang, type SocialT } from '@/contexts/SocialLanguageContext';
 import { useMemo } from 'react';
 import Link from 'next/link';
 import { LEGAL_PATHS } from '@/lib/legal/legal-content';
-import { takeSessionNotice } from '@/lib/auth/session-notice';
+import { clearSessionNotice, takeSessionNotice } from '@/lib/auth/session-notice';
 
 const buildLoginSchema = (t: SocialT['login']) =>
   z.object({
@@ -67,6 +67,7 @@ export default function LoginClient() {
       setIsLoading(true);
       clearError();
       await login(data);
+      clearSessionNotice();
       const { user } = useAuthStore.getState();
       if (user) {
         router.push(resolvePostLoginPath(user.roles));

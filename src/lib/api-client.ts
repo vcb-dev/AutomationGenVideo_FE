@@ -1,6 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { createSessionRefresher, csrfHeader, shouldAttemptRefresh } from './auth/refresh-session';
-import { rememberSessionReplaced, replacedDeviceFromError } from './auth/session-notice';
+import { redirectToLogin, rememberSessionReplaced, replacedDeviceFromError } from './auth/session-notice';
 
 const _sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -56,7 +56,7 @@ export const sessionRefresher = createSessionRefresher(async () => {
     const replaced = replacedDeviceFromError(err, navigator.userAgent);
     if (replaced) {
       rememberSessionReplaced(replaced);
-      if (!window.location.pathname.startsWith('/login')) window.location.href = '/login';
+      redirectToLogin();
     }
     throw err;
   }
@@ -129,7 +129,7 @@ apiClient.interceptors.response.use(
     if (error.response?.status === 401) {
       if (typeof window !== 'undefined') {
         if (!config?.url?.includes('/auth/login') && !config?.background) {
-          window.location.href = '/login';
+          redirectToLogin();
         }
       }
     }
