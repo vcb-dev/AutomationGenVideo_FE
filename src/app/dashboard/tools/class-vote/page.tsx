@@ -8,7 +8,7 @@ import { ArrowRight, Loader2, Plus, Users, Vote, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
 import { createClass, listClasses, voteApiError } from '@/lib/vote-class/api';
-import type { VoteClassList, VoteClassListItem } from '@/types/vote-class';
+import type { VoteClassList, VoteClassListItem, VoteClassMode } from '@/types/vote-class';
 import { canHostVote, formatDateTime, StatusBadge } from '@/components/vote-class/shared';
 import { ActionButton } from '@/components/lucky-spin/ActionButton';
 import { SegToggle } from '@/components/lucky-spin/SegToggle';
@@ -102,7 +102,8 @@ export default function VoteClassListPage() {
                   Đang diễn ra
                 </h2>
                 {live.map((c) => {
-                  const mine = tab === 'attended' ? myLiveStatus(c) : null;
+                  const mine = tab === 'attended' ? myLiveStatus(c) : hostLiveStatus(c);
+                  const urgent = tab === 'attended' && !!(mine as { urgent?: boolean } | null)?.urgent;
                   return (
                     <Link
                       key={c.id}
@@ -110,7 +111,7 @@ export default function VoteClassListPage() {
                       className={cn(
                         cardClass,
                         'block !p-5 transition-all hover:-translate-y-0.5 hover:border-[#F4B63D]/60',
-                        mine?.urgent && 'border-[#F4B63D]',
+                        urgent && 'border-[#F4B63D]',
                       )}
                     >
                       {/* Tên lớp xuống dòng (không cắt "B2 Kỹ n…") — trên điện thoại tên là thứ phân biệt các lớp. */}
@@ -118,7 +119,18 @@ export default function VoteClassListPage() {
                         <div className="min-w-0 flex-1 text-[18px] font-semibold leading-snug text-[#111827] [overflow-wrap:anywhere] dark:text-white">
                           {c.title}
                         </div>
-                        <StatusBadge status={c.status} />
+                        {c.status === 'VOTING' && !c.openRound ? (
+                          // Giữa hai vòng / hai giải không ai bầu được — "Đang bầu" sẽ mâu thuẫn với dòng trạng thái bên dưới.
+                          <span className="shrink-0 rounded-full bg-[#F3F4F6] px-2.5 py-1 text-[12px] font-medium text-[#6B7280] dark:bg-white/[0.06] dark:text-gray-400">
+                            {c.mode === 'AWARDS'
+                              ? c.awardCount > 0 && c.awardsDone >= c.awardCount
+                                ? 'Đã xong các giải'
+                                : 'Giữa các giải'
+                              : 'Nghỉ giữa vòng'}
+                          </span>
+                        ) : (
+                          <StatusBadge status={c.status} />
+                        )}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#6B7280] dark:text-gray-400">
                         <span>
@@ -131,7 +143,7 @@ export default function VoteClassListPage() {
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                         {mine ? <Chip tone={mine.tone}>{mine.label}</Chip> : <span />}
                         <span className="flex items-center gap-1 text-[14px] font-semibold text-[#8A6410] dark:text-[#F4B63D]">
-                          {tab === 'attended' ? (mine?.urgent ? 'Bầu ngay' : 'Mở') : c.canManage ? 'Bảng điều khiển' : 'Xem'}
+                          {tab === 'attended' ? (urgent ? 'Bầu ngay' : 'Mở') : c.canManage ? 'Bảng điều khiển' : 'Xem'}
                           <ArrowRight className="h-4 w-4" />
                         </span>
                       </div>
@@ -176,9 +188,6 @@ export default function VoteClassListPage() {
                               </div>
                               <div className="mt-2 flex flex-wrap gap-1.5">
                                 <Chip tone={outcome.tone}>{outcome.label}</Chip>
-                                {tab === 'attended' && c.myVoted !== null && !c.withoutVoting && (
-                                  <Chip tone="muted">{c.myVoted ? 'Bạn đã bầu' : 'Bạn không bầu'}</Chip>
-                                )}
                               </div>
                             </div>
                             <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[#9CA3AF]" />
@@ -218,33 +227,73 @@ function Chip({ tone, children }: { tone: ChipTone; children: React.ReactNode })
 
 /** Lớp đang mở mình đã tham gia: mình cần làm gì? */
 function myLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone; urgent: boolean } {
-  if (c.status === 'CHECKIN') return { label: 'Đã điểm danh · chờ mở bầu', tone: 'muted', urgent: false };
-  if (c.myVoted) return { label: 'Bạn đã bầu · chờ kết quả', tone: 'green', urgent: false };
-  return { label: 'Đang mở bầu — bạn chưa bầu', tone: 'gold', urgent: true };
+  const awards = c.mode === 'AWARDS';
+  if (c.status === 'CHECKIN') {
+    return { label: awards ? 'Đã điểm danh · chờ bầu giải đầu tiên' : 'Đã điểm danh · chờ mở vòng 1', tone: 'muted', urgent: false };
+  }
+  if (c.myLeft) return { label: 'Bạn đã rời lớp · xem kết quả khi công bố', tone: 'muted', urgent: false };
+  if (!c.openRound) {
+    return {
+      label: awards
+        ? c.awardCount > 0 && c.awardsDone >= c.awardCount
+          ? `Đã xong cả ${c.awardCount} giải · chờ tổng kết`
+          : `Đã trao ${c.awardsGiven}/${c.awardCount} giải · chờ giải tiếp theo`
+        : 'Đang nghỉ giữa các vòng',
+      tone: 'muted',
+      urgent: false,
+    };
+  }
+  if (c.myVoted) return { label: `Đã bầu ${c.openRound.title} · chờ ${awards ? 'giải' : 'vòng'} sau`, tone: 'green', urgent: false };
+  return { label: `${c.openRound.title} đang mở — bạn chưa bầu`, tone: 'gold', urgent: true };
+}
+
+/** Lớp mình tổ chức đang ở bước nào (vòng nào đang bầu). */
+function hostLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone } | null {
+  if (c.status === 'CHECKIN') return null; // nhãn trạng thái góc trên đã ghi "Đang điểm danh"
+  if (c.openRound) return { label: `${c.openRound.title} đang bầu`, tone: 'gold' };
+  if (c.mode === 'AWARDS') return { label: `Đã trao ${c.awardsGiven}/${c.awardCount} giải`, tone: 'muted' };
+  return { label: `Nghỉ sau vòng ${c.roundCount}`, tone: 'muted' };
 }
 
 /** Lớp đã kết thúc ra sao: có kết quả / chờ công bố / đóng không bầu. */
 function pastOutcome(c: VoteClassListItem): { label: string; tone: ChipTone } {
   if (c.withoutVoting) return { label: 'Đóng lớp, không bầu', tone: 'muted' };
-  if (c.published) return { label: 'Có kết quả', tone: 'green' };
-  return { label: 'Chờ công bố kết quả', tone: 'gold' };
+  if (c.mode === 'AWARDS') {
+    return c.published
+      ? { label: `Đã trao ${c.awardsGiven}/${c.awardCount} giải`, tone: 'green' }
+      : { label: `Chờ công bố · ${c.awardsGiven}/${c.awardCount} giải`, tone: 'gold' };
+  }
+  const rounds = c.roundCount > 1 ? ` · ${c.roundCount} vòng` : '';
+  if (c.published) return { label: `Có kết quả${rounds}`, tone: 'green' };
+  return { label: `Chờ công bố kết quả${rounds}`, tone: 'gold' };
 }
+
+/** Gợi ý tên giải (placeholder) cho chế độ trao giải — người tổ chức tự gõ tên thật. */
+const AWARD_PLACEHOLDERS = ['Thuyết trình hay nhất', 'Sáng tạo nhất', 'Tinh thần đồng đội', 'Ý tưởng ứng dụng nhất', 'Slide đẹp nhất'];
 
 function CreateClassDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [title, setTitle] = useState('');
+  const [mode, setMode] = useState<VoteClassMode>('AWARDS');
   const [prizes, setPrizes] = useState<string[]>(DEFAULT_PRIZES);
+  const [awards, setAwards] = useState<string[]>(['', '', '', '']);
   const [saving, setSaving] = useState(false);
+  const awardsMode = mode === 'AWARDS';
+  const list = awardsMode ? awards : prizes;
+  const setList = awardsMode ? setAwards : setPrizes;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanTitle = title.trim();
-    const cleanPrizes = prizes.map((p) => p.trim()).filter(Boolean);
+    const cleanPrizes = list.map((p) => p.trim()).filter(Boolean);
     if (!cleanTitle) return toast.error('Nhập tên lớp');
-    if (!cleanPrizes.length) return toast.error('Cần ít nhất 1 giải');
+    if (!cleanPrizes.length) return toast.error(awardsMode ? 'Nhập tên ít nhất 1 giải' : 'Cần ít nhất 1 giải');
+    if (awardsMode && new Set(cleanPrizes.map((p) => p.toLowerCase())).size !== cleanPrizes.length) {
+      return toast.error('Có hai giải trùng tên');
+    }
     setSaving(true);
     try {
-      const { id } = await createClass(cleanTitle, cleanPrizes);
+      const { id } = await createClass(cleanTitle, cleanPrizes, mode);
       router.push(`/dashboard/tools/class-vote/host/${id}`);
     } catch (err) {
       toast.error(voteApiError(err, 'Không tạo được lớp'));
@@ -253,10 +302,11 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#111827]/50 p-4 backdrop-blur-sm">
+    // z-[1100]: trên thanh điều hướng dashboard (z-[1000]) — hộp không bị header che góc trên.
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-[#111827]/50 p-4 backdrop-blur-sm">
       <form
         onSubmit={submit}
-        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[22px] border border-[#E8EBEF] bg-white p-7 shadow-[0_24px_48px_rgba(17,24,39,0.18)] dark:border-white/[0.08] dark:bg-[#141821]"
+        className="max-h-[calc(100vh-32px)] w-full max-w-md overflow-y-auto rounded-[22px] border border-[#E8EBEF] bg-white p-7 shadow-[0_24px_48px_rgba(17,24,39,0.18)] dark:border-white/[0.08] dark:bg-[#141821]"
       >
         <div className="mb-6 flex items-center justify-between">
           <h3 className="text-[20px] font-semibold text-[#111827] dark:text-white">Tạo lớp mới</h3>
@@ -275,21 +325,40 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
           className={inputClass}
         />
 
-        <label className={cn(fieldLabelClass, 'mt-5')}>Các giải — nhiều phiếu nhất nhận giải đầu tiên</label>
+        <label className={cn(fieldLabelClass, 'mt-5')}>Cách tính giải</label>
+        <SegToggle
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'AWARDS', label: 'Trao giải theo hạng mục' },
+            { value: 'RANKED', label: 'Xếp hạng Nhất–Nhì–Ba' },
+          ]}
+        />
+        <p className="mt-2 text-[13px] leading-relaxed text-[#6B7280] dark:text-gray-400">
+          {awardsMode
+            ? 'Mỗi giải bầu riêng một lượt, chỉ trao cho đội nhiều phiếu nhất. Trao xong hết giải có bảng tổng kết.'
+            : 'Mỗi lượt bầu xếp hạng các đội: nhiều phiếu nhất nhận giải đầu tiên, rồi giải thứ hai…'}
+        </p>
+
+        <label className={cn(fieldLabelClass, 'mt-5')}>
+          {awardsMode ? `Các giải thưởng (${list.filter((x) => x.trim()).length})` : 'Các giải — nhiều phiếu nhất nhận giải đầu tiên'}
+        </label>
         <div className="space-y-2">
-          {prizes.map((p, i) => (
-            <div key={i} className="flex items-center gap-2">
+          {list.map((p, i) => (
+            <div key={`${mode}-${i}`} className="flex items-center gap-2">
               <span className="w-5 text-right text-[13px] tabular-nums text-[#9CA3AF]">{i + 1}</span>
               <input
                 value={p}
                 maxLength={100}
-                onChange={(e) => setPrizes((prev) => prev.map((x, j) => (j === i ? e.target.value : x)))}
-                className={cn(inputClass, '!h-10')}
+                onChange={(e) => setList((prev) => prev.map((x, j) => (j === i ? e.target.value : x)))}
+                placeholder={awardsMode ? `VD: ${AWARD_PLACEHOLDERS[i % AWARD_PLACEHOLDERS.length]}` : undefined}
+                // Trao giải: ô to, chữ to — tên giải là thứ sẽ chiếu lên màn hình.
+                className={cn(inputClass, awardsMode ? '!h-12 !text-[16px] font-medium' : '!h-10')}
               />
               <button
                 type="button"
-                disabled={prizes.length <= 1}
-                onClick={() => setPrizes((prev) => prev.filter((_, j) => j !== i))}
+                disabled={list.length <= 1}
+                onClick={() => setList((prev) => prev.filter((_, j) => j !== i))}
                 aria-label="Bỏ giải này"
                 className="rounded-lg p-2 text-[#9CA3AF] hover:bg-[#F3F4F6] hover:text-[#111827] disabled:opacity-30 dark:hover:bg-white/[0.06]"
               >
@@ -298,10 +367,10 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
-        {prizes.length < MAX_PRIZES && (
+        {list.length < MAX_PRIZES && (
           <button
             type="button"
-            onClick={() => setPrizes((prev) => [...prev, `Giải ${prev.length + 1}`])}
+            onClick={() => setList((prev) => [...prev, awardsMode ? '' : `Giải ${prev.length + 1}`])}
             className="mt-2 inline-flex items-center gap-1 text-[14px] font-medium text-[#8A6410] hover:underline dark:text-[#F4B63D]"
           >
             <Plus className="h-4 w-4" /> Thêm giải

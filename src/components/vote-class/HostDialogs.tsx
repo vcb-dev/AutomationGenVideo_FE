@@ -4,8 +4,8 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, Check, Loader2, Search, Trash2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { addAttendee, searchPeople, setCoHosts, voteApiError } from '@/lib/vote-class/api';
-import type { VoteAttendee, VoteHostView, VotePersonResult } from '@/types/vote-class';
+import { addAttendee, openRound, searchPeople, setCoHosts, voteApiError } from '@/lib/vote-class/api';
+import type { VoteAttendee, VoteHostAward, VoteHostView, VotePersonResult } from '@/types/vote-class';
 import { ActionButton } from '@/components/lucky-spin/ActionButton';
 import { fieldLabelClass, inputClass, selectClass } from '@/components/lucky-spin/styles';
 
@@ -17,7 +17,12 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#111827]/50 backdrop-blur-sm sm:items-center sm:p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-[1100] flex items-end justify-center bg-[#111827]/50 backdrop-blur-sm sm:items-center sm:p-4"
+    >
       <div className="max-h-[88vh] w-full max-w-md overflow-y-auto rounded-t-[22px] border border-[#E8EBEF] bg-white p-6 shadow-[0_24px_48px_rgba(17,24,39,0.18)] sm:rounded-[22px] dark:border-white/[0.08] dark:bg-[#141821]">
         <div className="mb-5 flex items-center justify-between gap-3">
           <h3 className="text-[19px] font-semibold text-[#111827] dark:text-white">{title}</h3>
@@ -104,8 +109,10 @@ export function AddPersonDialog({
   const choices = picked ? (picked.teams.length ? picked.teams : teamOptions) : [];
   const needsChoice = !!picked && picked.teams.length !== 1;
   const finalTeam = picked ? (picked.teams.length === 1 ? picked.teams[0] : team) : '';
+  // Chỉ cảnh báo khi đang có vòng mở (giữa hai vòng thì vòng sau người tổ chức chọn lại team).
+  const openTeams = view.rounds.find((r) => r.id === view.openRoundId)?.candidateTeams ?? null;
   const offBallot =
-    voting && !!finalTeam && !view.candidateTeams.some((t) => t.toLowerCase() === finalTeam.toLowerCase());
+    !!openTeams && !!finalTeam && !openTeams.some((t) => t.toLowerCase() === finalTeam.toLowerCase());
 
   const pick = (p: VotePersonResult) => {
     setPicked(p);
@@ -130,7 +137,8 @@ export function AddPersonDialog({
     <Sheet title="Thêm người vào lớp" onClose={onClose}>
       {voting && (
         <p className="mb-4 rounded-[12px] bg-[#FFF8E7] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#8A6410] dark:bg-[#F4B63D]/10 dark:text-[#F4B63D]">
-          Đang bầu: còn <b>{view.lateAddsLeft ?? 0}/3</b> lượt thêm muộn. Tên người thêm muộn sẽ hiện công khai trên kết quả.
+          Đã khoá điểm danh: còn <b>{view.lateAddsLeft ?? 0}/3</b> lượt thêm muộn cho cả buổi. Tên người thêm muộn sẽ hiện
+          công khai trên kết quả.
         </p>
       )}
 
@@ -198,7 +206,7 @@ export function AddPersonDialog({
           {offBallot && (
             <p className="flex gap-2 rounded-[12px] bg-[#F9FAFB] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F4B63D]" />
-              “{finalTeam}” không có trên phiếu (đã chốt lúc bắt đầu bầu) — người này vẫn bầu được các team khác.
+              “{finalTeam}” không có trên phiếu vòng đang mở — người này vẫn bầu được các team khác; vòng sau bạn chọn lại team.
             </p>
           )}
 
@@ -301,6 +309,106 @@ export function CoHostsDialog({ view, onClose, onSaved }: { view: VoteHostView; 
       )}
       <ActionButton variant="secondary" className="mt-5 w-full" onClick={onClose}>
         {saving && <Loader2 className="h-4 w-4 animate-spin" />} Xong
+      </ActionButton>
+    </Sheet>
+  );
+}
+
+/**
+ * Mở vòng bầu: đặt tên vòng (bỏ trống = "Vòng N") và chọn team trên phiếu — mặc định mọi team có mặt,
+ * bỏ tick những team không thi ở vòng này (vd vòng chỉ dành cho các team vừa thuyết trình).
+ */
+export function OpenRoundDialog({
+  view,
+  number,
+  award = null,
+  onClose,
+  onOpened,
+}: {
+  view: VoteHostView;
+  number: number;
+  /** Trao giải: giải đặt sẵn sẽ mở bầu (tên điền sẵn, sửa được). */
+  award?: VoteHostAward | null;
+  onClose: () => void;
+  onOpened: (title: string) => void;
+}) {
+  const [title, setTitle] = useState(award?.title ?? '');
+  const [teams, setTeams] = useState<string[]>(view.presentTeams);
+  const [saving, setSaving] = useState(false);
+  const fromCheckin = view.status === 'CHECKIN';
+  const tooFew = teams.length < 2;
+  const unit = award ? 'giải' : 'vòng';
+
+  const toggle = (t: string) => setTeams((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      const { data } = await openRound(view.id, { roundId: award?.id, title: title.trim() || undefined, teams });
+      onOpened(data.title);
+    } catch (err) {
+      toast.error(voteApiError(err, `Chưa mở được ${unit}`));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet title={award ? `Mở bầu: ${award.title}` : `Mở vòng ${number}`} onClose={onClose}>
+      {fromCheckin && (
+        <p className="mb-4 rounded-[12px] bg-[#FFF8E7] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#8A6410] dark:bg-[#F4B63D]/10 dark:text-[#F4B63D]">
+          Mở bầu lượt đầu sẽ khoá danh sách {view.progress.attended} người — không ai tự quét QR vào được nữa (người đến muộn
+          do bạn thêm tay). Các lượt sau học viên không phải quét lại.
+        </p>
+      )}
+      <label className={fieldLabelClass}>{award ? 'Tên giải' : 'Tên vòng'}</label>
+      <input
+        autoFocus
+        value={title}
+        maxLength={100}
+        onChange={(e) => setTitle(e.target.value)}
+        placeholder={award ? award.title : `Vòng ${number} (vd: Thuyết trình nhóm)`}
+        className={cn(inputClass, award && '!h-12 !text-[16px] font-medium')}
+      />
+
+      <div className="mt-5 flex items-baseline justify-between">
+        <label className={fieldLabelClass}>Team trên phiếu ({teams.length}/{view.presentTeams.length})</label>
+        <button
+          type="button"
+          onClick={() => setTeams(teams.length === view.presentTeams.length ? [] : view.presentTeams)}
+          className="text-[13px] font-medium text-[#8A6410] hover:underline dark:text-[#F4B63D]"
+        >
+          {teams.length === view.presentTeams.length ? 'Bỏ chọn hết' : 'Chọn hết'}
+        </button>
+      </div>
+      <div className="mt-1 max-h-[40vh] space-y-1.5 overflow-y-auto">
+        {view.presentTeams.map((t) => {
+          const on = teams.includes(t);
+          return (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(t)}
+              className={cn(
+                'flex min-h-11 w-full items-center justify-between rounded-[12px] border px-3.5 text-left text-[15px] transition-colors',
+                on
+                  ? 'border-[#F4B63D] bg-[#FFF8E7] text-[#111827] dark:bg-[#F4B63D]/10 dark:text-white'
+                  : 'border-[#E8EBEF] text-[#6B7280] dark:border-white/[0.07] dark:text-gray-400',
+              )}
+            >
+              {t}
+              {on && <Check className="h-4 w-4 text-[#F4B63D]" />}
+            </button>
+          );
+        })}
+      </div>
+      <p className={cn('mt-2 text-[13px]', tooFew ? 'text-[#B91C1C] dark:text-[#FCA5A5]' : 'text-[#9CA3AF]')}>
+        {tooFew ? 'Chọn ít nhất 2 team.' : `Bỏ tick team không thi ở ${unit} này. Mỗi người vẫn không bầu được team mình.`}
+      </p>
+
+      <ActionButton className="mt-5 w-full" disabled={saving || tooFew} onClick={submit}>
+        {saving && <Loader2 className="h-4 w-4 animate-spin" />}{' '}
+        {award ? `Mở bầu: ${title.trim() || award.title}` : `Mở ${title.trim() || `vòng ${number}`}`}
       </ActionButton>
     </Sheet>
   );
