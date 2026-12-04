@@ -222,13 +222,19 @@ export default function VoteHostPage() {
   const presentingRound = rounds.find((r) => r.id === presentingId) ?? null;
   const unconfirmed = view.attendees.filter((a) => a.selfDeclared);
   const teamCount = new Set(view.attendees.map((a) => a.teamName ?? '')).size;
+  // Giải đầu tiên là giải cá nhân: chỉ cần 2 người có mặt (không cần 2 team).
+  const firstIsPerson = view.mode === 'AWARDS' && view.awards.find((a) => a.status === 'PENDING')?.target === 'PERSON';
   // Chặn sẵn ở nút (kèm lý do) thay vì để bấm rồi mới báo lỗi.
   const startBlocker =
     unconfirmed.length > 0
       ? `Còn ${unconfirmed.length} người chờ xác nhận team`
-      : teamCount < 2
-        ? 'Cần người của ít nhất 2 team có mặt'
-        : null;
+      : firstIsPerson
+        ? view.progress.attended < 2
+          ? 'Cần ít nhất 2 người có mặt'
+          : null
+        : teamCount < 2
+          ? 'Cần người của ít nhất 2 team có mặt'
+          : null;
   // ── Trao giải theo hạng mục: mỗi giải một lượt bầu, chỉ trao đội thắng ──
   const awardsMode = view.mode === 'AWARDS';
   const awards = view.awards;
@@ -268,7 +274,7 @@ export default function VoteHostPage() {
           : decisionAward
             ? {
                 // Hoà / không có phiếu: xử lý ngay ở thanh dưới, không phải tìm thẻ giải.
-                label: decisionAward.status === 'TIE' ? 'Bầu lại giữa các đội hoà' : 'Bầu lại',
+                label: decisionAward.status === 'TIE' ? `Bầu lại giữa các ${decisionAward.target === 'PERSON' ? 'người' : 'đội'} hoà` : 'Bầu lại',
                 hint: `${shortTitle(decisionAward.title)}: ${
                   decisionAward.status === 'TIE' ? `hoà phiếu ${decisionAward.tieTeams.join(' · ')}` : 'không đội nào nhận phiếu'
                 } — màn chiếu chưa hiện gì`,
@@ -552,7 +558,7 @@ export default function VoteHostPage() {
                 Chỉ hiện tổng số — không ai thấy ai đã/chưa bầu. Số phiếu từng team giữ kín tới khi {awardsMode ? 'chốt phiếu' : 'kết thúc vòng'}.
               </p>
               <div className="mt-5 text-[12px] font-semibold uppercase tracking-[0.04em] text-[#6B7280] dark:text-gray-400">
-                Team trên phiếu {awardsMode ? 'giải' : 'vòng'} này ({openRound.candidateTeams.length})
+                {openRound.target === 'PERSON' ? 'Người' : 'Team'} trên phiếu {awardsMode ? 'giải' : 'vòng'} này ({openRound.candidateTeams.length})
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {openRound.candidateTeams.map((t) => (
@@ -591,13 +597,13 @@ export default function VoteHostPage() {
                           ))}
                         </ul>
                       ) : (
-                        <p className="mt-2 text-[15px] text-[#6B7280] dark:text-gray-400">Không đội nào nhận phiếu (mọi người bỏ phiếu trắng).</p>
+                        <p className="mt-2 text-[15px] text-[#6B7280] dark:text-gray-400">Không {decisionAward.target === 'PERSON' ? 'ai' : 'đội nào'} nhận phiếu (mọi người bỏ phiếu trắng).</p>
                       );
                     })()}
                     {manage && (
                       <div className="mt-4 flex flex-wrap gap-2">
                         <ActionButton disabled={busy} onClick={() => resolveDecision(decisionAward, 'REVOTE')}>
-                          {decisionAward.status === 'TIE' ? `Bầu lại giữa ${decisionAward.tieTeams.length} đội` : 'Bầu lại'}
+                          {decisionAward.status === 'TIE' ? `Bầu lại giữa ${decisionAward.tieTeams.length} ${decisionAward.target === 'PERSON' ? 'người' : 'đội'}` : 'Bầu lại'}
                         </ActionButton>
                         {decisionAward.status === 'TIE' ? (
                           <ActionButton variant="secondary" disabled={busy} onClick={() => resolveDecision(decisionAward, 'CO_WINNERS')}>
@@ -934,7 +940,7 @@ function confirmDescription(p: Pending, view: VoteHostView, openRound: HostRound
   if (p.kind === 'resolve') {
     const teams = p.award.tieTeams.join(', ');
     return p.action === 'REVOTE'
-      ? `Mở ngay một lượt bầu mới${p.award.status === 'TIE' ? ` chỉ gồm các đội hoà (${teams})` : ''} — điện thoại học viên tự hiện phiếu. Phiếu lượt trước không tính nữa.`
+      ? `Mở ngay một lượt bầu mới${p.award.status === 'TIE' ? ` chỉ gồm các ${p.award.target === 'PERSON' ? 'người' : 'đội'} hoà (${teams})` : ''} — điện thoại học viên tự hiện phiếu. Phiếu lượt trước không tính nữa.`
       : p.action === 'CO_WINNERS'
         ? `${teams} cùng nhận giải này. Không hoàn tác được.`
         : 'Giải này sẽ không trao cho đội nào — học viên thấy “Không trao giải này”. Không hoàn tác được.';
@@ -1114,6 +1120,9 @@ function AwardCard({
             <span className="text-[13px] font-semibold tabular-nums text-[#9CA3AF]">Giải {award.number}</span>
             <h3 className="text-[18px] font-semibold text-[#111827] [overflow-wrap:anywhere] dark:text-white">{award.title}</h3>
             <span className={cn('rounded-full px-2.5 py-0.5 text-[12px] font-medium', tone)}>{AWARD_STATUS_LABEL[award.status]}</span>
+            {award.target === 'PERSON' && (
+              <span className="rounded-full bg-[#EEF2FF] px-2.5 py-0.5 text-[12px] font-medium text-[#4338CA] dark:bg-[#6366F1]/15 dark:text-[#A5B4FC]">Cá nhân</span>
+            )}
             {award.status === 'AWARDED' && award.publishedAt && (
               <span className="rounded-full bg-[#22C55E]/10 px-2.5 py-0.5 text-[12px] font-medium text-[#15803D] dark:text-[#4ADE80]">
                 Học viên đã thấy
@@ -1139,7 +1148,7 @@ function AwardCard({
               ))}
             {award.status === 'TIE' &&
               (award.tieTeams.length ? `Hoà phiếu giữa ${award.tieTeams.join(', ')}. Màn chiếu chưa hiện gì.` : 'Hoà phiếu — chờ người tổ chức xử lý.')}
-            {award.status === 'NO_VOTES' && 'Không đội nào nhận phiếu.'}
+            {award.status === 'NO_VOTES' && (award.target === 'PERSON' ? 'Không ai nhận phiếu.' : 'Không đội nào nhận phiếu.')}
             {award.status === 'NOT_AWARDED' && 'Người tổ chức chọn không trao giải này.'}
             {award.status === 'PENDING' && 'Chưa mở bầu.'}
           </p>
@@ -1154,7 +1163,7 @@ function AwardCard({
           <div className="flex flex-wrap gap-2">
             {classOpen && (
               <ActionButton disabled={busy} onClick={() => onResolve('REVOTE')}>
-                {award.status === 'TIE' ? 'Bầu lại giữa các đội hoà' : 'Bầu lại'}
+                {award.status === 'TIE' ? `Bầu lại giữa các ${award.target === 'PERSON' ? 'người' : 'đội'} hoà` : 'Bầu lại'}
               </ActionButton>
             )}
             {award.status === 'TIE' ? (

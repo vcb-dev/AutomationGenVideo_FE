@@ -8,7 +8,7 @@ import { ArrowRight, Loader2, Plus, Users, Vote, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth-store';
 import { createClass, listClasses, voteApiError } from '@/lib/vote-class/api';
-import type { VoteClassList, VoteClassListItem, VoteClassMode } from '@/types/vote-class';
+import type { VoteAwardTarget, VoteClassList, VoteClassListItem, VoteClassMode } from '@/types/vote-class';
 import { canHostVote, formatDateTime, StatusBadge } from '@/components/vote-class/shared';
 import { ActionButton } from '@/components/lucky-spin/ActionButton';
 import { SegToggle } from '@/components/lucky-spin/SegToggle';
@@ -277,15 +277,27 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<VoteClassMode>('AWARDS');
   const [prizes, setPrizes] = useState<string[]>(DEFAULT_PRIZES);
   const [awards, setAwards] = useState<string[]>(['', '', '', '']);
+  /** Trao giải: loại từng giải (cùng thứ tự `awards`) — bầu đội hay bầu một người. */
+  const [targets, setTargets] = useState<VoteAwardTarget[]>(['TEAM', 'TEAM', 'TEAM', 'TEAM']);
   const [saving, setSaving] = useState(false);
   const awardsMode = mode === 'AWARDS';
   const list = awardsMode ? awards : prizes;
   const setList = awardsMode ? setAwards : setPrizes;
+  const removeAt = (i: number) => {
+    setList((prev) => prev.filter((_, j) => j !== i));
+    if (awardsMode) setTargets((prev) => prev.filter((_, j) => j !== i));
+  };
+  const addRow = () => {
+    setList((prev) => [...prev, awardsMode ? '' : `Giải ${prev.length + 1}`]);
+    if (awardsMode) setTargets((prev) => [...prev, 'TEAM']);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanTitle = title.trim();
-    const cleanPrizes = list.map((p) => p.trim()).filter(Boolean);
+    // Bỏ ô trống cùng loại giải của nó — loại giải không bị lệch sang giải khác.
+    const rows = list.map((p, i) => ({ name: p.trim(), target: targets[i] ?? 'TEAM' })).filter((r) => r.name);
+    const cleanPrizes = rows.map((r) => r.name);
     if (!cleanTitle) return toast.error('Nhập tên lớp');
     if (!cleanPrizes.length) return toast.error(awardsMode ? 'Nhập tên ít nhất 1 giải' : 'Cần ít nhất 1 giải');
     if (awardsMode && new Set(cleanPrizes.map((p) => p.toLowerCase())).size !== cleanPrizes.length) {
@@ -293,7 +305,7 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
     }
     setSaving(true);
     try {
-      const { id } = await createClass(cleanTitle, cleanPrizes, mode);
+      const { id } = await createClass(cleanTitle, cleanPrizes, mode, awardsMode ? rows.map((r) => r.target) : undefined);
       router.push(`/dashboard/tools/class-vote/host/${id}`);
     } catch (err) {
       toast.error(voteApiError(err, 'Không tạo được lớp'));
@@ -336,7 +348,7 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
         />
         <p className="mt-2 text-[13px] leading-relaxed text-[#6B7280] dark:text-gray-400">
           {awardsMode
-            ? 'Mỗi giải bầu riêng một lượt, chỉ trao cho đội nhiều phiếu nhất. Trao xong hết giải có bảng tổng kết.'
+            ? 'Mỗi giải bầu riêng một lượt, chỉ trao cho đội (hoặc người) nhiều phiếu nhất. Giải “Cá nhân”: cả lớp lên phiếu, không ai tự bầu mình. Trao xong hết giải có bảng tổng kết.'
             : 'Mỗi lượt bầu xếp hạng các đội: nhiều phiếu nhất nhận giải đầu tiên, rồi giải thứ hai…'}
         </p>
 
@@ -353,12 +365,33 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
                 onChange={(e) => setList((prev) => prev.map((x, j) => (j === i ? e.target.value : x)))}
                 placeholder={awardsMode ? `VD: ${AWARD_PLACEHOLDERS[i % AWARD_PLACEHOLDERS.length]}` : undefined}
                 // Trao giải: ô to, chữ to — tên giải là thứ sẽ chiếu lên màn hình.
-                className={cn(inputClass, awardsMode ? '!h-12 !text-[16px] font-medium' : '!h-10')}
+                className={cn(inputClass, 'min-w-0', awardsMode ? '!h-12 !text-[16px] font-medium' : '!h-10')}
               />
+              {awardsMode && (
+                // Giải bầu cho đội hay cho một người trong lớp.
+                <div role="group" aria-label={`Loại giải ${i + 1}`} className="flex shrink-0 rounded-[12px] border border-[#E8EBEF] p-0.5 dark:border-white/[0.08]">
+                  {(['TEAM', 'PERSON'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      aria-pressed={(targets[i] ?? 'TEAM') === t}
+                      onClick={() => setTargets((prev) => list.map((_, j) => (j === i ? t : prev[j] ?? 'TEAM')))}
+                      className={cn(
+                        'h-10 rounded-[10px] px-2.5 text-[13px] font-medium transition-colors',
+                        (targets[i] ?? 'TEAM') === t
+                          ? 'bg-[#FFF8E7] text-[#8A6410] dark:bg-[#F4B63D]/15 dark:text-[#F4B63D]'
+                          : 'text-[#6B7280] hover:text-[#111827] dark:text-gray-400 dark:hover:text-white',
+                      )}
+                    >
+                      {t === 'TEAM' ? 'Đội' : 'Cá nhân'}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 disabled={list.length <= 1}
-                onClick={() => setList((prev) => prev.filter((_, j) => j !== i))}
+                onClick={() => removeAt(i)}
                 aria-label="Bỏ giải này"
                 className="rounded-lg p-2 text-[#9CA3AF] hover:bg-[#F3F4F6] hover:text-[#111827] disabled:opacity-30 dark:hover:bg-white/[0.06]"
               >
@@ -370,7 +403,7 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
         {list.length < MAX_PRIZES && (
           <button
             type="button"
-            onClick={() => setList((prev) => [...prev, awardsMode ? '' : `Giải ${prev.length + 1}`])}
+            onClick={addRow}
             className="mt-2 inline-flex items-center gap-1 text-[14px] font-medium text-[#8A6410] hover:underline dark:text-[#F4B63D]"
           >
             <Plus className="h-4 w-4" /> Thêm giải

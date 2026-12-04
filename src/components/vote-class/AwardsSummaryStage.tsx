@@ -16,9 +16,12 @@ export function AwardsSummaryStage({ title, awards, onClose }: { title: string; 
   const fired = useRef(false);
   const given = awards.filter((a) => a.status === 'AWARDED' && a.winners.length > 0);
   const rest = awards.filter((a) => !given.includes(a));
-  // Mỗi đội nhận mấy giải (đồng giải: mỗi đội đều được tính).
+  // Mỗi đội nhận mấy giải (đồng giải: mỗi đội đều được tính) — chỉ giải đội; giải cá nhân trao cho người.
   const tally = Object.entries(
-    given.flatMap((a) => a.winners).reduce<Record<string, number>>((m, t) => ({ ...m, [t]: (m[t] ?? 0) + 1 }), {}),
+    given
+      .filter((a) => a.target !== 'PERSON')
+      .flatMap((a) => a.winners)
+      .reduce<Record<string, number>>((m, t) => ({ ...m, [t]: (m[t] ?? 0) + 1 }), {}),
   ).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'vi'));
 
   useEffect(() => {
@@ -64,7 +67,10 @@ export function AwardsSummaryStage({ title, awards, onClose }: { title: string; 
           <div className={many ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' : 'grid gap-5 sm:grid-cols-2'}>
             {given.map((a) => (
               <div key={a.id} className="rounded-[24px] border border-[#F4B63D]/30 bg-white/[0.05] px-7 py-6">
-                <div className="text-[clamp(18px,1.8vw,26px)] font-semibold text-[#F4B63D] [overflow-wrap:anywhere]">{a.title}</div>
+                <div className="text-[clamp(18px,1.8vw,26px)] font-semibold text-[#F4B63D] [overflow-wrap:anywhere]">
+                  {a.title}
+                  {a.target === 'PERSON' && <span className="ml-2 align-middle text-[0.6em] font-medium text-white/45">· Cá nhân</span>}
+                </div>
                 <div className="mt-2 text-[clamp(28px,3.2vw,52px)] font-extrabold leading-tight [overflow-wrap:anywhere]">
                   {a.winners.join(' & ')}
                 </div>

@@ -383,6 +383,8 @@ function ClassView({ classId }: { classId: string }) {
   const fetcher = useCallback((signal: AbortSignal) => fetchMyView(classId, signal), [classId]);
   const { data: view, error, offline, runAction } = usePoll<VoteMyView>(fetcher, stop);
   const [selected, setSelected] = useState<string[]>([]);
+  /** Giải cá nhân: ô tìm tên trên phiếu. */
+  const [query, setQuery] = useState('');
   const [confirm, setConfirm] = useState<'submit' | 'blank' | 'leave' | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Lỗi gửi phiếu ở lại trên màn tới khi gửi được — toast tự tắt thì chỉ còn banner "đang thử lại",
@@ -414,7 +416,7 @@ function ClassView({ classId }: { classId: string }) {
   useEffect(() => {
     const prev = prevRoundRef.current;
     if (prev.id && prev.id !== currentRoundId && !prev.voted && prev.picked > 0) {
-      setLostNotice(`“${prev.title}” đã chốt phiếu — ${prev.picked} team bạn đang chọn CHƯA được gửi.`);
+      setLostNotice(`“${prev.title}” đã chốt phiếu — ${prev.picked} lựa chọn của bạn CHƯA được gửi.`);
     }
     prevRoundRef.current = { id: currentRoundId, title: currentTitle, voted: votedNow, picked: selected.length };
   }, [currentRoundId, currentTitle, votedNow, selected.length]);
@@ -424,6 +426,7 @@ function ClassView({ classId }: { classId: string }) {
 
   useEffect(() => {
     setSubmitError('');
+    setQuery('');
     if (!draftKey) {
       setSelected([]);
       return;
@@ -549,6 +552,16 @@ function ClassView({ classId }: { classId: string }) {
       .pop() ?? null;
   const mine = view.candidates.filter((c) => c.isMine);
   const others = view.candidates.filter((c) => !c.isMine);
+  // Giải cá nhân: phiếu là người trong lớp (giá trị gửi lên là mã người — luôn hiện bằng tên).
+  const personBallot = current?.target === 'PERSON';
+  const who = personBallot ? 'người' : 'team';
+  const labelOf = (key: string) => view.candidates.find((c) => c.team === key)?.label ?? key;
+  // Lớp đông: ô tìm tên để khỏi cuộn cả danh sách.
+  const q = query.trim().toLocaleLowerCase('vi');
+  const shownOthers =
+    personBallot && q
+      ? others.filter((c) => `${c.label ?? c.team} ${c.teamName ?? ''}`.toLocaleLowerCase('vi').includes(q) || selected.includes(c.team))
+      : others;
   // "Tối đa 3" khi chỉ có 2 team để bầu là sai — giới hạn theo số team thật sự chọn được.
   const maxChoices = Math.min(MAX_CHOICES, others.length);
   // Trao giải: mỗi lượt bầu là một GIẢI — chữ trên màn đổi "vòng" → "giải".
@@ -559,7 +572,7 @@ function ClassView({ classId }: { classId: string }) {
   const awardsAllDone = awardsMode && view.awards.length > 0 && view.awards.every((a) => a.status !== 'PENDING' && a.status !== 'OPEN');
   const canLeave = view.status !== 'ENDED' && !left;
   // Team của mình không có trên phiếu vòng này (người tổ chức không chọn / vào muộn) — nói rõ để khỏi thắc mắc.
-  const myTeamOffBallot = !!current && !!view.me.teamName && mine.length === 0;
+  const myTeamOffBallot = !!current && !personBallot && !!view.me.teamName && mine.length === 0;
   // Lớp đã đóng trước khi bầu (người tổ chức kết thúc lúc còn điểm danh).
   const closedWithoutVoting = view.status === 'ENDED' && view.rounds.length === 0;
   // Các vòng đã kết thúc, mới nhất trước — có kết quả (đã công bố) hoặc đang chờ công bố.
@@ -650,16 +663,27 @@ function ClassView({ classId }: { classId: string }) {
             </div>
             <p className="mt-1 text-[15px] leading-relaxed text-[#6B7280] dark:text-gray-400">
               {maxChoices === 1
-                ? 'Chỉ có 1 team để bầu — chọn nếu bạn thấy team đó xuất sắc (không bắt buộc).'
-                : `Chọn tối đa ${maxChoices} team bạn thấy xứng đáng nhất ở ${unit} này (không bắt buộc).`}{' '}
-              {awardsMode ? 'Đội nhiều phiếu nhất nhận giải. ' : ''}Nộp rồi không sửa được.
+                ? `Chỉ có 1 ${who} để bầu — chọn nếu bạn thấy ${personBallot ? 'người' : 'team'} đó xuất sắc (không bắt buộc).`
+                : `Chọn 1 đến ${maxChoices} ${who} bạn thấy xứng đáng nhất ở ${unit} này (không bắt buộc).`}{' '}
+              {awardsMode ? (personBallot ? 'Không tự bầu cho mình; bầu đồng đội được. Người nhiều phiếu nhất nhận giải. ' : 'Đội nhiều phiếu nhất nhận giải. ') : ''}
+              Nộp rồi không sửa được.
             </p>
             {awardsMode && current.parentRoundId && (
               <p className="mt-3 rounded-[14px] bg-[#FFF8E7] px-4 py-3 text-[14px] leading-relaxed text-[#8A6410] dark:bg-[#F4B63D]/10 dark:text-[#F4B63D]">
                 {others.length + mine.length > 1
-                  ? `${view.candidates.map((c) => c.team).join(' và ')} đang hoà phiếu — bầu lại để chọn đội nhận giải.`
+                  ? `${view.candidates.map((c) => c.label ?? c.team).join(' và ')} đang hoà phiếu — bầu lại để chọn ${personBallot ? 'người' : 'đội'} nhận giải.`
                   : 'Bầu lại giải này.'}
               </p>
+            )}
+            {personBallot && others.length > 8 && (
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Tìm tên hoặc team…"
+                aria-label="Tìm người trên phiếu"
+                className="mt-3 h-12 w-full rounded-[14px] border border-[#E8EBEF] bg-white px-4 text-[16px] text-[#111827] outline-none focus:border-[#F4B63D] dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-white"
+              />
             )}
             {myTeamOffBallot && (
               <p className="mt-3 rounded-[14px] bg-[#F9FAFB] px-4 py-3 text-[14px] leading-relaxed text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
@@ -673,13 +697,16 @@ function ClassView({ classId }: { classId: string }) {
                 key={c.team}
                 className="flex min-h-14 items-center justify-between rounded-[16px] border-2 border-dashed border-[#E8EBEF] bg-[#F9FAFB] px-4 text-[16px] text-[#9CA3AF] dark:border-white/[0.08] dark:bg-white/[0.02]"
               >
-                {c.team}
-                <span className="flex items-center gap-1 text-[13px]">
-                  <Lock className="h-4 w-4" /> team bạn
+                <span className="min-w-0 [overflow-wrap:anywhere]">{c.label ?? c.team}</span>
+                <span className="flex shrink-0 items-center gap-1 text-[13px]">
+                  <Lock className="h-4 w-4" /> {personBallot ? 'bạn' : 'team bạn'}
                 </span>
               </div>
             ))}
-            {others.map((c) => {
+            {personBallot && q && shownOthers.length === 0 && (
+              <p className="px-1 py-3 text-[14px] text-[#9CA3AF]">Không thấy ai tên “{query.trim()}” trên phiếu.</p>
+            )}
+            {shownOthers.map((c) => {
               const on = selected.includes(c.team);
               const full = !on && selected.length >= maxChoices;
               return (
@@ -697,8 +724,13 @@ function ClassView({ classId }: { classId: string }) {
                     full && 'opacity-40',
                   )}
                 >
-                  {c.team}
-                  {on && <CheckCircle2 className="h-6 w-6 text-[#F4B63D]" />}
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {c.label ?? c.team}
+                    {personBallot && c.teamName && (
+                      <span className="block text-[13px] font-normal text-[#6B7280] dark:text-gray-400">{c.teamName}</span>
+                    )}
+                  </span>
+                  {on && <CheckCircle2 className="h-6 w-6 shrink-0 text-[#F4B63D]" />}
                 </button>
               );
             })}
@@ -706,7 +738,7 @@ function ClassView({ classId }: { classId: string }) {
           {/* Bỏ phiếu trắng: đặt dưới danh sách, cách xa nút Nộp ở đáy màn hình. */}
           <div className="pb-6 pt-4 text-center">
             <button type="button" onClick={() => askConfirm('blank')} className="inline-flex min-h-11 items-center px-3 text-[14px] text-[#6B7280] underline">
-              Không muốn bầu team nào? Bỏ phiếu trắng
+              Không muốn bầu {personBallot ? 'ai' : 'team nào'}? Bỏ phiếu trắng
             </button>
           </div>
           <BottomBar>
@@ -722,7 +754,7 @@ function ClassView({ classId }: { classId: string }) {
               className={PRIMARY_BTN}
             >
               {submitting && <Loader2 className="h-5 w-5 animate-spin" />}
-              {submitting ? 'Đang gửi phiếu…' : selected.length ? `Nộp phiếu (${selected.length} team)` : 'Chọn team để bầu'}
+              {submitting ? 'Đang gửi phiếu…' : selected.length ? `Nộp phiếu (${selected.length} ${who})` : `Chọn ${who} để bầu`}
             </button>
           </BottomBar>
         </>
@@ -799,7 +831,8 @@ function ClassView({ classId }: { classId: string }) {
           </h2>
           <ul className="space-y-2">
             {view.awards.map((a) => {
-              const mineWon = !!view.me.teamName && a.winners.includes(view.me.teamName);
+              // BE tính sẵn (giải cá nhân: chính mình; giải đội: team mình). BE cũ chưa có → so theo team.
+              const mineWon = a.mineWon ?? (!!view.me.teamName && a.winners.includes(view.me.teamName));
               return (
                 <li
                   key={a.id}
@@ -812,7 +845,7 @@ function ClassView({ classId }: { classId: string }) {
                   <div className="mt-0.5 text-[16px] font-semibold text-[#111827] [overflow-wrap:anywhere] dark:text-white">
                     {a.status === 'PUBLISHED'
                       ? a.winners.length
-                        ? `🏆 ${a.winners.join(' & ')}${mineWon ? ' — team bạn!' : ''}`
+                        ? `🏆 ${a.winners.join(' & ')}${mineWon ? (a.target === 'PERSON' ? ' — bạn!' : ' — team bạn!') : ''}`
                         : 'Không trao giải này'
                       : a.status === 'NOT_AWARDED'
                         ? 'Không trao giải này'
@@ -903,9 +936,9 @@ function ClassView({ classId }: { classId: string }) {
               : 'Bạn sẽ ra khỏi danh sách lớp. Muốn vào lại thì quét lại QR khi lớp còn điểm danh.'
             : confirm === 'blank'
               ? selected.length
-                ? `Bạn đang chọn ${selected.length} team (${selected.join(', ')}) — các lựa chọn này sẽ BỊ BỎ. Bạn không bầu team nào ở ${unit} này và không sửa lại được.`
+                ? `Bạn đang chọn ${selected.length} ${who} (${selected.map(labelOf).join(', ')}) — các lựa chọn này sẽ BỊ BỎ. Bạn không bầu ${personBallot ? 'ai' : 'team nào'} ở ${unit} này và không sửa lại được.`
                 : `Bạn không bầu team nào ở ${unit} này. Nộp rồi không sửa được.`
-              : `${current ? (awardsMode ? plainTitle(current.title) : current.title) : `${unit} này`}: bạn bầu cho ${selected.join(', ')}. Nộp rồi không sửa được.`
+              : `${current ? (awardsMode ? plainTitle(current.title) : current.title) : `${unit} này`}: bạn bầu cho ${selected.map(labelOf).join(', ')}. Nộp rồi không sửa được.`
         }
         confirmLabel={confirm === 'leave' ? 'Rời lớp' : confirm === 'blank' ? 'Nộp phiếu trắng' : 'Nộp phiếu'}
         onConfirm={doConfirm}
