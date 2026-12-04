@@ -198,7 +198,7 @@ export function AddPersonDialog({
           {offBallot && (
             <p className="flex gap-2 rounded-[12px] bg-[#F9FAFB] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F4B63D]" />
-              Team {finalTeam} không có trên phiếu (đã chốt lúc bắt đầu bầu) — người này vẫn bầu được các team khác.
+              “{finalTeam}” không có trên phiếu (đã chốt lúc bắt đầu bầu) — người này vẫn bầu được các team khác.
             </p>
           )}
 

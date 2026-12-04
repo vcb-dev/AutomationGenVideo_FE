@@ -142,7 +142,7 @@ function Notice({ title, text, children }: { title: string; text: string; childr
       <div className="text-[19px] font-semibold text-[#111827] dark:text-white">{title}</div>
       <p className="mt-2 text-[16px] leading-relaxed text-[#6B7280] dark:text-gray-400">{text}</p>
       {children}
-      <Link href={LIST_PATH} className="mt-5 inline-block text-[15px] text-[#6B7280] underline">
+      <Link href={LIST_PATH} className="mt-3 inline-flex min-h-11 items-center px-3 text-[15px] text-[#6B7280] underline">
         Về danh sách lớp
       </Link>
     </div>
@@ -173,6 +173,7 @@ function JoinStep({
   const [team, setTeam] = useState('');
   const [filter, setFilter] = useState('');
   const [leaving, setLeaving] = useState(false);
+  const [confirmSwitch, setConfirmSwitch] = useState(false);
   const final = isFinalJoinState(info);
 
   useEffect(() => setInfo(initialInfo), [initialInfo]);
@@ -186,6 +187,9 @@ function JoinStep({
       try {
         const next = await fetchJoinInfo(info.id, token);
         if (next.joined) onJoined();
+        // Hết bị chặn (vd lớp kia vừa kết thúc khi đang ở màn "Bạn đang ở một lớp khác") mà tài khoản có
+        // đúng 1 team → điểm danh như lúc mới quét, không rơi xuống màn chọn team rỗng.
+        else if (next.canJoin && !next.needsTeam && !next.needsTeamChoice) onRetry();
         else setInfo(next);
       } catch {
         /* thử lại lần sau */
@@ -268,18 +272,30 @@ function JoinStep({
         title="Bạn đang ở một lớp khác"
         text={`Bạn đã điểm danh lớp “${busyIn.title}” (${busyIn.ownerName}) và chưa bầu. Mỗi lúc chỉ ở được một lớp.`}
       >
-        <button type="button" disabled={leaving} onClick={switchHere} className={cn(PRIMARY_BTN, 'mt-5')}>
+        <button type="button" disabled={leaving} onClick={() => setConfirmSwitch(true)} className={cn(PRIMARY_BTN, 'mt-5')}>
           {leaving && <Loader2 className="h-5 w-5 animate-spin" />} Rời lớp kia và vào lớp “{info.title}”
         </button>
         {/* replace, không push: link QR lớp này (có mã) không được nằm lại trong lịch sử — bấm Back sau đó
-            sẽ mở lại link và tự điểm danh vào lớp mình vừa từ chối. */}
+            sẽ mở lại link và tự điểm danh vào lớp mình vừa từ chối. Nút an toàn đủ to, không phải dòng chữ nhỏ. */}
         <button
           type="button"
           onClick={() => router.replace(`/dashboard/class-vote/${busyIn.id}`)}
-          className="mt-4 block w-full text-[15px] text-[#6B7280] underline"
+          className="mt-3 flex min-h-12 w-full items-center justify-center rounded-[16px] border border-[#D6DAE1] px-4 text-[16px] font-medium text-[#111827] dark:border-white/[0.09] dark:text-gray-100"
         >
           Không, quay lại lớp “{busyIn.title}”
         </button>
+        <ConfirmDialog
+          open={confirmSwitch}
+          danger
+          title={`Rời lớp “${busyIn.title}”?`}
+          description="Bạn chưa bầu ở lớp đó. Nếu lớp đó đang bầu chọn thì QR đã đóng — rời rồi chỉ người tổ chức thêm lại được (tính vào 3 lượt thêm muộn)."
+          confirmLabel="Rời lớp kia"
+          onConfirm={() => {
+            setConfirmSwitch(false);
+            switchHere();
+          }}
+          onCancel={() => setConfirmSwitch(false)}
+        />
       </Notice>
     );
   }
@@ -292,7 +308,7 @@ function JoinStep({
     <div className="space-y-4">
       <Link
         href={LIST_PATH}
-        className="inline-flex items-center gap-1 text-[14px] text-[#6B7280] hover:text-[#111827] dark:text-gray-400 dark:hover:text-white"
+        className="-ml-2 inline-flex min-h-11 items-center gap-1 px-2 text-[14px] text-[#6B7280] hover:text-[#111827] dark:text-gray-400 dark:hover:text-white"
       >
         <ArrowLeft className="h-4 w-4" /> Danh sách lớp
       </Link>
@@ -438,6 +454,14 @@ function ClassView({ classId }: { classId: string }) {
     if (ended) {
       return <Notice title="Lớp đã kết thúc" text="Bạn không tham gia lớp này nên không có phiếu hay kết quả để xem." />;
     }
+    if (/đang bầu chọn/i.test(error)) {
+      return (
+        <Notice
+          title="Lớp đang bầu chọn"
+          text="QR đã đóng nên bạn không tự vào được nữa. Giơ tay báo người tổ chức để được thêm vào lớp — trang sẽ tự mở phiếu khi bạn được thêm."
+        />
+      );
+    }
     return (
       <Notice
         title={/không tìm thấy/i.test(error) ? 'Không tìm thấy lớp' : 'Bạn không ở trong lớp này'}
@@ -509,7 +533,7 @@ function ClassView({ classId }: { classId: string }) {
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#F4B63D]" /> Chờ người tổ chức mở bầu…
           </div>
           <div className="mt-1 text-[14px] text-[#9CA3AF]">Đã có {view.progress.attended} người vào lớp · giữ trang này mở</div>
-          <button type="button" onClick={() => setConfirm('leave')} className="mt-8 text-[14px] text-[#9CA3AF] underline">
+          <button type="button" onClick={() => setConfirm('leave')} className="mt-6 inline-flex min-h-11 items-center px-3 text-[14px] text-[#9CA3AF] underline">
             Quét nhầm lớp? Rời lớp
           </button>
         </div>
