@@ -50,9 +50,14 @@ export const sessionRefresher = createSessionRefresher(async () => {
       { withCredentials: true, headers: csrfHeader(document.cookie) },
     ));
   } catch (err) {
-    // Bị lần đăng nhập khác cùng loại thiết bị thay phiên: ghi lại để trang đăng nhập giải thích.
-    const replaced = replacedDeviceFromError(err);
-    if (replaced) rememberSessionReplaced(replaced);
+    // Bị lần đăng nhập khác cùng loại thiết bị thay phiên: ghi lại để trang đăng nhập giải thích, và đưa
+    // về trang đăng nhập NGAY — kể cả khi request hỏng là request chạy nền (không thì kẹt ở dashboard
+    // trống: mọi số liệu 0, tên vẫn hiện như còn đăng nhập).
+    const replaced = replacedDeviceFromError(err, navigator.userAgent);
+    if (replaced) {
+      rememberSessionReplaced(replaced);
+      if (!window.location.pathname.startsWith('/login')) window.location.href = '/login';
+    }
     throw err;
   }
 

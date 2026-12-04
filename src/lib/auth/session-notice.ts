@@ -11,11 +11,19 @@ export const SESSION_REPLACED = 'SESSION_REPLACED';
 
 export type SessionDevice = 'desktop' | 'mobile';
 
-/** Đọc lỗi của /auth/refresh: có phải bị phiên khác thay thế không, và ở loại thiết bị nào. */
-export function replacedDeviceFromError(err: unknown): SessionDevice | null {
-  const data = (err as { response?: { status?: number; data?: { code?: string; device?: string } } })?.response;
-  if (data?.status !== 401 || data.data?.code !== SESSION_REPLACED) return null;
-  return data.data.device === 'mobile' ? 'mobile' : 'desktop';
+/** Cùng luật với BE (session-device.ts): UA điện thoại/máy tính bảng = phiên điện thoại. */
+export function deviceFromUserAgent(ua: string): SessionDevice {
+  return /Mobi|Android|iPhone|iPad|iPod|Windows Phone|Opera Mini|IEMobile/i.test(ua) ? 'mobile' : 'desktop';
+}
+
+/**
+ * Đọc lỗi của /auth/refresh: có phải bị phiên khác thay thế không, và ở loại thiết bị nào.
+ * Phiên bị thay luôn cùng loại với thiết bị đang mở trang → lấy loại từ UA của chính trình duyệt.
+ */
+export function replacedDeviceFromError(err: unknown, userAgent = ''): SessionDevice | null {
+  const res = (err as { response?: { status?: number; data?: { code?: string } } })?.response;
+  if (res?.status !== 401 || res.data?.code !== SESSION_REPLACED) return null;
+  return deviceFromUserAgent(userAgent);
 }
 
 export function rememberSessionReplaced(device: SessionDevice) {
