@@ -14,6 +14,7 @@ import { useLang, type SocialT } from '@/contexts/SocialLanguageContext';
 import { useMemo } from 'react';
 import Link from 'next/link';
 import { LEGAL_PATHS } from '@/lib/legal/legal-content';
+import { clearSessionNotice, takeSessionNotice } from '@/lib/auth/session-notice';
 
 const buildLoginSchema = (t: SocialT['login']) =>
   z.object({
@@ -35,6 +36,12 @@ export default function LoginClient() {
   const [fromClassQr, setFromClassQr] = useState(false);
   useEffect(() => {
     setFromClassQr(!!peekPostLoginPath());
+  }, []);
+
+  // Vừa bị đăng xuất vì tài khoản đăng nhập ở máy khác cùng loại: nói rõ lý do (chỉ hiện một lần).
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  useEffect(() => {
+    setSessionNotice(takeSessionNotice());
   }, []);
 
   // Google OAuth redirect trở lại đây kèm ?error=... khi tài khoản chưa tồn tại
@@ -60,6 +67,7 @@ export default function LoginClient() {
       setIsLoading(true);
       clearError();
       await login(data);
+      clearSessionNotice();
       const { user } = useAuthStore.getState();
       if (user) {
         router.push(resolvePostLoginPath(user.roles));
@@ -127,6 +135,12 @@ export default function LoginClient() {
                 <div className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
                 {error}
               </motion.div>
+            )}
+
+            {sessionNotice && !error && (
+              <div role="status" className="mb-6 rounded-xl border border-amber-400/25 bg-amber-400/10 p-4 text-sm leading-relaxed text-amber-100">
+                {sessionNotice}
+              </div>
             )}
 
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
