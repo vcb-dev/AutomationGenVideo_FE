@@ -62,6 +62,11 @@ export function ProjectionStage({
       .sort((a, b) => (a.openedAt! < b.openedAt! ? -1 : 1))
       .pop() ?? null;
   const awards = view.mode === 'AWARDS';
+  const nextAward = view.awards.find((a) => a.status === 'PENDING') ?? null;
+  const openRoundAward = openRound ? view.awards.find((a) => a.roundIds.includes(openRound.id) || a.id === openRound.id) ?? null : null;
+  const givenCount = view.awards.filter((a) => a.status === 'AWARDED').length;
+  // Chỉ nêu đội thắng của giải ĐÃ công bố — máy chiếu không lộ giải chưa trình chiếu.
+  const publishedWinners = view.awards.filter((a) => a.status === 'AWARDED' && a.publishedAt && a.winners.length);
   const voted = openRound?.voted ?? 0;
   const roundAttended = openRound?.attended ?? attended;
   const pct = roundAttended ? Math.round((voted / roundAttended) * 100) : 0;
@@ -89,22 +94,49 @@ export function ProjectionStage({
             <div className="mt-3 text-[32px] text-white/55">đã điểm danh</div>
             <div className="mt-12 text-[26px] text-white/80">Mở camera điện thoại để quét</div>
             <div className="mt-2 text-[20px] text-white/40">Đăng nhập tài khoản của bạn</div>
+            {awards && view.awards.length > 0 && (
+              <div className="mt-10 max-w-[34vw] text-[22px] leading-relaxed text-white/60">
+                <span className="text-[#F4B63D]">{view.awards.length} giải hôm nay:</span> {view.awards.map((a) => a.title).join(' · ')}
+              </div>
+            )}
           </div>
         </div>
       ) : !openRound ? (
         // Vòng vừa kết thúc / nghỉ giữa vòng / lớp kết thúc (kể cả do thiết bị khác bấm): máy chiếu không được
         // tiếp tục bảo cả lớp "mở điện thoại để bầu".
         <div className="flex flex-1 flex-col items-center justify-center text-center">
-          <div className="text-[clamp(56px,7vw,104px)] font-bold tracking-[-0.02em]">
-            {!lastRound ? 'Lớp đã đóng' : `${awards ? 'Đã chốt phiếu' : 'Đã kết thúc'} ${lastRound.title}`}
-          </div>
-          <div className="mt-5 text-[30px] text-white/55">
-            {!lastRound
-              ? 'Lớp này không có bầu chọn'
-              : `${lastRound.voted} / ${lastRound.attended} người đã bầu · ${
-                  view.status === 'ENDED' ? 'lớp đã kết thúc' : awards ? 'chờ giải tiếp theo' : 'chờ vòng tiếp theo'
-                }`}
-          </div>
+          {awards && lastRound && view.status !== 'ENDED' && nextAward ? (
+            // Giữa hai giải: báo giải tiếp theo + các giải đã trao (đã công bố) — không nhắc giải chưa công bố.
+            <>
+              <div className="text-[clamp(20px,2vw,30px)] font-semibold uppercase tracking-[0.12em] text-white/45">Tiếp theo</div>
+              <div className="mt-3 text-[clamp(56px,7vw,104px)] font-extrabold tracking-[-0.02em] text-[#F4B63D] [overflow-wrap:anywhere]">
+                {nextAward.title}
+              </div>
+              <div className="mt-5 text-[30px] text-white/55">Đã trao {givenCount}/{view.awards.length} giải</div>
+            </>
+          ) : (
+            <>
+              <div className="text-[clamp(56px,7vw,104px)] font-bold tracking-[-0.02em] [overflow-wrap:anywhere]">
+                {!lastRound ? 'Lớp đã đóng' : `${awards ? 'Đã chốt phiếu' : 'Đã kết thúc'} ${lastRound.title}`}
+              </div>
+              <div className="mt-5 text-[30px] text-white/55">
+                {!lastRound
+                  ? 'Lớp này không có bầu chọn'
+                  : `${lastRound.voted} / ${lastRound.attended} người đã bầu · ${
+                      view.status === 'ENDED' ? 'lớp đã kết thúc' : awards ? 'chờ giải tiếp theo' : 'chờ vòng tiếp theo'
+                    }`}
+              </div>
+            </>
+          )}
+          {awards && publishedWinners.length > 0 && (
+            <div className="mt-8 flex max-w-[80vw] flex-wrap justify-center gap-x-8 gap-y-2 text-[22px] text-white/60">
+              {publishedWinners.map((a) => (
+                <span key={a.id} className="[overflow-wrap:anywhere]">
+                  🏆 {a.title} — <b className="text-white/85">{a.winners.join(' & ')}</b>
+                </span>
+              ))}
+            </div>
+          )}
           {onPresent && (
             <button
               type="button"
@@ -117,11 +149,22 @@ export function ProjectionStage({
         </div>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center">
-          <div className="text-[clamp(96px,14vw,200px)] font-bold leading-none tracking-[-0.03em]">
+          {awards && (
+            // Đang bầu giải nào — đọc được từ cuối phòng.
+            <>
+              <div className="text-[clamp(18px,1.8vw,26px)] font-semibold uppercase tracking-[0.12em] text-white/45">
+                {openRound.parentRoundId ? 'Bầu lại' : `Giải ${openRoundAward?.number ?? ''}/${view.awards.length}`}
+              </div>
+              <div className="mb-8 mt-2 max-w-[85vw] text-center text-[clamp(48px,6vw,96px)] font-extrabold leading-tight tracking-[-0.02em] text-[#F4B63D] [overflow-wrap:anywhere]">
+                {openRoundAward?.title ?? openRound.title}
+              </div>
+            </>
+          )}
+          <div className={awards ? 'text-[clamp(72px,9vw,140px)] font-bold leading-none tracking-[-0.03em]' : 'text-[clamp(96px,14vw,200px)] font-bold leading-none tracking-[-0.03em]'}>
             <span className="text-[#F4B63D]">{voted}</span>
             <span className="text-white/30"> / {roundAttended}</span>
           </div>
-          <div className="mt-4 text-[34px] text-white/55">đã bầu · {openRound.title}</div>
+          <div className="mt-4 text-[34px] text-white/55">{awards ? 'đã bầu' : `đã bầu · ${openRound.title}`}</div>
           <div className="mt-10 h-4 w-[60vw] overflow-hidden rounded-full bg-white/10">
             <div className="h-full rounded-full bg-[#F4B63D] transition-all duration-700" style={{ width: `${pct}%` }} />
           </div>

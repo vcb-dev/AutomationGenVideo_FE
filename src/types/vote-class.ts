@@ -32,9 +32,12 @@ export interface VoteMyAward {
   id: string;
   number: number;
   title: string;
-  status: 'PENDING' | 'OPEN' | 'WAITING' | 'PUBLISHED';
+  status: 'PENDING' | 'OPEN' | 'WAITING' | 'PUBLISHED' | 'NOT_AWARDED';
   winners: string[];
+  /** Đang bầu: đã bầu vòng đang mở chưa (bầu lại thì tính vòng bầu lại). */
   myVoted: boolean;
+  /** Đang bầu lại: các đội đang hoà trên phiếu bầu lại. */
+  revoteTeams: string[];
 }
 
 export type ResolveAwardAction = 'CO_WINNERS' | 'REVOTE' | 'SKIP';
@@ -55,6 +58,8 @@ export interface VoteClassListItem {
   /** Trao giải: số giải / số giải đã trao. */
   awardCount: number;
   awardsDone: number;
+  /** Số giải thật sự trao cho đội (không tính "không trao"). */
+  awardsGiven: number;
   /** Vòng đang mở; null = chưa mở vòng / đang nghỉ giữa các vòng / đã kết thúc. */
   openRound: { number: number; title: string } | null;
   /** Đã kết thúc khi chưa từng mở vòng nào (đóng lớp không bầu — không có kết quả). */

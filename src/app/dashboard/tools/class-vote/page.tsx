@@ -229,7 +229,7 @@ function myLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone; ur
   }
   if (!c.openRound) {
     return {
-      label: awards ? `Đã trao ${c.awardsDone}/${c.awardCount} giải · chờ giải tiếp theo` : 'Đang nghỉ giữa các vòng',
+      label: awards ? `Đã trao ${c.awardsGiven}/${c.awardCount} giải · chờ giải tiếp theo` : 'Đang nghỉ giữa các vòng',
       tone: 'muted',
       urgent: false,
     };
@@ -240,9 +240,9 @@ function myLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone; ur
 
 /** Lớp mình tổ chức đang ở bước nào (vòng nào đang bầu). */
 function hostLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone } | null {
-  if (c.status === 'CHECKIN') return { label: 'Đang điểm danh', tone: 'muted' };
+  if (c.status === 'CHECKIN') return null; // nhãn trạng thái góc trên đã ghi "Đang điểm danh"
   if (c.openRound) return { label: `${c.openRound.title} đang bầu`, tone: 'gold' };
-  if (c.mode === 'AWARDS') return { label: `Đã trao ${c.awardsDone}/${c.awardCount} giải`, tone: 'muted' };
+  if (c.mode === 'AWARDS') return { label: `Đã trao ${c.awardsGiven}/${c.awardCount} giải`, tone: 'muted' };
   return { label: `Nghỉ sau vòng ${c.roundCount}`, tone: 'muted' };
 }
 
@@ -251,8 +251,8 @@ function pastOutcome(c: VoteClassListItem): { label: string; tone: ChipTone } {
   if (c.withoutVoting) return { label: 'Đóng lớp, không bầu', tone: 'muted' };
   if (c.mode === 'AWARDS') {
     return c.published
-      ? { label: `Đã trao ${c.awardsDone}/${c.awardCount} giải`, tone: 'green' }
-      : { label: `Chờ công bố · ${c.awardsDone}/${c.awardCount} giải`, tone: 'gold' };
+      ? { label: `Đã trao ${c.awardsGiven}/${c.awardCount} giải`, tone: 'green' }
+      : { label: `Chờ công bố · ${c.awardsGiven}/${c.awardCount} giải`, tone: 'gold' };
   }
   const rounds = c.roundCount > 1 ? ` · ${c.roundCount} vòng` : '';
   if (c.published) return { label: `Có kết quả${rounds}`, tone: 'green' };
@@ -293,10 +293,11 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#111827]/50 p-4 backdrop-blur-sm">
+    // z-[1100]: trên thanh điều hướng dashboard (z-[1000]) — hộp không bị header che góc trên.
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-[#111827]/50 p-4 backdrop-blur-sm">
       <form
         onSubmit={submit}
-        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[22px] border border-[#E8EBEF] bg-white p-7 shadow-[0_24px_48px_rgba(17,24,39,0.18)] dark:border-white/[0.08] dark:bg-[#141821]"
+        className="max-h-[calc(100vh-32px)] w-full max-w-md overflow-y-auto rounded-[22px] border border-[#E8EBEF] bg-white p-7 shadow-[0_24px_48px_rgba(17,24,39,0.18)] dark:border-white/[0.08] dark:bg-[#141821]"
       >
         <div className="mb-6 flex items-center justify-between">
           <h3 className="text-[20px] font-semibold text-[#111827] dark:text-white">Tạo lớp mới</h3>

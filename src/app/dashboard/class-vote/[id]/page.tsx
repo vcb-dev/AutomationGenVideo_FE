@@ -528,6 +528,8 @@ function ClassView({ classId }: { classId: string }) {
   const awardsMode = view.mode === 'AWARDS';
   const unit = awardsMode ? 'giải' : 'vòng';
   const left = view.me.left;
+  // Trao giải: không còn giải nào chưa bầu / đang bầu / chờ xử lý → chờ tổng kết.
+  const awardsAllDone = awardsMode && view.awards.length > 0 && view.awards.every((a) => a.status !== 'PENDING' && a.status !== 'OPEN');
   const canLeave = view.status !== 'ENDED' && !left;
   // Team của mình không có trên phiếu vòng này (người tổ chức không chọn / vào muộn) — nói rõ để khỏi thắc mắc.
   const myTeamOffBallot = !!current && !!view.me.teamName && mine.length === 0;
@@ -578,11 +580,17 @@ function ClassView({ classId }: { classId: string }) {
             </div>
           )}
           <div className="mt-8 flex items-center justify-center gap-2 text-[16px] text-[#111827] dark:text-gray-200">
-            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#F4B63D]" /> Chờ người tổ chức mở vòng bầu…
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#F4B63D]" />{' '}
+            {awardsMode ? 'Chờ người tổ chức mở giải đầu tiên…' : 'Chờ người tổ chức mở vòng bầu…'}
           </div>
           <div className="mt-1 text-[14px] text-[#9CA3AF]">
-            Đã có {view.progress.attended} người vào lớp · giữ trang này mở, các vòng bầu sẽ tự hiện
+            Đã có {view.progress.attended} người vào lớp · giữ trang này mở, {awardsMode ? 'phiếu từng giải' : 'các vòng bầu'} sẽ tự hiện
           </div>
+          {awardsMode && view.awards.length > 0 && (
+            <div className="mx-auto mt-4 max-w-sm rounded-[14px] bg-[#F9FAFB] px-4 py-3 text-[14px] leading-relaxed text-[#374151] dark:bg-white/[0.03] dark:text-gray-300">
+              Hôm nay có {view.awards.length} giải: {view.awards.map((a) => a.title).join(' · ')}
+            </div>
+          )}
           <button type="button" onClick={() => setConfirm('leave')} className="mt-6 inline-flex min-h-11 items-center px-3 text-[14px] text-[#9CA3AF] underline">
             Quét nhầm lớp? Rời lớp
           </button>
@@ -594,7 +602,11 @@ function ClassView({ classId }: { classId: string }) {
           <div>
             <div className="flex items-baseline justify-between gap-3">
               <h1 className="min-w-0 text-[24px] font-bold leading-tight text-[#111827] [overflow-wrap:anywhere] dark:text-white">
-                {awardsMode ? `Bầu chọn: ${current.title}` : current.title}
+                {awardsMode
+                  ? current.parentRoundId
+                    ? `Bầu lại: ${current.title.replace(/ · bầu lại.*$/, '')}`
+                    : `Bầu chọn: ${current.title}`
+                  : current.title}
               </h1>
               <span className={cn('shrink-0 text-[16px] font-semibold tabular-nums', selected.length === maxChoices ? 'text-[#8A6410]' : 'text-[#6B7280]')}>
                 {selected.length}/{maxChoices}
@@ -606,6 +618,13 @@ function ClassView({ classId }: { classId: string }) {
                 : `Chọn tối đa ${maxChoices} team bạn thấy xứng đáng nhất ở ${unit} này (không bắt buộc).`}{' '}
               {awardsMode ? 'Đội nhiều phiếu nhất nhận giải. ' : ''}Nộp rồi không sửa được.
             </p>
+            {awardsMode && current.parentRoundId && (
+              <p className="mt-3 rounded-[14px] bg-[#FFF8E7] px-4 py-3 text-[14px] leading-relaxed text-[#8A6410] dark:bg-[#F4B63D]/10 dark:text-[#F4B63D]">
+                {others.length + mine.length > 1
+                  ? `${view.candidates.map((c) => c.team).join(' và ')} đang hoà phiếu — bầu lại để chọn đội nhận giải.`
+                  : 'Bầu lại giải này.'}
+              </p>
+            )}
             {myTeamOffBallot && (
               <p className="mt-3 rounded-[14px] bg-[#F9FAFB] px-4 py-3 text-[14px] leading-relaxed text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
                 {view.me.teamName} không có trên phiếu {unit} này. Bạn vẫn bầu được các team khác.
@@ -632,6 +651,7 @@ function ClassView({ classId }: { classId: string }) {
                   key={c.team}
                   type="button"
                   disabled={full}
+                  aria-pressed={on}
                   onClick={() => toggle(c.team)}
                   className={cn(
                     'flex min-h-14 w-full items-center justify-between rounded-[16px] border-2 px-4 text-left text-[16px] font-medium transition-colors',
@@ -649,7 +669,7 @@ function ClassView({ classId }: { classId: string }) {
           </div>
           {/* Bỏ phiếu trắng: đặt dưới danh sách, cách xa nút Nộp ở đáy màn hình. */}
           <div className="pb-6 pt-4 text-center">
-            <button type="button" onClick={() => askConfirm('blank')} className="text-[14px] text-[#6B7280] underline">
+            <button type="button" onClick={() => askConfirm('blank')} className="inline-flex min-h-11 items-center px-3 text-[14px] text-[#6B7280] underline">
               Không muốn bầu team nào? Bỏ phiếu trắng
             </button>
           </div>
@@ -699,10 +719,15 @@ function ClassView({ classId }: { classId: string }) {
         <div className={cn(CARD, 'py-8 text-center')}>
           <Hourglass className="mx-auto h-10 w-10 text-[#F4B63D]" />
           <div className="mt-3 text-[19px] font-semibold text-[#111827] [overflow-wrap:anywhere] dark:text-white">
-            {lastRound ? `${lastRound.title} đã ${awardsMode ? 'chốt phiếu' : 'kết thúc'}` : `Chờ ${unit} bầu`}
+            {awardsAllDone
+              ? `Đã bầu xong cả ${view.awards.length} giải`
+              : lastRound
+                ? `${lastRound.title} đã ${awardsMode ? 'chốt phiếu' : 'kết thúc'}`
+                : `Chờ ${unit} bầu`}
           </div>
           <div className="mt-2 flex items-center justify-center gap-2 text-[15px] text-[#6B7280]">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-[#F4B63D]" /> Chờ người tổ chức mở {unit} tiếp theo…
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#F4B63D]" />{' '}
+            {awardsAllDone ? 'Chờ người tổ chức công bố và tổng kết…' : `Chờ người tổ chức mở ${unit} tiếp theo…`}
           </div>
           <div className="mt-1 text-[13px] text-[#9CA3AF]">Giữ trang này mở — phiếu {unit} mới sẽ tự hiện.</div>
         </div>
@@ -750,15 +775,31 @@ function ClassView({ classId }: { classId: string }) {
                     {a.status === 'PUBLISHED'
                       ? a.winners.length
                         ? `🏆 ${a.winners.join(' & ')}${mineWon ? ' — team bạn!' : ''}`
-                        : 'Không trao'
-                      : a.status === 'OPEN'
-                        ? 'Đang bầu'
-                        : a.status === 'WAITING'
-                          ? 'Đã chốt phiếu — chờ công bố'
-                          : 'Chưa bầu'}
+                        : 'Không trao giải này'
+                      : a.status === 'NOT_AWARDED'
+                        ? 'Không trao giải này'
+                        : a.status === 'OPEN'
+                          ? a.revoteTeams.length
+                            ? `Đang bầu lại: ${a.revoteTeams.join(' · ')}`
+                            : 'Đang bầu'
+                          : a.status === 'WAITING'
+                            ? 'Đã chốt phiếu — chờ công bố'
+                            : view.status === 'ENDED'
+                              ? 'Không bầu (lớp kết thúc sớm)'
+                              : 'Chưa bầu'}
                   </div>
                   {a.status !== 'PENDING' && (
-                    <div className="mt-0.5 text-[12px] text-[#9CA3AF]">{a.myVoted ? 'Bạn đã bầu giải này' : 'Bạn không bầu giải này'}</div>
+                    <div className="mt-0.5 text-[12px] text-[#9CA3AF]">
+                      {a.status === 'OPEN'
+                        ? a.myVoted
+                          ? 'Bạn đã bầu — chờ chốt phiếu'
+                          : left
+                            ? 'Bạn đã rời lớp'
+                            : 'Bạn chưa bầu — chọn ở phía trên'
+                        : a.myVoted
+                          ? 'Bạn đã bầu giải này'
+                          : 'Bạn không bầu giải này'}
+                    </div>
                   )}
                 </li>
               );

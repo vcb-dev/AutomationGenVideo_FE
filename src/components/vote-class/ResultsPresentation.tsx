@@ -48,12 +48,18 @@ export function ResultsPresentation({
   prizeNames = [],
   onClose,
   onFinished,
+  intro,
+  cheer = false,
 }: {
   title: string;
   rows: VoteResultRow[];
   prizeNames?: string[];
   onClose: () => void;
   onFinished?: () => void;
+  /** Slide mở đầu (trao giải: "GIẢI 1/3" + tên giải + "Ai sẽ nhận?") thay cho "Kết quả bình chọn". */
+  intro?: { kicker: string; heading: string; sub: string };
+  /** Thêm dòng "Chúc mừng …! 👏" dưới đội thắng giải cao nhất. */
+  cheer?: boolean;
 }) {
   const groups = useMemo(() => revealOrder(rows), [rows]);
   const beats = useMemo(() => revealBeats(groups), [groups]);
@@ -182,14 +188,30 @@ export function ResultsPresentation({
                 </div>
               ))}
             </div>
+            {cheer && isTop && (
+              <div className="mt-8 text-[clamp(24px,2.6vw,40px)] font-semibold text-white/85">
+                Chúc mừng {current.teams.map((t) => t.team).join(' & ')}! 👏
+              </div>
+            )}
           </motion.div>
         ) : (
-          <div>
-            <div className="text-[64px] font-bold tracking-[-0.02em]">Kết quả bình chọn</div>
-            <div className="mt-4 text-[24px] text-white/45">
-              {groups.length ? 'Bấm → để bắt đầu công bố' : 'Không có team nào nhận giải'}
+          intro ? (
+            <div>
+              <div className="text-[clamp(20px,2vw,30px)] font-semibold uppercase tracking-[0.12em] text-white/45">{intro.kicker}</div>
+              <div className="mt-3 text-[clamp(48px,6.5vw,104px)] font-extrabold leading-tight tracking-[-0.02em] text-[#F4B63D] [overflow-wrap:anywhere]">
+                {intro.heading}
+              </div>
+              <div className="mt-5 text-[clamp(22px,2.4vw,34px)] text-white/70">{intro.sub}</div>
+              <div className="mt-6 text-[18px] text-white/35">Bấm → để công bố</div>
             </div>
-          </div>
+          ) : (
+            <div>
+              <div className="text-[64px] font-bold tracking-[-0.02em]">Kết quả bình chọn</div>
+              <div className="mt-4 text-[24px] text-white/45">
+                {groups.length ? 'Bấm → để bắt đầu công bố' : 'Không có team nào nhận giải'}
+              </div>
+            </div>
+          )
         )}
 
         {earlier.length > 0 && (
