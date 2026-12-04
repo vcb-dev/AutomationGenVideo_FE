@@ -75,7 +75,7 @@ export default function VoteClassListPage() {
               </span>
               Bình chọn trong lớp
             </h1>
-            <p className={cn(mutedClass, 'mt-2.5')}>Quét QR điểm danh, bầu team khác, tự xếp giải theo số phiếu.</p>
+            <p className={cn(mutedClass, 'mt-2.5')}>Quét QR điểm danh, bầu đội hoặc cá nhân xuất sắc, tự trao giải theo số phiếu.</p>
           </div>
           {canHost && (
             <ActionButton onClick={() => setCreating(true)}>
@@ -251,6 +251,8 @@ function myLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone; ur
 function hostLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone } | null {
   if (c.status === 'CHECKIN') return null; // nhãn trạng thái góc trên đã ghi "Đang điểm danh"
   if (c.openRound) return { label: `${c.openRound.title} đang bầu`, tone: 'gold' };
+  // Giải vừa chốt đang hoà / không có phiếu: người tổ chức phải vào xử lý mới đi tiếp được.
+  if (c.mode === 'AWARDS' && c.canManage && c.needsDecision) return { label: 'Cần xử lý hoà', tone: 'gold' };
   if (c.mode === 'AWARDS') return { label: `Đã trao ${c.awardsGiven}/${c.awardCount} giải`, tone: 'muted' };
   return { label: `Nghỉ sau vòng ${c.roundCount}`, tone: 'muted' };
 }

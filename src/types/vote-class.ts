@@ -78,6 +78,8 @@ export interface VoteClassListItem {
   myVoted: boolean | null;
   /** Mình đã tự rời lớp này (không bầu được nữa, vẫn xem kết quả). */
   myLeft?: boolean;
+  /** Trao giải: có giải vừa chốt đang hoà / không có phiếu — chờ người tổ chức xử lý. */
+  needsDecision?: boolean;
 }
 
 /** Một vòng bầu trong lớp — mỗi vòng có team trên phiếu, phiếu và giải riêng. */

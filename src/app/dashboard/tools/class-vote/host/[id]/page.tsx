@@ -267,14 +267,14 @@ export default function VoteHostPage() {
         : openRound
           ? {
               label: 'Chốt phiếu',
-              hint: `${shortTitle(openRound.title)} · đã bầu ${openRound.voted}/${openRound.attended}. Đội thắng rõ thì trao luôn; hoà thì bạn chọn`,
+              hint: `${shortTitle(openRound.title)} · đã bầu ${openRound.voted}/${openRound.attended}. ${openRound.target === 'PERSON' ? 'Người' : 'Đội'} thắng rõ thì trao luôn; hoà thì bạn chọn`,
               blocked: false,
               onClick: () => setPending({ kind: 'endRound', roundId: openRound?.id ?? null }),
             }
           : decisionAward
             ? {
                 // Hoà / không có phiếu: xử lý ngay ở thanh dưới, không phải tìm thẻ giải.
-                label: decisionAward.status === 'TIE' ? `Bầu lại giữa các ${decisionAward.target === 'PERSON' ? 'người' : 'đội'} hoà` : 'Bầu lại',
+                label: decisionAward.status === 'TIE' ? `Bầu lại giữa ${decisionAward.target === 'PERSON' ? 'những người' : 'các đội'} đang hoà` : 'Bầu lại',
                 hint: `${shortTitle(decisionAward.title)}: ${
                   decisionAward.status === 'TIE' ? `hoà phiếu ${decisionAward.tieTeams.join(' · ')}` : 'không đội nào nhận phiếu'
                 } — màn chiếu chưa hiện gì`,
@@ -287,7 +287,7 @@ export default function VoteHostPage() {
               }
             : toReveal && nextAward
               ? {
-                  label: `Trình chiếu đội thắng: ${shortTitle(toReveal.title)}`,
+                  label: `Trình chiếu ${toReveal.target === 'PERSON' ? 'người' : 'đội'} thắng: ${shortTitle(toReveal.title)}`,
                   hint: 'Chiếu trên máy nối máy chiếu — chiếu xong học viên thấy kết quả. Hoặc mở giải tiếp, công bố sau',
                   blocked: false,
                   onClick: () => setPresentingId(toReveal.id),
@@ -555,7 +555,7 @@ export default function VoteHostPage() {
                 />
               </div>
               <p className="mt-3 text-[14px] text-[#6B7280] dark:text-gray-400">
-                Chỉ hiện tổng số — không ai thấy ai đã/chưa bầu. Số phiếu từng team giữ kín tới khi {awardsMode ? 'chốt phiếu' : 'kết thúc vòng'}.
+                Chỉ hiện tổng số — không ai thấy ai đã/chưa bầu. Số phiếu giữ kín tới khi {awardsMode ? 'chốt phiếu' : 'kết thúc vòng'}.
               </p>
               <div className="mt-5 text-[12px] font-semibold uppercase tracking-[0.04em] text-[#6B7280] dark:text-gray-400">
                 {openRound.target === 'PERSON' ? 'Người' : 'Team'} trên phiếu {awardsMode ? 'giải' : 'vòng'} này ({openRound.candidateTeams.length})
@@ -622,7 +622,7 @@ export default function VoteHostPage() {
                   <p className="mt-2 text-[15px] leading-relaxed text-[#6B7280] dark:text-gray-400">
                     Đã trao {awardsGiven.length}/{awards.length} giải.{' '}
                     {toReveal
-                      ? `“${toReveal.title}” chưa công bố — trình chiếu đội thắng, hoặc mở giải tiếp rồi công bố sau.`
+                      ? `“${toReveal.title}” chưa công bố — trình chiếu ${toReveal.target === 'PERSON' ? 'người' : 'đội'} thắng, hoặc mở giải tiếp rồi công bố sau.`
                       : 'Học viên vẫn ở trong lớp và tự thấy phiếu khi bạn mở giải tiếp.'}
                   </p>
                 )}
@@ -931,16 +931,16 @@ function confirmDescription(p: Pending, view: VoteHostView, openRound: HostRound
   const voted = openRound ? `${openRound.title}: đã bầu ${openRound.voted}/${openRound.attended}. ` : '';
   if (p.kind === 'endRound') {
     return view.mode === 'AWARDS'
-      ? `${voted}Khoá phiếu giải này. Một đội nhiều phiếu nhất thì trao luôn; hoà thì bạn chọn bầu lại hoặc trao đồng giải (màn chiếu chưa hiện gì).`
+      ? `${voted}Khoá phiếu giải này. Một ${openRound?.target === 'PERSON' ? 'người' : 'đội'} nhiều phiếu nhất thì trao luôn; hoà thì bạn chọn bầu lại hoặc trao đồng giải (màn chiếu chưa hiện gì).`
       : `${voted}Khoá phiếu vòng này, ra kết quả vòng. Lớp vẫn mở — bạn mở vòng tiếp theo khi sẵn sàng.`;
   }
   if (p.kind === 'publishAward') {
-    return `Điện thoại học viên sẽ hiện ngay đội nhận giải: ${p.award.winners.join(', ') || '—'}.`;
+    return `Điện thoại học viên sẽ hiện ngay ${p.award.target === 'PERSON' ? 'người' : 'đội'} nhận giải: ${p.award.winners.join(', ') || '—'}.`;
   }
   if (p.kind === 'resolve') {
     const teams = p.award.tieTeams.join(', ');
     return p.action === 'REVOTE'
-      ? `Mở ngay một lượt bầu mới${p.award.status === 'TIE' ? ` chỉ gồm các ${p.award.target === 'PERSON' ? 'người' : 'đội'} hoà (${teams})` : ''} — điện thoại học viên tự hiện phiếu. Phiếu lượt trước không tính nữa.`
+      ? `Mở ngay một lượt bầu mới${p.award.status === 'TIE' ? ` chỉ gồm ${p.award.target === 'PERSON' ? 'những người' : 'các đội'} đang hoà (${teams})` : ''} — điện thoại học viên tự hiện phiếu. Phiếu lượt trước không tính nữa.`
       : p.action === 'CO_WINNERS'
         ? `${teams} cùng nhận giải này. Không hoàn tác được.`
         : 'Giải này sẽ không trao cho đội nào — học viên thấy “Không trao giải này”. Không hoàn tác được.';
@@ -1135,7 +1135,7 @@ function AwardCard({
               (award.winners.length && !award.publishedAt && !revealWinner ? (
                 // Chưa công bố: ẩn tên đội thắng — laptop hay nhân bản lên máy chiếu, lộ trước màn trình chiếu.
                 <button type="button" onClick={() => setRevealWinner(true)} className="inline-flex items-center gap-1.5 font-medium text-[#8A6410] dark:text-[#F4B63D]">
-                  <EyeOff className="h-4 w-4" /> Đã có đội thắng · ẩn tới khi công bố — bấm để xem
+                  <EyeOff className="h-4 w-4" /> Đã có {award.target === 'PERSON' ? 'người' : 'đội'} thắng · ẩn tới khi công bố — bấm để xem
                 </button>
               ) : award.winners.length ? (
                 <>
@@ -1163,7 +1163,7 @@ function AwardCard({
           <div className="flex flex-wrap gap-2">
             {classOpen && (
               <ActionButton disabled={busy} onClick={() => onResolve('REVOTE')}>
-                {award.status === 'TIE' ? `Bầu lại giữa các ${award.target === 'PERSON' ? 'người' : 'đội'} hoà` : 'Bầu lại'}
+                {award.status === 'TIE' ? `Bầu lại giữa ${award.target === 'PERSON' ? 'những người' : 'các đội'} đang hoà` : 'Bầu lại'}
               </ActionButton>
             )}
             {award.status === 'TIE' ? (

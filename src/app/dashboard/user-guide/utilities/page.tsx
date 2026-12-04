@@ -149,7 +149,7 @@ export default function TienIchGuidePage() {
               </div>
               <div className="p-4 rounded-xl border border-border bg-card space-y-1.5">
                 <p className="font-bold flex items-center gap-1.5 text-indigo-500"><Vote size={18} /> 5. Bình chọn trong lớp</p>
-                <p className="text-xs text-muted-foreground">Quét QR để điểm danh, người có mặt bầu team khác (không bầu team mình), tự xếp giải theo số phiếu.</p>
+                <p className="text-xs text-muted-foreground">Quét QR để điểm danh, người có mặt bầu đội khác (không bầu team mình) hoặc bầu cá nhân (không tự bầu mình), tự trao giải theo số phiếu.</p>
               </div>
             </div>
           </Section>

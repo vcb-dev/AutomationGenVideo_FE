@@ -497,7 +497,13 @@ function ClassView({ classId }: { classId: string }) {
       // Lượt bầu đã chốt (máy mất mạng lúc chốt): lỗi gắn với phiếu cũ, nên giữ ở thông báo trên cùng —
       // lỗi dưới nút Nộp bị xoá ngay khi phiếu giải mới hiện.
       if ((err instanceof Error && err.message === 'stale') || /đã chốt phiếu/.test(msg)) setLostNotice(msg);
-      else setSubmitError(msg);
+      // Đã nộp ở tab / máy khác: lựa chọn vừa rồi KHÔNG được ghi — giữ thông báo (toast tắt nhanh, rồi màn hiện
+      // "Bạn đã bầu: <lựa chọn của tab kia>" dễ tưởng lựa chọn của mình đã được ghi).
+      else if (/đã nộp phiếu/i.test(msg)) {
+        setLostNotice(
+          `Bạn đã nộp phiếu ${view?.mode === 'AWARDS' ? 'giải' : 'vòng'} này ở tab hoặc máy khác — lựa chọn vừa rồi KHÔNG được ghi. Phiếu được tính là phiếu đã nộp trước.`,
+        );
+      } else setSubmitError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -612,7 +618,11 @@ function ClassView({ classId }: { classId: string }) {
         <div role="alert" className="rounded-[14px] bg-[#FEF2F2] px-4 py-3 text-[14px] leading-relaxed text-[#B91C1C] dark:bg-[#EF4444]/10 dark:text-[#FCA5A5]">
           {lostNotice}
           {current && !votedCurrent ? ' Phiếu bên dưới là lượt bầu mới.' : ''}
-          <button type="button" onClick={() => setLostNotice('')} className="ml-2 inline-flex min-h-9 items-center font-semibold underline">
+          <button
+            type="button"
+            onClick={() => setLostNotice('')}
+            className="mt-2 flex min-h-11 items-center rounded-[10px] border border-[#B91C1C]/30 px-4 font-semibold dark:border-[#FCA5A5]/30"
+          >
             Đã hiểu
           </button>
         </div>
@@ -788,7 +798,7 @@ function ClassView({ classId }: { classId: string }) {
           <Hourglass className="mx-auto h-10 w-10 text-[#F4B63D]" />
           <div className="mt-3 text-[19px] font-semibold text-[#111827] [overflow-wrap:anywhere] dark:text-white">
             {awardsAllDone
-              ? `Đã bầu xong cả ${view.awards.length} giải`
+              ? `Lớp đã bầu xong cả ${view.awards.length} giải`
               : lastRound
                 ? awardsMode
                   ? `“${plainTitle(lastRound.title)}” đã chốt phiếu`
@@ -937,7 +947,7 @@ function ClassView({ classId }: { classId: string }) {
             : confirm === 'blank'
               ? selected.length
                 ? `Bạn đang chọn ${selected.length} ${who} (${selected.map(labelOf).join(', ')}) — các lựa chọn này sẽ BỊ BỎ. Bạn không bầu ${personBallot ? 'ai' : 'team nào'} ở ${unit} này và không sửa lại được.`
-                : `Bạn không bầu team nào ở ${unit} này. Nộp rồi không sửa được.`
+                : `Bạn không bầu ${personBallot ? 'ai' : 'team nào'} ở ${unit} này. Nộp rồi không sửa được.`
               : `${current ? (awardsMode ? plainTitle(current.title) : current.title) : `${unit} này`}: bạn bầu cho ${selected.map(labelOf).join(', ')}. Nộp rồi không sửa được.`
         }
         confirmLabel={confirm === 'leave' ? 'Rời lớp' : confirm === 'blank' ? 'Nộp phiếu trắng' : 'Nộp phiếu'}
