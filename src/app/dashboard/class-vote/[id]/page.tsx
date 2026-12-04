@@ -569,7 +569,12 @@ function ClassView({ classId }: { classId: string }) {
       ? others.filter((c) => `${c.label ?? c.team} ${c.teamName ?? ''}`.toLocaleLowerCase('vi').includes(q) || selected.includes(c.team))
       : others;
   // "Tối đa 3" khi chỉ có 2 team để bầu là sai — giới hạn theo số team thật sự chọn được.
-  const maxChoices = Math.min(MAX_CHOICES, others.length);
+  // Bầu lại giữa N đội/người đang hoà: chọn hết N thì phiếu không đổi được gì — tối đa N-1 (ít nhất 1).
+  const maxChoices = Math.min(
+    MAX_CHOICES,
+    others.length,
+    current?.parentRoundId ? Math.max(1, view.candidates.length - 1) : MAX_CHOICES,
+  );
   // Trao giải: mỗi lượt bầu là một GIẢI — chữ trên màn đổi "vòng" → "giải".
   const awardsMode = view.mode === 'AWARDS';
   const unit = awardsMode ? 'giải' : 'vòng';

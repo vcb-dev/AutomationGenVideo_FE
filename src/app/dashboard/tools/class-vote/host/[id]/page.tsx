@@ -296,8 +296,12 @@ export default function VoteHostPage() {
               : nextAward
                 ? {
                     label: `Mở bầu: ${shortTitle(nextAward.title)}`,
-                    hint: `Đã trao ${awardsGiven.length}/${awards.length} giải — học viên tự thấy phiếu, không phải quét lại QR`,
-                    blocked: false,
+                    // Giải đội cần ít nhất 2 team có mặt — nói trước, kèm cách gỡ (thêm người muộn / kết thúc lớp).
+                    hint:
+                      nextAward.target !== 'PERSON' && view.presentTeams.length < 2
+                        ? `Giải đội cần người của ít nhất 2 team có mặt (hiện còn ${view.presentTeams.length}) — thêm người đến muộn của team khác, hoặc kết thúc lớp`
+                        : `Đã trao ${awardsGiven.length}/${awards.length} giải — học viên tự thấy phiếu, không phải quét lại QR`,
+                    blocked: nextAward.target !== 'PERSON' && view.presentTeams.length < 2,
                     onClick: () => openAwardDialog(nextAward.id),
                   }
                 : !summaryShown
@@ -1166,11 +1170,13 @@ function AwardCard({
                 {award.status === 'TIE' ? `Bầu lại giữa ${award.target === 'PERSON' ? 'những người' : 'các đội'} đang hoà` : 'Bầu lại'}
               </ActionButton>
             )}
-            {award.status === 'TIE' ? (
+            {award.status === 'TIE' && (
               <ActionButton variant="secondary" disabled={busy} onClick={() => onResolve('CO_WINNERS')}>
                 Trao đồng giải
               </ActionButton>
-            ) : (
+            )}
+            {/* Lớp đã kết thúc (không bầu lại được nữa): giải hoà cũng phải đóng được ở dạng "không trao". */}
+            {(award.status === 'NO_VOTES' || !classOpen) && (
               <ActionButton variant="secondary" disabled={busy} onClick={() => onResolve('SKIP')}>
                 Không trao giải này
               </ActionButton>

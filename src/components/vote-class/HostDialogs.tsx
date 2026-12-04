@@ -110,7 +110,10 @@ export function AddPersonDialog({
   const needsChoice = !!picked && picked.teams.length !== 1;
   const finalTeam = picked ? (picked.teams.length === 1 ? picked.teams[0] : team) : '';
   // Chỉ cảnh báo khi đang có vòng mở (giữa hai vòng thì vòng sau người tổ chức chọn lại team).
-  const openTeams = view.rounds.find((r) => r.id === view.openRoundId)?.candidateTeams ?? null;
+  const openRoundNow = view.rounds.find((r) => r.id === view.openRoundId) ?? null;
+  // Giải cá nhân đang mở: danh sách người trên phiếu đã chụp lúc mở bầu — người thêm muộn không có tên trên phiếu đó.
+  const personOpen = openRoundNow?.target === 'PERSON';
+  const openTeams = openRoundNow && !personOpen ? openRoundNow.candidateTeams : null;
   const offBallot =
     !!openTeams && !!finalTeam && !openTeams.some((t) => t.toLowerCase() === finalTeam.toLowerCase());
 
@@ -206,7 +209,15 @@ export function AddPersonDialog({
           {offBallot && (
             <p className="flex gap-2 rounded-[12px] bg-[#F9FAFB] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F4B63D]" />
-              “{finalTeam}” không có trên phiếu vòng đang mở — người này vẫn bầu được các team khác; vòng sau bạn chọn lại team.
+              “{finalTeam}” không có trên phiếu {view.mode === 'AWARDS' ? 'giải' : 'vòng'} đang mở — người này vẫn bầu được các team khác;{' '}
+              {view.mode === 'AWARDS' ? 'giải đội sau' : 'vòng sau'} bạn chọn lại team.
+            </p>
+          )}
+          {personOpen && picked && (
+            <p className="flex gap-2 rounded-[12px] bg-[#F9FAFB] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#6B7280] dark:bg-white/[0.03] dark:text-gray-400">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F4B63D]" />
+              Giải cá nhân đang mở: {picked.fullName} vẫn bầu được, nhưng không có tên trên phiếu giải này (danh sách chụp lúc mở
+              bầu). Các giải cá nhân sau sẽ có tên.
             </p>
           )}
 
@@ -418,7 +429,11 @@ export function OpenRoundDialog({
         })}
       </div>
       <p className={cn('mt-2 text-[13px]', tooFew ? 'text-[#B91C1C] dark:text-[#FCA5A5]' : 'text-[#9CA3AF]')}>
-        {tooFew ? 'Chọn ít nhất 2 team.' : `Bỏ tick team không thi ở ${unit} này. Mỗi người vẫn không bầu được team mình.`}
+        {tooFew
+          ? view.presentTeams.length < 2
+            ? `Lớp chỉ còn người của ${view.presentTeams.length} team — giải đội cần ít nhất 2 team có mặt. Thêm người đến muộn của team khác, hoặc kết thúc lớp.`
+            : 'Chọn ít nhất 2 team.'
+          : `Bỏ tick team không thi ở ${unit} này. Mỗi người vẫn không bầu được team mình.`}
       </p>
       </>
       )}
