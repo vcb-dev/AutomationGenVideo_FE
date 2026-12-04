@@ -1,6 +1,8 @@
 import { apiClient } from '@/lib/api-client';
 import type {
+  ResolveAwardAction,
   VoteClassList,
+  VoteClassMode,
   VoteHostView,
   VoteJoinInfo,
   VoteMyView,
@@ -32,9 +34,15 @@ export async function listClasses(): Promise<VoteClassList> {
   return data;
 }
 
-export async function createClass(title: string, prizeNames: string[]): Promise<{ id: string }> {
-  const { data } = await apiClient.post<{ id: string }>(BASE, { title, prizeNames });
+/** `mode` AWARDS: `prizeNames` là tên từng giải thưởng (mỗi giải một vòng bầu). */
+export async function createClass(title: string, prizeNames: string[], mode: VoteClassMode = 'RANKED'): Promise<{ id: string }> {
+  const { data } = await apiClient.post<{ id: string }>(BASE, { title, prizeNames, mode });
   return data;
+}
+
+/** Trao giải — giải hoà / không có phiếu: trao đồng giải, bầu lại giữa các đội hoà, hoặc không trao. */
+export function resolveAward(classId: string, awardId: string, action: ResolveAwardAction) {
+  return apiClient.post<{ winners?: string[]; roundId?: string }>(`${BASE}/${classId}/awards/${awardId}/resolve`, { action });
 }
 
 export async function fetchHostView(classId: string, signal?: AbortSignal): Promise<VoteHostView> {
@@ -84,7 +92,7 @@ export function buildClassUrl(origin: string, classId: string): string {
 /**
  * Mở vòng bầu (còn điểm danh thì đóng QR luôn). `teams` rỗng = mọi team có mặt; `title` rỗng = "Vòng N".
  */
-export function openRound(classId: string, input: { title?: string; teams?: string[] }) {
+export function openRound(classId: string, input: { roundId?: string; title?: string; teams?: string[] }) {
   return apiClient.post<{ roundId: string; number: number; title: string; candidateTeams: string[] }>(
     `${BASE}/${classId}/rounds`,
     input,

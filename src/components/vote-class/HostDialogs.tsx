@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { AlertTriangle, Check, Loader2, Search, Trash2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { addAttendee, openRound, searchPeople, setCoHosts, voteApiError } from '@/lib/vote-class/api';
-import type { VoteAttendee, VoteHostView, VotePersonResult } from '@/types/vote-class';
+import type { VoteAttendee, VoteHostAward, VoteHostView, VotePersonResult } from '@/types/vote-class';
 import { ActionButton } from '@/components/lucky-spin/ActionButton';
 import { fieldLabelClass, inputClass, selectClass } from '@/components/lucky-spin/styles';
 
@@ -316,49 +316,53 @@ export function CoHostsDialog({ view, onClose, onSaved }: { view: VoteHostView; 
 export function OpenRoundDialog({
   view,
   number,
+  award = null,
   onClose,
   onOpened,
 }: {
   view: VoteHostView;
   number: number;
+  /** Trao giải: giải đặt sẵn sẽ mở bầu (tên điền sẵn, sửa được). */
+  award?: VoteHostAward | null;
   onClose: () => void;
   onOpened: (title: string) => void;
 }) {
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(award?.title ?? '');
   const [teams, setTeams] = useState<string[]>(view.presentTeams);
   const [saving, setSaving] = useState(false);
   const fromCheckin = view.status === 'CHECKIN';
   const tooFew = teams.length < 2;
+  const unit = award ? 'giải' : 'vòng';
 
   const toggle = (t: string) => setTeams((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
 
   const submit = async () => {
     setSaving(true);
     try {
-      const { data } = await openRound(view.id, { title: title.trim() || undefined, teams });
+      const { data } = await openRound(view.id, { roundId: award?.id, title: title.trim() || undefined, teams });
       onOpened(data.title);
     } catch (err) {
-      toast.error(voteApiError(err, 'Chưa mở được vòng'));
+      toast.error(voteApiError(err, `Chưa mở được ${unit}`));
       setSaving(false);
     }
   };
 
   return (
-    <Sheet title={`Mở vòng ${number}`} onClose={onClose}>
+    <Sheet title={award ? `Mở bầu: ${award.title}` : `Mở vòng ${number}`} onClose={onClose}>
       {fromCheckin && (
         <p className="mb-4 rounded-[12px] bg-[#FFF8E7] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#8A6410] dark:bg-[#F4B63D]/10 dark:text-[#F4B63D]">
-          Mở vòng 1 sẽ khoá danh sách {view.progress.attended} người — không ai tự quét QR vào được nữa (người đến muộn do
-          bạn thêm tay). Các vòng sau học viên không phải quét lại.
+          Mở bầu lượt đầu sẽ khoá danh sách {view.progress.attended} người — không ai tự quét QR vào được nữa (người đến muộn
+          do bạn thêm tay). Các lượt sau học viên không phải quét lại.
         </p>
       )}
-      <label className={fieldLabelClass}>Tên vòng</label>
+      <label className={fieldLabelClass}>{award ? 'Tên giải' : 'Tên vòng'}</label>
       <input
         autoFocus
         value={title}
         maxLength={100}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder={`Vòng ${number} (vd: Thuyết trình nhóm)`}
-        className={inputClass}
+        placeholder={award ? award.title : `Vòng ${number} (vd: Thuyết trình nhóm)`}
+        className={cn(inputClass, award && '!h-12 !text-[16px] font-medium')}
       />
 
       <div className="mt-5 flex items-baseline justify-between">
@@ -393,11 +397,12 @@ export function OpenRoundDialog({
         })}
       </div>
       <p className={cn('mt-2 text-[13px]', tooFew ? 'text-[#B91C1C] dark:text-[#FCA5A5]' : 'text-[#9CA3AF]')}>
-        {tooFew ? 'Chọn ít nhất 2 team.' : 'Bỏ tick team không thi ở vòng này. Mỗi người vẫn không bầu được team mình.'}
+        {tooFew ? 'Chọn ít nhất 2 team.' : `Bỏ tick team không thi ở ${unit} này. Mỗi người vẫn không bầu được team mình.`}
       </p>
 
       <ActionButton className="mt-5 w-full" disabled={saving || tooFew} onClick={submit}>
-        {saving && <Loader2 className="h-4 w-4 animate-spin" />} Mở {title.trim() || `vòng ${number}`}
+        {saving && <Loader2 className="h-4 w-4 animate-spin" />}{' '}
+        {award ? `Mở bầu: ${title.trim() || award.title}` : `Mở ${title.trim() || `vòng ${number}`}`}
       </ActionButton>
     </Sheet>
   );

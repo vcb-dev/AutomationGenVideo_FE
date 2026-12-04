@@ -2,6 +2,42 @@
 
 export type VoteClassStatus = 'CHECKIN' | 'VOTING' | 'ENDED';
 
+/** RANKED = xếp hạng Nhất–Nhì–Ba mỗi vòng; AWARDS = trao giải theo hạng mục (mỗi giải một vòng, chỉ trao đội thắng). */
+export type VoteClassMode = 'RANKED' | 'AWARDS';
+
+/**
+ * Trạng thái một giải (góc người tổ chức): PENDING chưa mở · OPEN đang bầu (giải gốc hoặc bầu lại) · TIE hoà phiếu,
+ * chờ người tổ chức chọn · NO_VOTES không ai nhận phiếu · AWARDED đã trao · NOT_AWARDED chọn không trao.
+ */
+export type VoteAwardStatus = 'PENDING' | 'OPEN' | 'TIE' | 'NO_VOTES' | 'AWARDED' | 'NOT_AWARDED';
+
+export interface VoteHostAward {
+  id: string;
+  number: number;
+  title: string;
+  status: VoteAwardStatus;
+  /** Hoà phiếu: các đội hoà (chỉ người tổ chức thấy). */
+  tieTeams: string[];
+  winners: string[];
+  publishedAt: string | null;
+  /** Vòng đang bầu của giải (giải gốc hoặc vòng bầu lại). */
+  openRoundId: string | null;
+  /** Các vòng đã mở của giải theo thứ tự (giải gốc + bầu lại) — số phiếu ở `rounds`. */
+  roundIds: string[];
+}
+
+/** Góc học viên: PENDING chưa bầu · OPEN đang bầu · WAITING đã chốt, chờ công bố · PUBLISHED đã công bố. */
+export interface VoteMyAward {
+  id: string;
+  number: number;
+  title: string;
+  status: 'PENDING' | 'OPEN' | 'WAITING' | 'PUBLISHED';
+  winners: string[];
+  myVoted: boolean;
+}
+
+export type ResolveAwardAction = 'CO_WINNERS' | 'REVOTE' | 'SKIP';
+
 export interface VoteClassListItem {
   id: string;
   title: string;
@@ -12,8 +48,12 @@ export interface VoteClassListItem {
   attendeeCount: number;
   /** Mình điều khiển được lớp này (người tạo / đồng tổ chức / ADMIN). */
   canManage: boolean;
+  mode: VoteClassMode;
   /** Số vòng đã mở. */
   roundCount: number;
+  /** Trao giải: số giải / số giải đã trao. */
+  awardCount: number;
+  awardsDone: number;
   /** Vòng đang mở; null = chưa mở vòng / đang nghỉ giữa các vòng / đã kết thúc. */
   openRound: { number: number; title: string } | null;
   /** Đã kết thúc khi chưa từng mở vòng nào (đóng lớp không bầu — không có kết quả). */
@@ -30,10 +70,12 @@ export interface VoteRoundSummary {
   number: number;
   title: string;
   candidateTeams: string[];
-  openedAt: string;
+  openedAt: string | null;
   /** null = đang mở. */
   endedAt: string | null;
   publishedAt: string | null;
+  /** Trao giải: vòng bầu lại của giải nào (null = chính giải / lớp xếp hạng). */
+  parentRoundId: string | null;
 }
 
 export interface VoteClassList {
@@ -76,6 +118,8 @@ export interface VoteProgress {
 export interface VoteLateAdd {
   fullName: string;
   addedBy: string;
+  /** Lúc được thêm — chỉ ghi "Thêm muộn" ở các vòng người này đã có mặt. */
+  addedAt: string;
 }
 
 export interface VoteAttendee {
@@ -101,6 +145,9 @@ export interface VoteCoHost {
 }
 
 export interface VoteHostView extends VoteClassSummary {
+  mode: VoteClassMode;
+  /** Trao giải: các giải theo thứ tự (rỗng ở lớp xếp hạng). */
+  awards: VoteHostAward[];
   /** false = MANAGER xem lớp của người khác: chỉ xem, không có QR, không có nút điều khiển. */
   canManage: boolean;
   canEditCoHosts: boolean;
@@ -116,7 +163,8 @@ export interface VoteHostView extends VoteClassSummary {
   /** Team chọn được cho vòng mới (team của người đang có mặt). */
   presentTeams: string[];
   /** Mọi vòng theo thứ tự; `results` null khi vòng chưa kết thúc / người chỉ xem chưa được thấy. */
-  rounds: Array<VoteRoundSummary & { voted: number; results: VoteResultRow[] | null }>;
+  /** `attended`: số người có mặt lúc vòng diễn ra (thêm muộn sau đó không đổi số của vòng cũ). */
+  rounds: Array<VoteRoundSummary & { voted: number; attended: number; results: VoteResultRow[] | null }>;
   /** Vòng đang mở (null = chưa mở / nghỉ giữa vòng / đã kết thúc). */
   openRoundId: string | null;
   /** Kết quả vòng gần nhất. */
@@ -162,6 +210,9 @@ export interface VotePeopleSearch {
 }
 
 export interface VoteMyView extends VoteClassSummary {
+  mode: VoteClassMode;
+  /** Trao giải: các giải (đội thắng chỉ có sau khi công bố). */
+  awards: VoteMyAward[];
   me: {
     teamName: string | null;
     blockedTeams: string[];
@@ -169,6 +220,8 @@ export interface VoteMyView extends VoteClassSummary {
     votedAt: string | null;
     /** Tự chọn team, đang chờ người tổ chức xác nhận. */
     teamPending: boolean;
+    /** Đã tự rời lớp: chỉ còn xem lịch sử/kết quả. */
+    left: boolean;
   };
   /** Vòng đang mở để bầu; null = chưa mở / nghỉ giữa các vòng / lớp đã kết thúc. */
   currentRound: VoteRoundSummary | null;

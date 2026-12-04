@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import QRCode from 'qrcode';
@@ -16,6 +16,7 @@ import {
   Power,
   Presentation,
   RefreshCw,
+  Trophy,
   UserPlus,
   Users,
   WifiOff,
@@ -28,12 +29,14 @@ import {
   fetchHostView,
   publishRound,
   removeAttendee,
+  resolveAward,
   rotateQr,
   updateAttendeeTeam,
   voteApiError,
 } from '@/lib/vote-class/api';
 import { usePoll } from '@/lib/vote-class/use-poll';
-import type { VoteAttendee, VoteHostView } from '@/types/vote-class';
+import type { ResolveAwardAction, VoteAttendee, VoteHostAward, VoteHostView } from '@/types/vote-class';
+import { AwardsSummaryStage } from '@/components/vote-class/AwardsSummaryStage';
 import { joinOrigin, LateAddsNote, ResultsTable, StatusBadge } from '@/components/vote-class/shared';
 import { ResultsPresentation } from '@/components/vote-class/ResultsPresentation';
 import { ProjectionStage } from '@/components/vote-class/ProjectionStage';
@@ -49,6 +52,7 @@ type Pending =
   | { kind: 'endRound' }
   | { kind: 'end' }
   | { kind: 'publish'; round: HostRound }
+  | { kind: 'publishAward'; award: VoteHostAward }
   | { kind: 'remove'; attendee: VoteAttendee }
   | null;
 type DialogState = 'add' | 'cohosts' | 'round' | { person: VoteAttendee } | null;
@@ -70,6 +74,10 @@ export default function VoteHostPage() {
   /** Vòng đang trình chiếu kết quả (null = không trình chiếu). */
   const [presentingId, setPresentingId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  /** Trao giải: chiếu bảng tổng kết toàn màn hình. */
+  const [showSummary, setShowSummary] = useState(false);
+  /** Trao giải: giải được chọn để mở bầu (null = giải chưa mở đầu tiên). */
+  const [awardToOpen, setAwardToOpen] = useState<string | null>(null);
 
   // Lớp đã kết thúc và mọi vòng đã công bố: không còn gì thay đổi, thôi hỏi lại.
   useEffect(() => {
@@ -84,6 +92,25 @@ export default function VoteHostPage() {
   }, [menuOpen]);
 
   const cancelPending = useCallback(() => setPending(null), []);
+
+  // Người tổ chức khác (máy khác) vừa mở / kết thúc vòng trong lúc mình đang mở hộp thoại: đóng hộp cũ, báo nhẹ —
+  // không để hộp "Mở vòng 3" tự đổi thành "Mở vòng 4" hay hộp "Kết thúc vòng" cho một vòng đã kết thúc.
+  const liveOpenRoundId = view?.openRoundId ?? null;
+  const prevOpenRoundId = useRef(liveOpenRoundId);
+  useEffect(() => {
+    if (prevOpenRoundId.current === liveOpenRoundId) return;
+    prevOpenRoundId.current = liveOpenRoundId;
+    if (busy) return; // chính mình vừa bấm
+    if (dialog === 'round' && liveOpenRoundId) {
+      setDialog(null);
+      setAwardToOpen(null);
+      toast('Người tổ chức khác vừa mở bầu — màn hình đã cập nhật');
+    }
+    if (pending?.kind === 'endRound' && !liveOpenRoundId) {
+      setPending(null);
+      toast('Người tổ chức khác vừa chốt phiếu — màn hình đã cập nhật');
+    }
+  }, [liveOpenRoundId, busy, dialog, pending]);
 
   const qrToken = view?.qrToken ?? null;
   useEffect(() => {
@@ -133,6 +160,9 @@ export default function VoteHostPage() {
     } else if (pending.kind === 'publish') {
       const r = pending.round;
       await act(() => publishRound(id, r.id), `Đã công bố kết quả ${r.title} cho học viên`);
+    } else if (pending.kind === 'publishAward') {
+      const a = pending.award;
+      await act(() => publishRound(id, a.id), `Đã công bố giải “${a.title}” cho học viên`);
     } else if (pending.kind === 'remove') {
       const a = pending.attendee;
       await act(() => removeAttendee(id, a.id), `Đã xoá ${a.fullName} khỏi danh sách`);
@@ -177,7 +207,53 @@ export default function VoteHostPage() {
       : teamCount < 2
         ? 'Cần người của ít nhất 2 team có mặt'
         : null;
-  const primary =
+  // ── Trao giải theo hạng mục: mỗi giải một lượt bầu, chỉ trao đội thắng ──
+  const awardsMode = view.mode === 'AWARDS';
+  const awards = view.awards;
+  const decisionAward = awards.find((a) => a.status === 'TIE' || a.status === 'NO_VOTES') ?? null;
+  const nextAward = awards.find((a) => a.status === 'PENDING') ?? null;
+  const awardsGiven = awards.filter((a) => a.status === 'AWARDED');
+  const awardsLeft = awards.filter((a) => a.status === 'PENDING' || a.status === 'OPEN' || a.status === 'TIE' || a.status === 'NO_VOTES');
+  const allAwardsDone = awardsMode && awards.length > 0 && awardsLeft.length === 0;
+  const awardPrimary =
+    !manage || !awardsMode || view.status === 'ENDED'
+      ? null
+      : view.status === 'CHECKIN'
+        ? {
+            label: `Bắt đầu: ${nextAward?.title ?? 'giải đầu tiên'}`,
+            hint: startBlocker ?? 'Danh sách sẽ khoá — người đến sau phải được thêm tay',
+            blocked: !!startBlocker || !nextAward,
+            onClick: () => setDialog('round'),
+          }
+        : openRound
+          ? {
+              label: `Chốt phiếu: ${openRound.title}`,
+              hint: 'Khoá phiếu giải này. Có đội thắng rõ thì trao luôn; hoà thì bạn chọn cách xử lý',
+              blocked: false,
+              onClick: () => setPending({ kind: 'endRound' }),
+            }
+          : decisionAward
+            ? {
+                label: nextAward ? `Mở bầu: ${nextAward.title}` : 'Kết thúc lớp',
+                hint: `Xử lý kết quả giải “${decisionAward.title}” trước (${decisionAward.status === 'TIE' ? 'hoà phiếu' : 'chưa có phiếu'})`,
+                blocked: true,
+                onClick: () => undefined,
+              }
+            : nextAward
+              ? {
+                  label: `Mở bầu: ${nextAward.title}`,
+                  hint: `Đã trao ${awardsGiven.length}/${awards.length} giải — học viên tự thấy phiếu, không phải quét lại QR`,
+                  blocked: false,
+                  onClick: () => setDialog('round'),
+                }
+              : {
+                  label: 'Kết thúc lớp',
+                  hint: 'Đã trao hết các giải — kết thúc lớp sẽ công bố bảng tổng kết cho học viên',
+                  blocked: false,
+                  onClick: () => setPending({ kind: 'end' }),
+                };
+
+  const rankedPrimary =
     !manage
       ? null
       : view.status === 'CHECKIN'
@@ -202,8 +278,10 @@ export default function VoteHostPage() {
                 onClick: () => setDialog('round'),
               }
           : null;
+  const primary = awardsMode ? awardPrimary : rankedPrimary;
 
   const openPresentation = (r: HostRound) => setPresentingId(r.id);
+  const presentingAward = awards.find((a) => a.id === presentingId) ?? null;
 
   return (
     <Shell>
@@ -217,10 +295,11 @@ export default function VoteHostPage() {
             {view.status === 'VOTING' && !openRound ? (
               // Giữa hai vòng không ai bầu được — nhãn "Đang bầu" sẽ sai.
               <span className="rounded-full bg-[#F3F4F6] px-3 py-1 text-[13px] font-medium text-[#6B7280] dark:bg-white/[0.06] dark:text-gray-400">
-                Nghỉ giữa các vòng
+                {awardsMode ? 'Giữa các giải' : 'Nghỉ giữa các vòng'}
               </span>
             ) : (
-              <StatusBadge status={view.status} />
+              // Đang có vòng mở thì nhãn "<vòng> đang bầu" bên cạnh đã đủ — không hiện thêm "Đang bầu".
+              !openRound && <StatusBadge status={view.status} />
             )}
             {openRound && (
               <span className="rounded-full bg-[#FFF8E7] px-3 py-1 text-[13px] font-semibold text-[#8A6410] dark:bg-[#F4B63D]/12 dark:text-[#F4B63D]">
@@ -401,7 +480,7 @@ export default function VoteHostPage() {
               <div className="mt-4 h-3 overflow-hidden rounded-full bg-[#F3F4F6] dark:bg-white/[0.06]">
                 <div
                   className="h-full rounded-full bg-[#F4B63D] transition-all duration-700"
-                  style={{ width: `${view.progress.attended ? (openRound.voted / view.progress.attended) * 100 : 0}%` }}
+                  style={{ width: `${openRound.attended ? (openRound.voted / openRound.attended) * 100 : 0}%` }}
                 />
               </div>
               <p className="mt-3 text-[14px] text-[#6B7280] dark:text-gray-400">
@@ -417,6 +496,21 @@ export default function VoteHostPage() {
                   </span>
                 ))}
               </div>
+            </section>
+          ) : awardsMode ? (
+            <section className={cardClass}>
+              <h2 className={cardTitleClass}>
+                {decisionAward ? `Cần xử lý: ${decisionAward.title}` : nextAward ? `Giải tiếp theo: ${nextAward.title}` : 'Đã trao hết các giải'}
+              </h2>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#6B7280] dark:text-gray-400">
+                {decisionAward
+                  ? decisionAward.status === 'TIE'
+                    ? `Hoà phiếu giữa ${decisionAward.tieTeams.join(', ')} — chọn bầu lại giữa các đội hoà hoặc trao đồng giải ở thẻ giải bên dưới. Màn chiếu chưa hiện gì.`
+                    : 'Không đội nào nhận phiếu — chọn bầu lại hoặc không trao giải này ở thẻ giải bên dưới.'
+                  : nextAward
+                    ? `Đã trao ${awardsGiven.length}/${awards.length} giải. Trình chiếu / công bố đội thắng ở thẻ giải bên dưới, rồi bấm “Mở bầu: ${nextAward.title}”.`
+                    : 'Xem bảng tổng kết bên dưới (chiếu được lên máy chiếu), rồi bấm “Kết thúc lớp”.'}
+              </p>
             </section>
           ) : (
             <section className={cardClass}>
@@ -454,14 +548,56 @@ export default function VoteHostPage() {
         <section className={cardClass}>
           <h2 className={cardTitleClass}>Đã kết thúc lớp</h2>
           <p className="mt-1 text-[15px] text-[#6B7280] dark:text-gray-400">
-            {rounds.length === 0
+            {rounds.filter((r) => r.openedAt).length === 0
               ? 'Lớp đã đóng trước khi bắt đầu bầu — không có kết quả.'
-              : `${rounds.length} vòng bầu · ${view.progress.attended} người trong lớp. Kết quả từng vòng ở bên dưới.`}
+              : awardsMode
+                ? `Đã trao ${awardsGiven.length}/${awards.length} giải · ${view.progress.attended} người trong lớp. Bảng tổng kết đã công bố cho học viên.`
+                : `${rounds.length} vòng bầu · ${view.progress.attended} người trong lớp. Kết quả từng vòng ở bên dưới.`}
           </p>
         </section>
       )}
 
-      {endedRounds.length > 0 && (
+      {awardsMode && (allAwardsDone || (view.status === 'ENDED' && awardsGiven.length > 0)) && (
+        <AwardsSummaryCard title={view.title} awards={awards} onProject={() => setShowSummary(true)} />
+      )}
+
+      {awardsMode && view.status !== 'CHECKIN' && (
+        <section className="space-y-3">
+          <h2 className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#6B7280] dark:text-gray-400">
+            Các giải ({awardsGiven.length}/{awards.length} đã trao)
+          </h2>
+          {awards.map((a) => (
+            <AwardCard
+              key={a.id}
+              award={a}
+              rounds={rounds.filter((r) => a.roundIds.includes(r.id))}
+              attended={view.progress.attended}
+              manage={manage}
+              classOpen={view.status === 'VOTING'}
+              canOpen={manage && view.status === 'VOTING' && !openRound && !decisionAward}
+              busy={busy}
+              onOpen={() => {
+                setAwardToOpen(a.id);
+                setDialog('round');
+              }}
+              onResolve={(action) =>
+                act(
+                  () => resolveAward(id, a.id, action),
+                  action === 'REVOTE'
+                    ? `Đã mở bầu lại giải “${a.title}”`
+                    : action === 'CO_WINNERS'
+                      ? `Đã trao đồng giải “${a.title}”`
+                      : `Không trao giải “${a.title}”`,
+                )
+              }
+              onPresent={() => setPresentingId(a.id)}
+              onPublish={() => setPending({ kind: 'publishAward', award: a })}
+            />
+          ))}
+        </section>
+      )}
+
+      {!awardsMode && endedRounds.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#6B7280] dark:text-gray-400">
             Kết quả các vòng ({endedRounds.length})
@@ -494,14 +630,17 @@ export default function VoteHostPage() {
             {primary.hint}
           </span>
           {/* Đóng lớp khi chưa bầu (mở nhầm / buổi huỷ) / kết thúc cả buổi: để ngay cạnh, khỏi phải đoán mở menu ⋯. */}
-          <ActionButton
-            variant="secondary"
-            disabled={busy}
-            onClick={() => setPending({ kind: 'end' })}
-            className="w-full !text-[#DC2626] sm:w-auto"
-          >
-            {view.status === 'CHECKIN' ? 'Đóng lớp (không bầu)' : 'Kết thúc lớp'}
-          </ActionButton>
+          {/* Trao giải: "Kết thúc lớp" chỉ thành nút chính khi đã trao hết giải (kết thúc sớm: menu ⋯, có hỏi lại). */}
+          {(!awardsMode || view.status === 'CHECKIN') && (
+            <ActionButton
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setPending({ kind: 'end' })}
+              className="w-full !text-[#DC2626] sm:w-auto"
+            >
+              {view.status === 'CHECKIN' ? 'Đóng lớp (không bầu)' : 'Kết thúc lớp'}
+            </ActionButton>
+          )}
           <ActionButton disabled={busy || primary.blocked} onClick={primary.onClick} className="w-full sm:w-auto">
             {primary.label}
           </ActionButton>
@@ -518,14 +657,59 @@ export default function VoteHostPage() {
             primary?.onClick();
           }}
           onPresent={
-            lastRound && lastRound.endedAt && roundHasPrizes(lastRound)
-              ? () => {
-                  setProjecting(false);
-                  openPresentation(lastRound);
-                }
-              : undefined
+            awardsMode
+              ? (() => {
+                  // Trao giải: chiếu đội thắng của giải vừa trao mà chưa công bố (hoặc bảng tổng kết khi đã trao hết).
+                  const toShow = [...awardsGiven].reverse().find((a) => !a.publishedAt);
+                  if (toShow) {
+                    return () => {
+                      setProjecting(false);
+                      setPresentingId(toShow.id);
+                    };
+                  }
+                  return allAwardsDone
+                    ? () => {
+                        setProjecting(false);
+                        setShowSummary(true);
+                      }
+                    : undefined;
+                })()
+              : lastRound && lastRound.endedAt && roundHasPrizes(lastRound)
+                ? () => {
+                    setProjecting(false);
+                    openPresentation(lastRound);
+                  }
+                : undefined
           }
           onClose={() => setProjecting(false)}
+        />
+      )}
+
+      {presentingAward && presentingAward.winners.length > 0 && (
+        // Trao giải: một nhịp duy nhất "Và giải … là…" → đội thắng (đồng giải thì cùng bục).
+        <ResultsPresentation
+          title={view.title}
+          rows={presentingAward.winners.map((team) => ({
+            team,
+            rank: 1,
+            prize: presentingAward.title,
+            tied: presentingAward.winners.length > 1,
+          }))}
+          prizeNames={[presentingAward.title]}
+          onClose={() => setPresentingId(null)}
+          onFinished={
+            manage && !presentingAward.publishedAt && window.innerWidth >= 1024
+              ? () => onPresentationFinished(presentingAward.id)
+              : undefined
+          }
+        />
+      )}
+
+      {showSummary && (
+        <AwardsSummaryStage
+          title={view.title}
+          awards={awards}
+          onClose={() => setShowSummary(false)}
         />
       )}
 
@@ -551,10 +735,15 @@ export default function VoteHostPage() {
         <OpenRoundDialog
           view={view}
           number={nextNumber}
-          onClose={() => setDialog(null)}
+          award={awardsMode ? awards.find((a) => a.id === awardToOpen) ?? nextAward : null}
+          onClose={() => {
+            setDialog(null);
+            setAwardToOpen(null);
+          }}
           onOpened={(title) => {
             setDialog(null);
-            toast.success(`Đã mở ${title} — học viên bầu được rồi`);
+            setAwardToOpen(null);
+            toast.success(`Đã mở bầu ${title} — học viên bầu được rồi`);
             refresh();
           }}
         />
@@ -594,7 +783,8 @@ export default function VoteHostPage() {
 
 function confirmTitle(p: Pending, view: VoteHostView): string {
   if (!p) return '';
-  if (p.kind === 'endRound') return 'Kết thúc vòng này?';
+  if (p.kind === 'endRound') return view.mode === 'AWARDS' ? 'Chốt phiếu giải này?' : 'Kết thúc vòng này?';
+  if (p.kind === 'publishAward') return `Công bố giải “${p.award.title}”, không trình chiếu?`;
   if (p.kind === 'end') return view.status === 'CHECKIN' ? 'Đóng lớp mà không bầu?' : 'Kết thúc lớp?';
   if (p.kind === 'publish') return roundHasPrizes(p.round) ? `Công bố ${p.round.title}, không trình chiếu?` : `Công bố ${p.round.title}?`;
   return 'Xoá khỏi danh sách?';
@@ -602,12 +792,24 @@ function confirmTitle(p: Pending, view: VoteHostView): string {
 
 function confirmDescription(p: Pending, view: VoteHostView, openRound: HostRound | null): string {
   if (!p) return '';
+  const voted = openRound ? `${openRound.title}: đã bầu ${openRound.voted}/${view.progress.attended}. ` : '';
   if (p.kind === 'endRound') {
-    return `${openRound ? `${openRound.title}: đã bầu ${openRound.voted}/${view.progress.attended}. ` : ''}Khoá phiếu vòng này, ra kết quả vòng. Lớp vẫn mở — bạn mở vòng tiếp theo khi sẵn sàng.`;
+    return view.mode === 'AWARDS'
+      ? `${voted}Khoá phiếu giải này. Một đội nhiều phiếu nhất thì trao luôn; hoà thì bạn chọn bầu lại hoặc trao đồng giải (màn chiếu chưa hiện gì).`
+      : `${voted}Khoá phiếu vòng này, ra kết quả vòng. Lớp vẫn mở — bạn mở vòng tiếp theo khi sẵn sàng.`;
+  }
+  if (p.kind === 'publishAward') {
+    return `Điện thoại học viên sẽ hiện ngay đội nhận giải: ${p.award.winners.join(', ') || '—'}.`;
   }
   if (p.kind === 'end') {
     if (view.status === 'CHECKIN') {
       return `Lớp chưa bắt đầu bầu (${view.progress.attended} người đã điểm danh). Đóng bây giờ thì lớp kết thúc hẳn, không có bầu chọn và không có kết quả — dùng khi mở nhầm hoặc buổi bị huỷ.`;
+    }
+    if (view.mode === 'AWARDS') {
+      const left = view.awards.filter((a) => a.status !== 'AWARDED' && a.status !== 'NOT_AWARDED');
+      return left.length
+        ? `Còn ${left.length} giải chưa trao (${left.map((a) => a.title).join(', ')}) — kết thúc bây giờ thì ${openRound ? 'giải đang bầu được chốt luôn, ' : ''}các giải chưa bầu sẽ không được trao. Các giải đã trao được công bố cho học viên.`
+        : 'Đã trao hết các giải. Kết thúc lớp sẽ công bố bảng tổng kết cho mọi học viên.';
     }
     return `${openRound ? `${openRound.title} đang mở sẽ kết thúc luôn (đã bầu ${openRound.voted}/${view.progress.attended}). ` : ''}Kết thúc lớp là đóng hẳn buổi — không mở thêm vòng nào nữa. Học viên chỉ thấy kết quả từng vòng sau khi bạn trình chiếu / công bố.`;
   }
@@ -621,7 +823,8 @@ function confirmDescription(p: Pending, view: VoteHostView, openRound: HostRound
 
 function confirmLabel(p: Pending, view: VoteHostView): string {
   if (!p) return '';
-  if (p.kind === 'endRound') return 'Kết thúc vòng';
+  if (p.kind === 'endRound') return view.mode === 'AWARDS' ? 'Chốt phiếu' : 'Kết thúc vòng';
+  if (p.kind === 'publishAward') return 'Công bố';
   if (p.kind === 'end') return view.status === 'CHECKIN' ? 'Đóng lớp' : 'Kết thúc lớp';
   if (p.kind === 'publish') return 'Công bố';
   return 'Xoá';
@@ -664,7 +867,7 @@ function RoundCard({
             </span>
           </div>
           <p className="mt-1 text-[14px] text-[#6B7280] dark:text-gray-400">
-            {round.voted}/{attended} người đã bầu · {round.candidateTeams.length} team trên phiếu
+            {round.voted}/{round.attended} người đã bầu · {round.candidateTeams.length} team trên phiếu
             {/* results null = người chỉ xem (MANAGER lớp người khác) chưa được thấy kết quả vòng này. */}
             {!round.results && ' · kết quả hiện cho bạn sau khi người tổ chức công bố'}
             {round.results && !hasPrizes && ' · không team nào nhận phiếu nên không có giải'}
@@ -699,13 +902,203 @@ function RoundCard({
           {showDetails ? (
             <div className="mt-3">
               <ResultsTable rows={round.results} showVotes />
-              <LateAddsNote items={lateAdds} />
+              <LateAddsNote items={lateAdds.filter((l) => !round.endedAt || l.addedAt <= round.endedAt)} />
             </div>
           ) : (
             <p className="mt-1 text-[13px] text-[#9CA3AF]">Đang ẩn để không lộ kết quả nếu màn hình đang chiếu.</p>
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+const AWARD_STATUS_LABEL: Record<VoteHostAward['status'], string> = {
+  PENDING: 'Chưa bầu',
+  OPEN: 'Đang bầu',
+  TIE: 'Hoà phiếu — cần xử lý',
+  NO_VOTES: 'Không có phiếu — cần xử lý',
+  AWARDED: 'Đã trao',
+  NOT_AWARDED: 'Không trao',
+};
+
+/** Một giải (trao giải theo hạng mục): trạng thái, xử lý hoà, trình chiếu / công bố đội thắng, chi tiết phiếu. */
+function AwardCard({
+  award,
+  rounds,
+  attended,
+  manage,
+  classOpen,
+  canOpen,
+  busy,
+  onOpen,
+  onResolve,
+  onPresent,
+  onPublish,
+}: {
+  award: VoteHostAward;
+  rounds: HostRound[];
+  attended: number;
+  manage: boolean;
+  classOpen: boolean;
+  canOpen: boolean;
+  busy: boolean;
+  onOpen: () => void;
+  onResolve: (action: ResolveAwardAction) => void;
+  onPresent: () => void;
+  onPublish: () => void;
+}) {
+  const [showDetails, setShowDetails] = useState(false);
+  const open = rounds.find((r) => r.id === award.openRoundId) ?? null;
+  const needsDecision = award.status === 'TIE' || award.status === 'NO_VOTES';
+  const tone =
+    award.status === 'AWARDED'
+      ? 'bg-[#22C55E]/10 text-[#15803D] dark:text-[#4ADE80]'
+      : needsDecision
+        ? 'bg-[#EF4444]/10 text-[#B91C1C] dark:text-[#FCA5A5]'
+        : award.status === 'OPEN'
+          ? 'bg-[#FFF8E7] text-[#8A6410] dark:bg-[#F4B63D]/12 dark:text-[#F4B63D]'
+          : 'bg-[#F3F4F6] text-[#6B7280] dark:bg-white/[0.06] dark:text-gray-400';
+  const withVotes = rounds.filter((r) => r.results);
+  return (
+    <section className={cn(cardClass, needsDecision && manage && 'border-[#EF4444]/40')}>
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] font-semibold tabular-nums text-[#9CA3AF]">Giải {award.number}</span>
+            <h3 className="text-[18px] font-semibold text-[#111827] [overflow-wrap:anywhere] dark:text-white">{award.title}</h3>
+            <span className={cn('rounded-full px-2.5 py-0.5 text-[12px] font-medium', tone)}>{AWARD_STATUS_LABEL[award.status]}</span>
+            {award.status === 'AWARDED' && award.publishedAt && (
+              <span className="rounded-full bg-[#22C55E]/10 px-2.5 py-0.5 text-[12px] font-medium text-[#15803D] dark:text-[#4ADE80]">
+                Học viên đã thấy
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-[14px] text-[#6B7280] [overflow-wrap:anywhere] dark:text-gray-400">
+            {award.status === 'OPEN' && open && `${open.title} · đã bầu ${open.voted}/${attended}`}
+            {award.status === 'AWARDED' &&
+              (award.winners.length ? (
+                <>
+                  <Trophy className="mr-1 inline h-4 w-4 text-[#F4B63D]" />
+                  <b className="text-[#111827] dark:text-white">{award.winners.join(' & ')}</b>
+                  {award.winners.length > 1 && ' (đồng giải)'}
+                </>
+              ) : (
+                'Kết quả hiện cho bạn sau khi người tổ chức công bố'
+              ))}
+            {award.status === 'TIE' &&
+              (award.tieTeams.length ? `Hoà phiếu giữa ${award.tieTeams.join(', ')}. Màn chiếu chưa hiện gì.` : 'Hoà phiếu — chờ người tổ chức xử lý.')}
+            {award.status === 'NO_VOTES' && 'Không đội nào nhận phiếu.'}
+            {award.status === 'NOT_AWARDED' && 'Người tổ chức chọn không trao giải này.'}
+            {award.status === 'PENDING' && 'Chưa mở bầu.'}
+          </p>
+        </div>
+
+        {manage && award.status === 'PENDING' && canOpen && (
+          <ActionButton variant="secondary" disabled={busy} onClick={onOpen}>
+            Mở bầu giải này
+          </ActionButton>
+        )}
+        {manage && needsDecision && (
+          <div className="flex flex-wrap gap-2">
+            {classOpen && (
+              <ActionButton disabled={busy} onClick={() => onResolve('REVOTE')}>
+                {award.status === 'TIE' ? 'Bầu lại giữa các đội hoà' : 'Bầu lại'}
+              </ActionButton>
+            )}
+            {award.status === 'TIE' ? (
+              <ActionButton variant="secondary" disabled={busy} onClick={() => onResolve('CO_WINNERS')}>
+                Trao đồng giải
+              </ActionButton>
+            ) : (
+              <ActionButton variant="secondary" disabled={busy} onClick={() => onResolve('SKIP')}>
+                Không trao giải này
+              </ActionButton>
+            )}
+          </div>
+        )}
+        {award.status === 'AWARDED' && award.winners.length > 0 && (
+          <div className="flex flex-col items-start gap-1">
+            <ActionButton onClick={onPresent}>
+              <Presentation className="h-4 w-4" /> Trình chiếu
+            </ActionButton>
+            <span className="text-[12px] text-[#9CA3AF]">Hiện trên màn hình này</span>
+          </div>
+        )}
+        {manage && award.status === 'AWARDED' && !award.publishedAt && (
+          <ActionButton variant="secondary" onClick={onPublish}>
+            Công bố ngay
+          </ActionButton>
+        )}
+      </div>
+
+      {manage && withVotes.length > 0 && (
+        <div className="mt-4 border-t border-[#F1F3F6] pt-3 dark:border-white/[0.06]">
+          <button type="button" onClick={() => setShowDetails((s) => !s)} className="flex w-full items-center justify-between text-left">
+            <span className="text-[14px] font-medium text-[#374151] dark:text-gray-300">Chi tiết số phiếu</span>
+            <span className="flex items-center gap-1.5 text-[14px] font-medium text-[#8A6410] dark:text-[#F4B63D]">
+              {showDetails ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {showDetails ? 'Ẩn' : 'Hiện'}
+            </span>
+          </button>
+          {showDetails ? (
+            <div className="mt-3 space-y-4">
+              {withVotes.map((r) => (
+                <div key={r.id}>
+                  {withVotes.length > 1 && <div className="mb-1.5 text-[13px] font-semibold text-[#6B7280]">{r.title}</div>}
+                  <VotesTable rows={r.results ?? []} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-1 text-[13px] text-[#9CA3AF]">Đang ẩn để không lộ kết quả nếu màn hình đang chiếu.</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Số phiếu từng đội (chỉ người tổ chức) — không có cột giải: trao giải chỉ có đội thắng. */
+function VotesTable({ rows }: { rows: NonNullable<HostRound['results']> }) {
+  return (
+    <ul className="divide-y divide-[#F1F3F6] rounded-[12px] border border-[#F1F3F6] dark:divide-white/[0.06] dark:border-white/[0.06]">
+      {rows.map((r) => (
+        <li key={r.team} className="flex items-center justify-between px-3.5 py-2 text-[14px]">
+          <span className="text-[#111827] [overflow-wrap:anywhere] dark:text-gray-100">{r.team}</span>
+          <span className="tabular-nums font-semibold text-[#374151] dark:text-gray-300">{r.votes ?? 0} phiếu</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Bảng tổng kết "N giải đã trao" trên trang người tổ chức. */
+function AwardsSummaryCard({ title, awards, onProject }: { title: string; awards: VoteHostAward[]; onProject: () => void }) {
+  const given = awards.filter((a) => a.status === 'AWARDED');
+  return (
+    <section className={cn(cardClass, 'border-[#F4B63D]/50')}>
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="flex items-center gap-2 text-[20px] font-bold text-[#111827] dark:text-white">
+            <Trophy className="h-6 w-6 text-[#F4B63D]" /> Tổng kết: {given.length} giải đã trao
+          </h2>
+          <p className="mt-1 text-[14px] text-[#6B7280] [overflow-wrap:anywhere] dark:text-gray-400">{title}</p>
+        </div>
+        <ActionButton onClick={onProject}>
+          <Maximize2 className="h-4 w-4" /> Chiếu tổng kết
+        </ActionButton>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {awards.map((a) => (
+          <div key={a.id} className="rounded-[16px] border border-[#E8EBEF] px-4 py-3 dark:border-white/[0.07]">
+            <div className="text-[13px] font-medium text-[#8A6410] [overflow-wrap:anywhere] dark:text-[#F4B63D]">{a.title}</div>
+            <div className="mt-1 text-[17px] font-bold text-[#111827] [overflow-wrap:anywhere] dark:text-white">
+              {a.status === 'AWARDED' ? a.winners.join(' & ') || '—' : a.status === 'NOT_AWARDED' ? 'Không trao' : 'Chưa trao'}
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
