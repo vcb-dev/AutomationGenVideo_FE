@@ -1,5 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { createSessionRefresher, csrfHeader, shouldAttemptRefresh } from './auth/refresh-session';
+import { rememberSessionReplaced, replacedDeviceFromError } from './auth/session-notice';
 
 const _sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -41,11 +42,19 @@ const _inFlight = new Map<string, Promise<any>>();
  * không được để mỗi nơi tự gọi `/auth/refresh` riêng (xem lý do ở `createSessionRefresher`).
  */
 export const sessionRefresher = createSessionRefresher(async () => {
-  const { data } = await axios.post(
-    `${API_URL}/auth/refresh`,
-    null,
-    { withCredentials: true, headers: csrfHeader(document.cookie) },
-  );
+  let data: { access_token?: string } | undefined;
+  try {
+    ({ data } = await axios.post(
+      `${API_URL}/auth/refresh`,
+      null,
+      { withCredentials: true, headers: csrfHeader(document.cookie) },
+    ));
+  } catch (err) {
+    // Bị lần đăng nhập khác cùng loại thiết bị thay phiên: ghi lại để trang đăng nhập giải thích.
+    const replaced = replacedDeviceFromError(err);
+    if (replaced) rememberSessionReplaced(replaced);
+    throw err;
+  }
 
   const token: string | null = data?.access_token ?? 'valid';
   return token;
