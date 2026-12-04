@@ -311,7 +311,7 @@ function CreateClassDialog({ onClose }: { onClose: () => void }) {
 
         <div className="mt-6 flex gap-3">
           <ActionButton variant="secondary" className="flex-1" onClick={onClose}>
-            Huỷ
+            Hủy
           </ActionButton>
           <ActionButton type="submit" className="flex-1" disabled={saving}>
             {saving && <Loader2 className="h-4 w-4 animate-spin" />} Tạo & chiếu QR

@@ -190,7 +190,8 @@ export default function VoteHostPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* ml-auto: khi xuống dòng trên điện thoại vẫn bám mép phải → menu ⋯ (neo right-0) không tràn mép trái. */}
+        <div className="ml-auto flex items-center gap-2">
           {offline && (
             <span className="flex items-center gap-1.5 rounded-full bg-[#FFF8E7] px-3 py-1.5 text-[13px] text-[#8A6410]">
               <WifiOff className="h-3.5 w-3.5" /> Mất kết nối — đang thử lại
@@ -405,7 +406,9 @@ export default function VoteHostPage() {
                 ) : (
                   <>
                     {view.progress.voted}/{view.progress.attended} người đã bầu ·{' '}
-                    {!hasPrizes && 'không team nào nhận phiếu nên không có giải · '}
+                    {/* results null = người chỉ xem (MANAGER lớp người khác) chưa được thấy kết quả — không kết luận gì. */}
+                    {view.results && !hasPrizes && 'không team nào nhận phiếu nên không có giải · '}
+                    {!view.results && 'kết quả hiện cho bạn sau khi người tổ chức công bố · '}
                     {view.publishedAt ? (
                       <b className="font-semibold text-[#111827] dark:text-white">Học viên đã thấy kết quả</b>
                     ) : (
@@ -416,9 +419,13 @@ export default function VoteHostPage() {
               </p>
             </div>
             {hasPrizes && (
-              <ActionButton onClick={() => setPresenting(true)}>
-                <Presentation className="h-4 w-4" /> Trình chiếu kết quả
-              </ActionButton>
+              <div className="flex flex-col items-start gap-1">
+                <ActionButton onClick={() => setPresenting(true)}>
+                  <Presentation className="h-4 w-4" /> Trình chiếu kết quả
+                </ActionButton>
+                {/* Trình chiếu chỉ chạy trên chính thiết bị bấm nút — nói rõ để không bấm trên điện thoại. */}
+                <span className="text-[12px] text-[#9CA3AF]">Hiện trên màn hình này — bấm trên máy nối máy chiếu</span>
+              </div>
             )}
             {manage && !view.publishedAt && (
               // Không team nào có giải (vd toàn phiếu trắng) thì không có gì để trình chiếu — công bố là nút chính.
@@ -428,7 +435,7 @@ export default function VoteHostPage() {
             )}
           </section>
 
-          {view.candidateTeams.length > 0 && (
+          {view.candidateTeams.length > 0 && view.results && (
           <section className={cardClass}>
             <button
               type="button"
@@ -490,6 +497,14 @@ export default function VoteHostPage() {
             setProjecting(false);
             primary?.onClick();
           }}
+          onPresent={
+            view.status === 'ENDED' && hasPrizes
+              ? () => {
+                  setProjecting(false);
+                  setPresenting(true);
+                }
+              : undefined
+          }
           onClose={() => setProjecting(false)}
         />
       )}
@@ -500,7 +515,9 @@ export default function VoteHostPage() {
           rows={view.results}
           prizeNames={view.prizeNames}
           onClose={() => setPresenting(false)}
-          onFinished={manage && !view.publishedAt ? onPresentationFinished : undefined}
+          // Chỉ tự công bố khi trình chiếu trên màn lớn (máy chiếu). Bấm trên điện thoại thì máy chiếu không
+          // hiện gì — tự công bố lúc đó là lộ kết quả cho học viên trước khi cả lớp được xem.
+          onFinished={manage && !view.publishedAt && window.innerWidth >= 1024 ? onPresentationFinished : undefined}
         />
       )}
 
@@ -525,7 +542,9 @@ export default function VoteHostPage() {
       )}
 
       <ConfirmDialog
-        open={pending !== null && !busy}
+        // Giữ hộp thoại (nút bị khoá) trong lúc đang chạy: double-click không rơi xuống danh sách bên dưới.
+        open={pending !== null}
+        busy={busy}
         danger={(!!pending && typeof pending === 'object') || (pending === 'end' && view.status === 'CHECKIN')}
         title={
           pending === 'close'

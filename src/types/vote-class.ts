@@ -104,7 +104,7 @@ export interface VoteHostView extends VoteClassSummary {
  * Vì sao không vào được: HOST = mình là người tổ chức lớp này; CLOSED = đã đóng QR (đến muộn → nhờ
  * người tổ chức thêm); BAD_TOKEN = mã QR cũ; BUSY = đang ở một lớp khác chưa bầu.
  */
-export type JoinBlockReason = 'HOST' | 'CLOSED' | 'BAD_TOKEN' | 'BUSY' | null;
+export type JoinBlockReason = 'HOST' | 'CLOSED' | 'REMOVED' | 'BAD_TOKEN' | 'BUSY' | null;
 
 export interface VoteJoinInfo extends VoteClassSummary {
   joined: boolean;

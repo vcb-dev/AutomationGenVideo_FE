@@ -15,12 +15,15 @@ export function ProjectionStage({
   qrDataUrl,
   primaryLabel,
   onPrimary,
+  onPresent,
   onClose,
 }: {
   view: VoteHostView;
   qrDataUrl: string;
   primaryLabel: string | null;
   onPrimary: () => void;
+  /** Lớp đã kết thúc và có giải: chuyển thẳng sang trình chiếu kết quả. */
+  onPresent?: () => void;
   onClose: () => void;
 }) {
   const [barVisible, setBarVisible] = useState(true);
@@ -77,6 +80,27 @@ export function ProjectionStage({
             <div className="mt-12 text-[26px] text-white/80">Mở camera điện thoại để quét</div>
             <div className="mt-2 text-[20px] text-white/40">Đăng nhập tài khoản của bạn</div>
           </div>
+        </div>
+      ) : view.status === 'ENDED' ? (
+        // Lớp vừa kết thúc / bị đóng từ thiết bị khác: máy chiếu không được tiếp tục bảo cả lớp "mở điện thoại để bầu".
+        <div className="flex flex-1 flex-col items-center justify-center text-center">
+          <div className="text-[clamp(56px,7vw,104px)] font-bold tracking-[-0.02em]">
+            {view.candidateTeams.length === 0 ? 'Lớp đã đóng' : 'Đã kết thúc bầu chọn'}
+          </div>
+          <div className="mt-5 text-[30px] text-white/55">
+            {view.candidateTeams.length === 0
+              ? 'Lớp này không có bầu chọn'
+              : `${view.progress.voted} / ${view.progress.attended} người đã bầu · kết quả sắp được công bố`}
+          </div>
+          {onPresent && (
+            <button
+              type="button"
+              onClick={onPresent}
+              className="mt-12 rounded-[16px] bg-[#F4B63D] px-8 py-4 text-[20px] font-semibold text-[#111827] hover:bg-[#E9A616]"
+            >
+              Trình chiếu kết quả
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center">

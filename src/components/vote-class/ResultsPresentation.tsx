@@ -122,7 +122,9 @@ export function ResultsPresentation({
         </button>
       </div>
 
-      <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
+      {/* Vùng giữa cuộn được (min-h-0): nhiều team đồng giải trên máy chiếu 768px không đẩy nút Xong ra ngoài. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-8 text-center">
+        <div className="m-auto flex w-full flex-col items-center py-4">
         {beat?.kind === 'teaser' ? (
           <motion.div key="teaser" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8 }}>
             <div className="text-[clamp(48px,6vw,88px)] font-bold tracking-[-0.02em] text-white/90">
@@ -146,7 +148,15 @@ export function ResultsPresentation({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: isTop ? 0.8 : 0.5, ease: 'easeOut' }}
           >
-            <Trophy className={isTop ? 'mx-auto h-28 w-28 text-[#F4B63D]' : 'mx-auto h-16 w-16 text-[#F4B63D]/80'} />
+            <Trophy
+              className={
+                current.teams.length > 2
+                  ? 'mx-auto h-14 w-14 text-[#F4B63D]'
+                  : isTop
+                    ? 'mx-auto h-28 w-28 text-[#F4B63D]'
+                    : 'mx-auto h-16 w-16 text-[#F4B63D]/80'
+              }
+            />
             <div
               className={
                 isTop
@@ -157,11 +167,16 @@ export function ResultsPresentation({
               {current.prize}
             </div>
             {current.teams.length > 1 && <div className="mt-1 text-[24px] text-white/50">Đồng giải</div>}
-            <div className="mt-8 flex flex-wrap justify-center gap-6">
+            <div className={current.teams.length > 2 ? 'mt-6 flex flex-wrap justify-center gap-4' : 'mt-8 flex flex-wrap justify-center gap-6'}>
               {current.teams.map((t) => (
                 <div
                   key={t.team}
-                  className="max-w-[90vw] break-words rounded-[28px] border border-[#F4B63D]/30 bg-white/[0.05] px-12 py-8 font-extrabold leading-none tracking-[-0.02em] text-[clamp(56px,8vw,128px)] [overflow-wrap:anywhere]"
+                  className={
+                    current.teams.length > 2
+                      ? // Nhiều team đồng giải: thẻ nhỏ lại để cả bục vừa một màn hình.
+                        'max-w-[90vw] break-words rounded-[22px] border border-[#F4B63D]/30 bg-white/[0.05] px-8 py-5 font-extrabold leading-none tracking-[-0.02em] text-[clamp(36px,4.5vw,72px)] [overflow-wrap:anywhere]'
+                      : 'max-w-[90vw] break-words rounded-[28px] border border-[#F4B63D]/30 bg-white/[0.05] px-12 py-8 font-extrabold leading-none tracking-[-0.02em] text-[clamp(56px,8vw,128px)] [overflow-wrap:anywhere]'
+                  }
                 >
                   {t.team}
                 </div>
@@ -178,7 +193,7 @@ export function ResultsPresentation({
         )}
 
         {earlier.length > 0 && (
-          <div className="mt-14 flex flex-wrap justify-center gap-x-8 gap-y-3">
+          <div className="mt-10 flex flex-wrap justify-center gap-x-8 gap-y-3">
             {earlier.map((g) => (
               <div key={g.rank} className="text-[26px] text-white/55">
                 <span className="font-semibold text-[#F4B63D]/80">{g.prize}:</span>{' '}
@@ -190,9 +205,10 @@ export function ResultsPresentation({
         {done && unawarded.length > 0 && (
           <div className="mt-6 text-[20px] text-white/35">Không có team nào nhận: {unawarded.join(', ')}</div>
         )}
+        </div>
       </div>
 
-      <div className="flex items-center justify-center gap-4 pb-10">
+      <div className="flex shrink-0 items-center justify-center gap-4 pb-8 pt-3">
         <button
           type="button"
           disabled={step === 0}

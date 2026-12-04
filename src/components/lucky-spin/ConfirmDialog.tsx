@@ -11,19 +11,21 @@ interface Props {
   confirmLabel: string;
   /** Thao tác xoá dữ liệu tô đỏ để người bấm dừng lại một nhịp. */
   danger?: boolean;
+  /** Đang chạy thao tác: khoá cả hai nút (bấm đúp không gửi 2 lần / không rơi xuống phần bên dưới). */
+  busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 /** Hỏi lại trước các thao tác không hoàn tác được — giữa buổi sự kiện thì bấm nhầm là mất luôn. */
-export function ConfirmDialog({ open, title, description, confirmLabel, danger, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, description, confirmLabel, danger, busy, onConfirm, onCancel }: Props) {
   // Esc = Hủy (không bao giờ là xác nhận).
   useEffect(() => {
-    if (!open) return;
+    if (!open || busy) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCancel();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onCancel]);
+  }, [open, busy, onCancel]);
 
   if (!open) return null;
 
@@ -50,16 +52,18 @@ export function ConfirmDialog({ open, title, description, confirmLabel, danger, 
         <div className="flex gap-3">
           <button
             type="button"
+            disabled={busy}
             onClick={onCancel}
-            className="h-[46px] flex-1 rounded-[14px] border border-[#D6DAE1] bg-white text-[15px] font-semibold text-[#111827] transition-all duration-[250ms] hover:border-[#C3C9D2] dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-gray-200"
+            className="h-[46px] disabled:opacity-50 flex-1 rounded-[14px] border border-[#D6DAE1] bg-white text-[15px] font-semibold text-[#111827] transition-all duration-[250ms] hover:border-[#C3C9D2] dark:border-white/[0.09] dark:bg-white/[0.03] dark:text-gray-200"
           >
             Hủy
           </button>
           <button
             type="button"
+            disabled={busy}
             onClick={onConfirm}
             className={cn(
-              'h-[46px] flex-1 rounded-[14px] text-[15px] font-semibold transition-all duration-[250ms] hover:-translate-y-px',
+              'h-[46px] flex-1 disabled:pointer-events-none disabled:opacity-60 rounded-[14px] text-[15px] font-semibold transition-all duration-[250ms] hover:-translate-y-px',
               danger
                 ? 'bg-[#EF4444] text-white hover:bg-[#DC2626] hover:shadow-[0_8px_16px_rgba(239,68,68,0.22)]'
                 : 'bg-[#F4B63D] text-[#111827] hover:bg-[#E9A616] hover:shadow-[0_8px_16px_rgba(244,182,61,0.18)]',
