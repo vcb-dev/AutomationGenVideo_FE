@@ -214,7 +214,14 @@ export default function VoteHostPage() {
             <h1 className="min-w-0 text-[26px] font-bold tracking-[-0.02em] text-[#111827] [overflow-wrap:anywhere] sm:text-[30px] dark:text-white">
               {view.title}
             </h1>
-            <StatusBadge status={view.status} />
+            {view.status === 'VOTING' && !openRound ? (
+              // Giữa hai vòng không ai bầu được — nhãn "Đang bầu" sẽ sai.
+              <span className="rounded-full bg-[#F3F4F6] px-3 py-1 text-[13px] font-medium text-[#6B7280] dark:bg-white/[0.06] dark:text-gray-400">
+                Nghỉ giữa các vòng
+              </span>
+            ) : (
+              <StatusBadge status={view.status} />
+            )}
             {openRound && (
               <span className="rounded-full bg-[#FFF8E7] px-3 py-1 text-[13px] font-semibold text-[#8A6410] dark:bg-[#F4B63D]/12 dark:text-[#F4B63D]">
                 {openRound.title} đang bầu
