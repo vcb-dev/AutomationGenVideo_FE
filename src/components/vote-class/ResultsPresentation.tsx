@@ -180,8 +180,10 @@ export function ResultsPresentation({
                 <div
                   key={t.team}
                   className={
-                    current.teams.length > 2
-                      ? // Nhiều team đồng giải: thẻ nhỏ lại để cả bục vừa một màn hình.
+                    current.teams.length > 2 ||
+                    current.teams.some((x) => x.team.length > 22) ||
+                    (current.teams.length === 2 && current.teams.some((x) => x.team.length > 14))
+                      ? // Nhiều team đồng giải / tên dài ("Nguyễn Thị … (Team K3)"): thẻ nhỏ lại để cả bục vừa một màn hình 768px.
                         'max-w-[90vw] break-words rounded-[22px] border border-[#F4B63D]/30 bg-white/[0.05] px-8 py-[min(1.25rem,2vh)] font-extrabold leading-tight tracking-[-0.02em] text-[clamp(28px,min(4.5vw,7vh),72px)] [overflow-wrap:break-word]'
                       : 'max-w-[90vw] break-words rounded-[28px] border border-[#F4B63D]/30 bg-white/[0.05] px-[min(3rem,4vw)] py-[min(2rem,3vh)] font-extrabold leading-tight tracking-[-0.02em] text-[clamp(36px,min(7vw,11vh),128px)] [overflow-wrap:break-word]'
                   }

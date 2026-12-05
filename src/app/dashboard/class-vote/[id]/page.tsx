@@ -371,6 +371,21 @@ function BottomBar({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Bỏ dấu tiếng Việt + chữ thường để so khớp ô tìm: "Nguyễn Đức" → "nguyen duc". */
+function foldVi(s: string) {
+  return s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
+/** "A, B và C" — liệt kê tên gọn, không lặp "và". */
+function joinVi(items: string[]) {
+  return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} và ${items[items.length - 1]}`;
+}
+
 /** Tên giải gốc của một lượt bầu: "Giải C · bầu lại (lần 2)" → "Giải C". */
 function plainTitle(title: string) {
   return title.replace(/ · bầu lại.*$/, '');
@@ -562,19 +577,17 @@ function ClassView({ classId }: { classId: string }) {
   const personBallot = current?.target === 'PERSON';
   const who = personBallot ? 'người' : 'team';
   const labelOf = (key: string) => view.candidates.find((c) => c.team === key)?.label ?? key;
-  // Lớp đông: ô tìm tên để khỏi cuộn cả danh sách.
-  const q = query.trim().toLocaleLowerCase('vi');
-  const shownOthers =
-    personBallot && q
-      ? others.filter((c) => `${c.label ?? c.team} ${c.teamName ?? ''}`.toLocaleLowerCase('vi').includes(q) || selected.includes(c.team))
-      : others;
+  // Lớp đông: ô tìm tên để khỏi cuộn cả danh sách. Không phân biệt dấu ("nguyen" ra "Nguyễn") và thứ tự từ
+  // ("Giang K2" ra "K2 Giang") — trên điện thoại ít ai gõ đủ dấu.
+  const q = foldVi(query.trim());
+  const qWords = q.split(/\s+/).filter(Boolean);
+  const matched = personBallot && q ? others.filter((c) => qWords.every((w) => foldVi(`${c.label ?? c.team} ${c.teamName ?? ''}`).includes(w))) : others;
+  // Người đã chọn luôn còn trên màn (bỏ chọn được) dù không khớp ô tìm.
+  const shownOthers = personBallot && q ? others.filter((c) => matched.includes(c) || selected.includes(c.team)) : others;
   // "Tối đa 3" khi chỉ có 2 team để bầu là sai — giới hạn theo số team thật sự chọn được.
-  // Bầu lại giữa N đội/người đang hoà: chọn hết N thì phiếu không đổi được gì — tối đa N-1 (ít nhất 1).
-  const maxChoices = Math.min(
-    MAX_CHOICES,
-    others.length,
-    current?.parentRoundId ? Math.max(1, view.candidates.length - 1) : MAX_CHOICES,
-  );
+  // Bầu lại: chọn HẾT những người/đội mình được chọn thì phiếu không đổi được gì giữa họ — tối đa (số chọn được − 1),
+  // ít nhất 1. (Người đang hoà chỉ thấy những người hoà còn lại.)
+  const maxChoices = Math.min(MAX_CHOICES, others.length, current?.parentRoundId ? Math.max(1, others.length - 1) : MAX_CHOICES);
   // Trao giải: mỗi lượt bầu là một GIẢI — chữ trên màn đổi "vòng" → "giải".
   const awardsMode = view.mode === 'AWARDS';
   const unit = awardsMode ? 'giải' : 'vòng';
@@ -677,16 +690,18 @@ function ClassView({ classId }: { classId: string }) {
               </span>
             </div>
             <p className="mt-1 text-[15px] leading-relaxed text-[#6B7280] dark:text-gray-400">
-              {maxChoices === 1
+              {others.length === 1
                 ? `Chỉ có 1 ${who} để bầu — chọn nếu bạn thấy ${personBallot ? 'người' : 'team'} đó xuất sắc (không bắt buộc).`
-                : `Chọn 1 đến ${maxChoices} ${who} bạn thấy xứng đáng nhất ở ${unit} này (không bắt buộc).`}{' '}
+                : maxChoices === 1
+                  ? `Chọn 1 ${who} bạn thấy xứng đáng nhất (không bắt buộc).`
+                  : `Chọn 1 đến ${maxChoices} ${who} bạn thấy xứng đáng nhất ở ${unit} này (không bắt buộc).`}{' '}
               {awardsMode ? (personBallot ? 'Không tự bầu cho mình; bầu đồng đội được. Người nhiều phiếu nhất nhận giải. ' : 'Đội nhiều phiếu nhất nhận giải. ') : ''}
               Nộp rồi không sửa được.
             </p>
             {awardsMode && current.parentRoundId && (
               <p className="mt-3 rounded-[14px] bg-[#FFF8E7] px-4 py-3 text-[14px] leading-relaxed text-[#8A6410] dark:bg-[#F4B63D]/10 dark:text-[#F4B63D]">
                 {others.length + mine.length > 1
-                  ? `${view.candidates.map((c) => c.label ?? c.team).join(' và ')} đang hoà phiếu — bầu lại để chọn ${personBallot ? 'người' : 'đội'} nhận giải.`
+                  ? `${joinVi(view.candidates.map((c) => c.label ?? c.team))} đang hoà phiếu — bầu lại để chọn ${personBallot ? 'người' : 'đội'} nhận giải.`
                   : 'Bầu lại giải này.'}
               </p>
             )}
@@ -718,7 +733,7 @@ function ClassView({ classId }: { classId: string }) {
                 </span>
               </div>
             ))}
-            {personBallot && q && shownOthers.length === 0 && (
+            {personBallot && q && matched.length === 0 && (
               <p className="px-1 py-3 text-[14px] text-[#9CA3AF]">Không thấy ai tên “{query.trim()}” trên phiếu.</p>
             )}
             {shownOthers.map((c) => {
@@ -883,7 +898,11 @@ function ClassView({ classId }: { classId: string }) {
                             ? 'Bạn đã rời lớp'
                             : 'Bạn chưa bầu — chọn ở phía trên'
                         : a.myVoted
-                          ? 'Bạn đã bầu giải này'
+                          ? (() => {
+                              // Lượt bầu gần nhất mình đã nộp của giải này (giải gốc hoặc bầu lại): trống = phiếu trắng.
+                              const mine = view.rounds.filter((r) => (r.id === a.id || r.parentRoundId === a.id) && r.myVoted).pop();
+                              return mine && mine.myChoices.length === 0 ? 'Bạn bỏ phiếu trắng' : 'Bạn đã bầu giải này';
+                            })()
                           : 'Bạn không bầu giải này'}
                     </div>
                   )}

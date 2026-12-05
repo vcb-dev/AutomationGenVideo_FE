@@ -301,7 +301,7 @@ export default function VoteHostPage() {
                 // Hoà / không có phiếu: xử lý ngay ở thanh dưới, không phải tìm thẻ giải.
                 label: decisionAward.status === 'TIE' ? `Bầu lại giữa ${decisionAward.target === 'PERSON' ? 'những người' : 'các đội'} đang hoà` : 'Bầu lại',
                 hint: `${shortTitle(decisionAward.title)}: ${
-                  decisionAward.status === 'TIE' ? `hoà phiếu ${decisionAward.tieTeams.join(' · ')}` : 'không đội nào nhận phiếu'
+                  decisionAward.status === 'TIE' ? `hoà phiếu ${decisionAward.tieTeams.join(' · ')}` : decisionAward.target === 'PERSON' ? 'không ai nhận phiếu' : 'không đội nào nhận phiếu'
                 } — màn chiếu chưa hiện gì`,
                 blocked: busy,
                 onClick: () => resolveDecision(decisionAward, 'REVOTE'),
@@ -985,7 +985,7 @@ function confirmDescription(p: Pending, view: VoteHostView, openRound: HostRound
       const ties = view.awards.filter((a) => a.status === 'TIE' || a.status === 'NO_VOTES');
       // Giải đang hoà không tự xử lý khi kết thúc: nói trước, và sau đó vẫn trao đồng giải / không trao được.
       const tieNote = ties.length
-        ? ` ${ties.map((a) => `“${a.title}”`).join(', ')} đang ${ties.length === 1 && ties[0].status === 'NO_VOTES' ? 'không có phiếu' : 'hoà'} — sau khi kết thúc không bầu lại được nữa; bạn vẫn chọn trao đồng giải / không trao ở thẻ giải, học viên thấy ngay.`
+        ? ` ${ties.map((a) => `“${a.title}”`).join(', ')} đang ${ties.length === 1 && ties[0].status === 'NO_VOTES' ? 'không có phiếu' : 'hoà'} — sau khi kết thúc không bầu lại được nữa; bạn vẫn chọn ${ties.every((a) => a.status === 'NO_VOTES') ? '“không trao”' : '“trao đồng giải” hoặc “không trao”'} ở thẻ giải, học viên thấy ngay.`
         : '';
       return left.length
         ? `Còn ${left.length} giải chưa trao (${left.map((a) => a.title).join(', ')}) — kết thúc bây giờ thì ${openRound ? 'giải đang bầu được chốt luôn, ' : ''}các giải chưa bầu sẽ không được trao. Các giải đã trao được công bố cho học viên.${tieNote}`

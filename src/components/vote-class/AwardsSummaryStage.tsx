@@ -70,7 +70,8 @@ export function AwardsSummaryStage({ title, awards, onClose }: { title: string; 
             </div>
           </div>
           <div className="mb-[min(2rem,3vh)] text-center text-[clamp(16px,min(1.8vw,3vh),26px)] text-white/55">
-            {given.length} giải đã trao{tally.length ? ` · ${tally.map(([team, n]) => `${team} ${n} giải`).join(' · ')}` : ''}
+            {given.length} giải đã trao
+            {tally.length ? ` · ${hasPerson ? 'Giải đội: ' : ''}${tally.map(([team, n]) => `${team} ${n} giải`).join(' · ')}` : ''}
           </div>
           <div className={many ? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3' : 'grid gap-4 sm:grid-cols-2'}>
             {given.map((a) => (
