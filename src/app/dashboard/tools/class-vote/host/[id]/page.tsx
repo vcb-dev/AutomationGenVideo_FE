@@ -251,6 +251,10 @@ export default function VoteHostPage() {
     (a) => a.status === 'PENDING' || a.status === 'OPEN' || a.status === 'TIE' || a.status === 'NO_VOTES' || a.status === 'WAITING',
   );
   const allAwardsDone = awardsMode && awards.length > 0 && awardsLeft.length === 0;
+  /** Người chỉ xem: có giải đã chốt mà chưa công bố (có thể đang hoà) — không ghi "Tiếp theo: …" như thể đã xong. */
+  const viewerWaiting = awards.some((a) => a.status === 'WAITING');
+  /** Lớp trao giải đã kết thúc và có giải đã công bố: màn Chiếu có nút "Chiếu tổng kết". */
+  const endedSummary = awardsMode && view.status === 'ENDED' && awards.some((a) => a.status === 'AWARDED' && !!a.publishedAt);
   // Ghi nhớ ĐÚNG giải lúc bấm — không để hộp tự đổi sang giải khác khi màn hình hỏi lại BE.
   const openAwardDialog = (awardId: string | null) => {
     setAwardToOpen(awardId);
@@ -425,7 +429,8 @@ export default function VoteHostPage() {
               <WifiOff className="h-3.5 w-3.5" /> Mất kết nối — đang thử lại
             </span>
           )}
-          {manage && view.status !== 'ENDED' && (
+          {/* Trao giải: lớp đã kết thúc vẫn vào màn Chiếu được (để chiếu tổng kết). */}
+          {manage && (view.status !== 'ENDED' || awardsMode) && (
             <ActionButton variant="secondary" onClick={() => setProjecting(true)}>
               <Maximize2 className="h-4 w-4" /> Chiếu
             </ActionButton>
@@ -614,9 +619,11 @@ export default function VoteHostPage() {
                 <h2 className="mt-1 text-[22px] font-bold text-[#111827] [overflow-wrap:anywhere] dark:text-white">
                   {decisionAward
                     ? `${decisionAward.status === 'TIE' ? 'Hoà phiếu' : 'Chưa có phiếu'}: ${decisionAward.title}`
-                    : nextAward
-                      ? `Tiếp theo: ${nextAward.title}`
-                      : 'Chờ xử lý'}
+                    : !manage && viewerWaiting
+                      ? 'Chờ người tổ chức công bố / xử lý'
+                      : nextAward
+                        ? `Tiếp theo: ${nextAward.title}`
+                        : 'Chờ xử lý'}
                 </h2>
                 {decisionAward ? (
                   <>
@@ -727,7 +734,8 @@ export default function VoteHostPage() {
       {awardsMode && view.status !== 'CHECKIN' && (
         <section className="space-y-3">
           <h2 className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#6B7280] dark:text-gray-400">
-            Các giải ({awardsGiven.length}/{awards.length} đã trao)
+            {/* Người chỉ xem chỉ biết giải đã công bố — đếm theo đó, không ghi "đã trao" lệch với người tổ chức. */}
+            Các giải ({awardsGiven.length}/{awards.length} {manage ? 'đã trao' : 'đã công bố'})
           </h2>
           {awards.map((a) => (
             <AwardCard
@@ -819,10 +827,18 @@ export default function VoteHostPage() {
           view={view}
           qrDataUrl={qrDataUrl}
           // Trao giải đang chờ xử lý hoà: nút trên màn chiếu ("Bầu lại giữa…") làm lộ có hoà — không hiện.
-          primaryLabel={primary && !primary.blocked && !(awardsMode && decisionAward) ? primary.label : null}
+          primaryLabel={
+            // Lớp trao giải đã kết thúc (thanh dưới không còn bước nào): máy chiếu vẫn chiếu được tổng kết.
+            endedSummary
+              ? 'Chiếu tổng kết'
+              : primary && !primary.blocked && !(awardsMode && decisionAward)
+                ? primary.label
+                : null
+          }
           onPrimary={() => {
             // Gọi trước khi tắt màn Chiếu: presentAward/openSummary còn đọc được projecting = true.
-            primary?.onClick();
+            if (endedSummary) openSummary();
+            else primary?.onClick();
             setProjecting(false);
           }}
           onPresent={
@@ -974,7 +990,7 @@ function confirmDescription(p: Pending, view: VoteHostView, openRound: HostRound
       ? `Mở ngay một lượt bầu mới${p.award.status === 'TIE' ? ` chỉ gồm ${p.award.target === 'PERSON' ? 'những người' : 'các đội'} đang hoà (${teams})` : ''} — điện thoại học viên tự hiện phiếu. Phiếu lượt trước không tính nữa.`
       : p.action === 'CO_WINNERS'
         ? `${teams} cùng nhận giải này. Không hoàn tác được.`
-        : 'Giải này sẽ không trao cho đội nào — học viên thấy “Không trao giải này”. Không hoàn tác được.';
+        : `Giải này sẽ không trao cho ${p.award.target === 'PERSON' ? 'ai' : 'đội nào'} — học viên thấy “Không trao giải này”. Không hoàn tác được.`;
   }
   if (p.kind === 'end') {
     if (view.status === 'CHECKIN') {
@@ -989,7 +1005,12 @@ function confirmDescription(p: Pending, view: VoteHostView, openRound: HostRound
         : '';
       return left.length
         ? `Còn ${left.length} giải chưa trao (${left.map((a) => a.title).join(', ')}) — kết thúc bây giờ thì ${openRound ? 'giải đang bầu được chốt luôn, ' : ''}các giải chưa bầu sẽ không được trao. Các giải đã trao được công bố cho học viên.${tieNote}`
-        : 'Đã trao hết các giải. Kết thúc lớp sẽ công bố bảng tổng kết cho mọi học viên.';
+        : (() => {
+            const unpub = view.awards.filter((a) => a.status === 'AWARDED' && !a.publishedAt);
+            return unpub.length
+              ? `Đã xong các giải. Còn ${unpub.length} giải chưa công bố (${unpub.map((a) => a.title).join(', ')}) — kết thúc lớp sẽ hiện ngay cho học viên, không qua trình chiếu.`
+              : 'Đã xong các giải. Kết thúc lớp sẽ công bố bảng tổng kết cho mọi học viên.';
+          })();
     }
     return `${openRound ? `${openRound.title} đang mở sẽ kết thúc luôn (đã bầu ${openRound.voted}/${openRound.attended}). ` : ''}Kết thúc lớp là đóng hẳn buổi — không mở thêm vòng nào nữa. Học viên chỉ thấy kết quả từng vòng sau khi bạn trình chiếu / công bố.`;
   }
@@ -1271,16 +1292,21 @@ function VotesTable({ rows }: { rows: NonNullable<HostRound['results']> }) {
 /** Bảng tổng kết "N giải đã trao" trên trang người tổ chức. */
 function AwardsSummaryCard({ title, awards, onProject }: { title: string; awards: VoteHostAward[]; onProject: () => void }) {
   const given = awards.filter((a) => a.status === 'AWARDED');
+  // Còn giải đã trao mà chưa công bố: chưa chiếu tổng kết được (màn tổng kết không hiện giải chưa công bố).
+  const unpublished = given.filter((a) => !a.publishedAt).length;
   return (
     <section className={cn(cardClass, 'border-[#F4B63D]/50')}>
       <div className="flex flex-wrap items-center gap-4">
         <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 text-[20px] font-bold text-[#111827] dark:text-white">
             <Trophy className="h-6 w-6 text-[#F4B63D]" /> Tổng kết: {given.length} giải đã trao
+            {unpublished > 0 && <span className="text-[14px] font-medium text-[#8A6410] dark:text-[#F4B63D]">· {unpublished} chưa công bố</span>}
           </h2>
-          <p className="mt-1 text-[14px] text-[#6B7280] [overflow-wrap:anywhere] dark:text-gray-400">{title}</p>
+          <p className="mt-1 text-[14px] text-[#6B7280] [overflow-wrap:anywhere] dark:text-gray-400">
+            {unpublished > 0 ? 'Trình chiếu / công bố hết các giải rồi mới chiếu tổng kết.' : title}
+          </p>
         </div>
-        <ActionButton onClick={onProject}>
+        <ActionButton variant={unpublished > 0 ? 'secondary' : 'primary'} disabled={unpublished > 0} onClick={onProject}>
           <Maximize2 className="h-4 w-4" /> Chiếu tổng kết
         </ActionButton>
       </div>
@@ -1288,7 +1314,8 @@ function AwardsSummaryCard({ title, awards, onProject }: { title: string; awards
         {awards.map((a) => (
           <div key={a.id} className="rounded-[16px] border border-[#E8EBEF] px-4 py-3 dark:border-white/[0.07]">
             <div className="text-[13px] font-medium text-[#8A6410] [overflow-wrap:anywhere] dark:text-[#F4B63D]">{a.title}</div>
-            <div className="mt-1 text-[17px] font-bold text-[#111827] [overflow-wrap:anywhere] dark:text-white">
+            {/* break-word (không anywhere): không ngắt giữa tên "A1 / K2 Chi". */}
+            <div className="mt-1 text-[17px] font-bold text-[#111827] [overflow-wrap:break-word] dark:text-white">
               {a.status === 'AWARDED'
                 ? a.publishedAt
                   ? a.winners.join(' & ') || '—'

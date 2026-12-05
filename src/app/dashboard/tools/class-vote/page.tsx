@@ -261,6 +261,10 @@ function hostLiveStatus(c: VoteClassListItem): { label: string; tone: ChipTone }
 function pastOutcome(c: VoteClassListItem): { label: string; tone: ChipTone } {
   if (c.withoutVoting) return { label: 'Đóng lớp, không bầu', tone: 'muted' };
   if (c.mode === 'AWARDS') {
+    // Kết thúc lớp khi còn giải hoà / chưa có phiếu: người tổ chức vẫn phải vào chọn (học viên đang "chờ công bố").
+    if (c.canManage && c.needsDecision) {
+      return { label: `Còn giải cần xử lý · ${c.awardsGiven}/${c.awardCount} giải`, tone: 'gold' };
+    }
     return c.published
       ? { label: `Đã trao ${c.awardsGiven}/${c.awardCount} giải`, tone: 'green' }
       : { label: `Chờ công bố · ${c.awardsGiven}/${c.awardCount} giải`, tone: 'gold' };

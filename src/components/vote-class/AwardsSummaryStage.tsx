@@ -63,24 +63,24 @@ export function AwardsSummaryStage({ title, awards, onClose }: { title: string; 
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-8 pb-[min(2.5rem,4vh)]">
         <div className="m-auto w-full max-w-6xl">
-          <div className="mb-2 flex items-center justify-center gap-4 text-center">
+          <div className="mb-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-center">
             <Trophy className="h-[min(3.5rem,7vh)] w-[min(3.5rem,7vh)] shrink-0 text-[#F4B63D]" />
-            <div className="text-[clamp(28px,min(5vw,7vh),72px)] font-extrabold leading-tight tracking-[-0.02em]">
+            <div className="text-[clamp(26px,min(4.6vw,6.5vh),72px)] font-extrabold leading-tight tracking-[-0.02em]">
               {hasPerson && hasTeam ? 'Chúc mừng các đội và cá nhân! 🎉' : hasPerson ? 'Chúc mừng các bạn! 🎉' : 'Chúc mừng các đội! 🎉'}
             </div>
           </div>
-          <div className="mb-[min(2rem,3vh)] text-center text-[clamp(16px,min(1.8vw,3vh),26px)] text-white/55">
+          <div className="mb-[min(1.5rem,2.5vh)] text-center text-[clamp(16px,min(1.8vw,3vh),26px)] text-white/55">
             {given.length} giải đã trao
             {tally.length ? ` · ${hasPerson ? 'Giải đội: ' : ''}${tally.map(([team, n]) => `${team} ${n} giải`).join(' · ')}` : ''}
           </div>
-          <div className={many ? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3' : 'grid gap-4 sm:grid-cols-2'}>
+          <div className={many ? 'grid gap-[min(0.75rem,1.5vh)] sm:grid-cols-2 lg:grid-cols-3' : 'grid gap-[min(1rem,2vh)] sm:grid-cols-2'}>
             {given.map((a) => (
-              <div key={a.id} className="rounded-[24px] border border-[#F4B63D]/30 bg-white/[0.05] px-6 py-[min(1.5rem,2.5vh)]">
+              <div key={a.id} className="rounded-[24px] border border-[#F4B63D]/30 bg-white/[0.05] px-6 py-[min(1.25rem,2vh)]">
                 <div className="text-[clamp(16px,min(1.8vw,3vh),26px)] font-semibold text-[#F4B63D] [overflow-wrap:anywhere]">
                   {a.title}
                   {a.target === 'PERSON' && <span className="ml-2 align-middle text-[0.6em] font-medium text-white/45">· Cá nhân</span>}
                 </div>
-                <div className="mt-1 text-[clamp(22px,min(3.2vw,5.5vh),52px)] font-extrabold leading-tight [overflow-wrap:break-word]">
+                <div className="mt-1 text-[clamp(20px,min(3vw,4.8vh),52px)] font-extrabold leading-tight [overflow-wrap:break-word]">
                   {a.winners.map(keepTeamTogether).join(' & ')}
                 </div>
               </div>

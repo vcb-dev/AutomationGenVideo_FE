@@ -194,7 +194,10 @@ export function ResultsPresentation({
             </div>
             {cheer && isTop && (
               <div className="mt-[min(2rem,3vh)] text-[clamp(20px,min(2.6vw,4.5vh),40px)] font-semibold text-white/85">
-                Chúc mừng {current.teams.map((t) => keepTeamTogether(t.team)).join(' & ')}! 👏
+                {/* Đồng giải 3+ người: tên đã nằm trên bục — không lặp lại cả ba tên dài (tràn màn 768px). */}
+                {current.teams.length > 2
+                  ? 'Chúc mừng tất cả! 👏'
+                  : `Chúc mừng ${current.teams.map((t) => keepTeamTogether(t.team)).join(' & ')}! 👏`}
               </div>
             )}
           </motion.div>

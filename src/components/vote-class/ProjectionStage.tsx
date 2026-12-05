@@ -126,12 +126,14 @@ export function ProjectionStage({
           ) : (
             <>
               <div className="text-[clamp(56px,7vw,104px)] font-bold tracking-[-0.02em] [overflow-wrap:anywhere]">
-                {!lastRound ? 'Lớp đã đóng' : awards ? `Đã chốt phiếu: ${lastTitle}` : `Đã kết thúc ${lastTitle}`}
+                {!lastRound ? 'Lớp đã đóng' : awards ? (view.status === 'ENDED' ? 'Lớp đã kết thúc' : `Đã chốt phiếu: ${lastTitle}`) : `Đã kết thúc ${lastTitle}`}
               </div>
               <div className="mt-5 text-[30px] text-white/55">
                 {!lastRound
                   ? 'Lớp này không có bầu chọn'
-                  : `${lastRound.voted} / ${lastRound.attended} người đã bầu · ${
+                  : awards && view.status === 'ENDED'
+                    ? `Đã trao ${givenCount}/${view.awards.length} giải`
+                    : `${lastRound.voted} / ${lastRound.attended} người đã bầu · ${
                       view.status === 'ENDED'
                         ? 'lớp đã kết thúc'
                         : awards

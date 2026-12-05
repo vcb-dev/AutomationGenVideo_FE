@@ -360,8 +360,13 @@ export function OpenRoundDialog({
       const { data } = await openRound(view.id, { roundId: award?.id, title: title.trim() || undefined, teams: person ? undefined : teams });
       onOpened(data.title);
     } catch (err) {
-      toast.error(voteApiError(err, `Chưa mở được ${unit}`));
+      const msg = voteApiError(err, `Chưa mở được ${unit}`);
       setSaving(false);
+      // Người tổ chức khác vừa mở bầu trước (BE báo "tải lại trang"): đóng hộp, báo nhẹ — không toast đỏ.
+      if (/tải lại trang/i.test(msg)) {
+        toast('Người tổ chức khác vừa mở bầu — màn hình đã cập nhật');
+        onClose();
+      } else toast.error(msg);
     }
   };
 
