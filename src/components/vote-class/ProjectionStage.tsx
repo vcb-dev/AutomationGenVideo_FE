@@ -73,7 +73,12 @@ export function ProjectionStage({
     : '';
   // Giải vừa chốt đang hoà / chưa có phiếu: máy chiếu không báo "Tiếp theo" (lộ có hoà, và chỉ sai bước).
   const pendingDecision = view.awards.some((a) => a.status === 'TIE' || a.status === 'NO_VOTES');
-  const givenCount = view.awards.filter((a) => a.status === 'AWARDED').length;
+  // Giải vừa chốt mà CHƯA công bố — dù đã có người thắng hay đang hoà, màn chiếu trông Y HỆT nhau ("chờ công bố"):
+  // khán phòng không đoán được có hoà hay không.
+  const lastAward = lastRound ? view.awards.find((a) => a.id === lastRound.id || a.roundIds.includes(lastRound.id)) ?? null : null;
+  const lastUnrevealed = !!lastAward && !lastAward.publishedAt && ['AWARDED', 'TIE', 'NO_VOTES'].includes(lastAward.status);
+  // Chỉ đếm giải đã công bố (cùng con số với học viên / người chỉ xem).
+  const givenCount = view.awards.filter((a) => a.status === 'AWARDED' && !!a.publishedAt).length;
   // Chỉ nêu đội thắng của giải ĐÃ công bố — máy chiếu không lộ giải chưa trình chiếu.
   const publishedWinners = view.awards.filter((a) => a.status === 'AWARDED' && a.publishedAt && a.winners.length);
   const voted = openRound?.voted ?? 0;
@@ -114,7 +119,7 @@ export function ProjectionStage({
         // Vòng vừa kết thúc / nghỉ giữa vòng / lớp kết thúc (kể cả do thiết bị khác bấm): máy chiếu không được
         // tiếp tục bảo cả lớp "mở điện thoại để bầu".
         <div className="flex flex-1 flex-col items-center justify-center text-center">
-          {awards && lastRound && view.status !== 'ENDED' && nextAward && !pendingDecision ? (
+          {awards && lastRound && view.status !== 'ENDED' && nextAward && !pendingDecision && !lastUnrevealed ? (
             // Giữa hai giải: báo giải tiếp theo + các giải đã trao (đã công bố) — không nhắc giải chưa công bố.
             <>
               <div className="text-[clamp(20px,2vw,30px)] font-semibold uppercase tracking-[0.12em] text-white/45">Tiếp theo</div>
@@ -137,8 +142,8 @@ export function ProjectionStage({
                       view.status === 'ENDED'
                         ? 'lớp đã kết thúc'
                         : awards
-                          ? pendingDecision
-                            ? 'đang chờ người tổ chức'
+                          ? lastUnrevealed || pendingDecision
+                            ? 'chờ công bố'
                             : nextAward
                               ? 'chờ giải tiếp theo'
                               : 'chờ tổng kết'
