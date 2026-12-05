@@ -3,6 +3,7 @@ import type {
   ResolveAwardAction,
   VoteClassList,
   VoteClassMode,
+  VoteAwardTarget,
   VoteHostView,
   VoteJoinInfo,
   VoteMyView,
@@ -35,8 +36,19 @@ export async function listClasses(): Promise<VoteClassList> {
 }
 
 /** `mode` AWARDS: `prizeNames` là tên từng giải thưởng (mỗi giải một vòng bầu). */
-export async function createClass(title: string, prizeNames: string[], mode: VoteClassMode = 'RANKED'): Promise<{ id: string }> {
-  const { data } = await apiClient.post<{ id: string }>(BASE, { title, prizeNames, mode });
+/** `awardTargets`: trao giải — loại từng giải (cùng thứ tự prizeNames), TEAM bầu đội / PERSON bầu một người. */
+export async function createClass(
+  title: string,
+  prizeNames: string[],
+  mode: VoteClassMode = 'RANKED',
+  awardTargets?: VoteAwardTarget[],
+): Promise<{ id: string }> {
+  const { data } = await apiClient.post<{ id: string }>(BASE, {
+    title,
+    prizeNames,
+    mode,
+    ...(mode === 'AWARDS' && awardTargets ? { awardTargets } : {}),
+  });
   return data;
 }
 

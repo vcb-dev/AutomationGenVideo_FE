@@ -12,10 +12,15 @@ export type VoteClassMode = 'RANKED' | 'AWARDS';
 export type VoteAwardStatus = 'PENDING' | 'OPEN' | 'TIE' | 'NO_VOTES' | 'AWARDED' | 'NOT_AWARDED' | 'WAITING';
 // WAITING: chỉ người chỉ xem (MANAGER lớp người khác) nhận — giải đã chốt mà chưa công bố (không lộ hoà / đội thắng).
 
+/** Giải bầu cho đội (TEAM) hay cho một người trong lớp (PERSON). */
+export type VoteAwardTarget = 'TEAM' | 'PERSON';
+
 export interface VoteHostAward {
   id: string;
   number: number;
   title: string;
+  /** Giải đội / giải cá nhân (dữ liệu cũ không có → TEAM). */
+  target?: VoteAwardTarget;
   status: VoteAwardStatus;
   /** Hoà phiếu: các đội hoà (chỉ người tổ chức thấy). */
   tieTeams: string[];
@@ -32,8 +37,11 @@ export interface VoteMyAward {
   id: string;
   number: number;
   title: string;
+  target?: VoteAwardTarget;
   status: 'PENDING' | 'OPEN' | 'WAITING' | 'PUBLISHED' | 'NOT_AWARDED';
   winners: string[];
+  /** Đã công bố và mình (giải cá nhân) / team mình (giải đội) nhận giải. */
+  mineWon?: boolean;
   /** Đang bầu: đã bầu vòng đang mở chưa (bầu lại thì tính vòng bầu lại). */
   myVoted: boolean;
   /** Đang bầu lại: các đội đang hoà trên phiếu bầu lại. */
@@ -70,6 +78,8 @@ export interface VoteClassListItem {
   myVoted: boolean | null;
   /** Mình đã tự rời lớp này (không bầu được nữa, vẫn xem kết quả). */
   myLeft?: boolean;
+  /** Trao giải: có giải vừa chốt đang hoà / không có phiếu — chờ người tổ chức xử lý. */
+  needsDecision?: boolean;
 }
 
 /** Một vòng bầu trong lớp — mỗi vòng có team trên phiếu, phiếu và giải riêng. */
@@ -77,6 +87,9 @@ export interface VoteRoundSummary {
   id: string;
   number: number;
   title: string;
+  /** Giải đội / giải cá nhân (lớp xếp hạng: TEAM). */
+  target?: VoteAwardTarget;
+  /** Ứng viên trên phiếu, dạng chữ để hiện (giải cá nhân: "Tên (Team)"). */
   candidateTeams: string[];
   openedAt: string | null;
   /** null = đang mở. */
@@ -233,8 +246,11 @@ export interface VoteMyView extends VoteClassSummary {
   };
   /** Vòng đang mở để bầu; null = chưa mở / nghỉ giữa các vòng / lớp đã kết thúc. */
   currentRound: VoteRoundSummary | null;
-  /** Team trên phiếu của vòng gần nhất. */
-  candidates: Array<{ team: string; isMine: boolean }>;
+  /**
+   * Ứng viên trên phiếu vòng gần nhất. `team` = giá trị gửi khi nộp phiếu (giải cá nhân: mã người),
+   * `label` = chữ hiện, `teamName` = team của người đó (giải cá nhân); `isMine` = team mình / chính mình.
+   */
+  candidates: Array<{ team: string; label?: string; teamName?: string | null; isMine: boolean }>;
   /** Lựa chọn của mình ở vòng gần nhất. */
   myChoices: string[];
   progress: VoteProgress;

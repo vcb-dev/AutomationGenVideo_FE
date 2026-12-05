@@ -6,6 +6,8 @@ import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Minimize2, Trophy } from 'lucide-react';
 import { fireConfetti, playApplause, stopApplause } from '@/lib/lucky-spin/spin-effects';
 import type { VoteResultRow } from '@/types/vote-class';
+import { keepTeamTogether } from './AwardsSummaryStage';
+
 
 interface PrizeGroup {
   rank: number;
@@ -159,38 +161,43 @@ export function ResultsPresentation({
                 current.teams.length > 2
                   ? 'mx-auto h-14 w-14 text-[#F4B63D]'
                   : isTop
-                    ? 'mx-auto h-28 w-28 text-[#F4B63D]'
+                    ? 'mx-auto h-[min(7rem,13vh)] w-[min(7rem,13vh)] text-[#F4B63D]'
                     : 'mx-auto h-16 w-16 text-[#F4B63D]/80'
               }
             />
             <div
               className={
                 isTop
-                  ? 'mt-5 text-[64px] font-extrabold uppercase tracking-[0.06em] text-[#F4B63D]'
-                  : 'mt-4 text-[48px] font-bold uppercase tracking-[0.06em] text-[#F4B63D]'
+                  ? 'mt-[min(1.25rem,2vh)] text-[clamp(32px,min(4.7vw,8vh),64px)] font-extrabold uppercase leading-tight tracking-[0.06em] text-[#F4B63D] [overflow-wrap:anywhere]'
+                  : 'mt-[min(1rem,2vh)] text-[clamp(28px,min(3.5vw,6vh),48px)] font-bold uppercase leading-tight tracking-[0.06em] text-[#F4B63D] [overflow-wrap:anywhere]'
               }
             >
               {current.prize}
             </div>
             {current.teams.length > 1 && <div className="mt-1 text-[24px] text-white/50">Đồng giải</div>}
-            <div className={current.teams.length > 2 ? 'mt-6 flex flex-wrap justify-center gap-4' : 'mt-8 flex flex-wrap justify-center gap-6'}>
+            <div className={current.teams.length > 2 ? 'mt-[min(1.5rem,2.5vh)] flex flex-wrap justify-center gap-4' : 'mt-[min(2rem,3vh)] flex flex-wrap justify-center gap-[min(1.5rem,2.5vh)]'}>
               {current.teams.map((t) => (
                 <div
                   key={t.team}
                   className={
-                    current.teams.length > 2
-                      ? // Nhiều team đồng giải: thẻ nhỏ lại để cả bục vừa một màn hình.
-                        'max-w-[90vw] break-words rounded-[22px] border border-[#F4B63D]/30 bg-white/[0.05] px-8 py-5 font-extrabold leading-none tracking-[-0.02em] text-[clamp(36px,4.5vw,72px)] [overflow-wrap:anywhere]'
-                      : 'max-w-[90vw] break-words rounded-[28px] border border-[#F4B63D]/30 bg-white/[0.05] px-12 py-8 font-extrabold leading-none tracking-[-0.02em] text-[clamp(56px,8vw,128px)] [overflow-wrap:anywhere]'
+                    current.teams.length > 2 ||
+                    current.teams.some((x) => x.team.length > 22) ||
+                    (current.teams.length === 2 && current.teams.some((x) => x.team.length > 14))
+                      ? // Nhiều team đồng giải / tên dài ("Nguyễn Thị … (Team K3)"): thẻ nhỏ lại để cả bục vừa một màn hình 768px.
+                        'max-w-[90vw] break-words rounded-[22px] border border-[#F4B63D]/30 bg-white/[0.05] px-8 py-[min(1.25rem,2vh)] font-extrabold leading-tight tracking-[-0.02em] text-[clamp(28px,min(4.5vw,7vh),72px)] [overflow-wrap:break-word]'
+                      : 'max-w-[90vw] break-words rounded-[28px] border border-[#F4B63D]/30 bg-white/[0.05] px-[min(3rem,4vw)] py-[min(2rem,3vh)] font-extrabold leading-tight tracking-[-0.02em] text-[clamp(36px,min(7vw,11vh),128px)] [overflow-wrap:break-word]'
                   }
                 >
-                  {t.team}
+                  {keepTeamTogether(t.team)}
                 </div>
               ))}
             </div>
             {cheer && isTop && (
-              <div className="mt-8 text-[clamp(24px,2.6vw,40px)] font-semibold text-white/85">
-                Chúc mừng {current.teams.map((t) => t.team).join(' & ')}! 👏
+              <div className="mt-[min(2rem,3vh)] text-[clamp(20px,min(2.6vw,4.5vh),40px)] font-semibold text-white/85">
+                {/* Đồng giải 3+ người: tên đã nằm trên bục — không lặp lại cả ba tên dài (tràn màn 768px). */}
+                {current.teams.length > 2
+                  ? 'Chúc mừng tất cả! 👏'
+                  : `Chúc mừng ${current.teams.map((t) => keepTeamTogether(t.team)).join(' & ')}! 👏`}
               </div>
             )}
           </motion.div>

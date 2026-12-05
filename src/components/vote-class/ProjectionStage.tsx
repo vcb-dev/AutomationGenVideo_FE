@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Minimize2 } from 'lucide-react';
 import type { VoteHostView } from '@/types/vote-class';
+import { keepTeamTogether } from './AwardsSummaryStage';
 
 /**
  * Chế độ chiếu lên máy chiếu: chỉ QR + con số, nền tối, đọc được từ cuối phòng.
@@ -70,7 +71,14 @@ export function ProjectionStage({
       ? view.awards.find((a) => a.id === lastRound.id || a.roundIds.includes(lastRound.id))?.title ?? lastRound.title
       : lastRound.title
     : '';
-  const givenCount = view.awards.filter((a) => a.status === 'AWARDED').length;
+  // Giải vừa chốt đang hoà / chưa có phiếu: máy chiếu không báo "Tiếp theo" (lộ có hoà, và chỉ sai bước).
+  const pendingDecision = view.awards.some((a) => a.status === 'TIE' || a.status === 'NO_VOTES');
+  // Giải vừa chốt mà CHƯA công bố — dù đã có người thắng hay đang hoà, màn chiếu trông Y HỆT nhau ("chờ công bố"):
+  // khán phòng không đoán được có hoà hay không.
+  const lastAward = lastRound ? view.awards.find((a) => a.id === lastRound.id || a.roundIds.includes(lastRound.id)) ?? null : null;
+  const lastUnrevealed = !!lastAward && !lastAward.publishedAt && ['AWARDED', 'TIE', 'NO_VOTES'].includes(lastAward.status);
+  // Chỉ đếm giải đã công bố (cùng con số với học viên / người chỉ xem).
+  const givenCount = view.awards.filter((a) => a.status === 'AWARDED' && !!a.publishedAt).length;
   // Chỉ nêu đội thắng của giải ĐÃ công bố — máy chiếu không lộ giải chưa trình chiếu.
   const publishedWinners = view.awards.filter((a) => a.status === 'AWARDED' && a.publishedAt && a.winners.length);
   const voted = openRound?.voted ?? 0;
@@ -111,7 +119,7 @@ export function ProjectionStage({
         // Vòng vừa kết thúc / nghỉ giữa vòng / lớp kết thúc (kể cả do thiết bị khác bấm): máy chiếu không được
         // tiếp tục bảo cả lớp "mở điện thoại để bầu".
         <div className="flex flex-1 flex-col items-center justify-center text-center">
-          {awards && lastRound && view.status !== 'ENDED' && nextAward ? (
+          {awards && lastRound && view.status !== 'ENDED' && nextAward && !pendingDecision && !lastUnrevealed ? (
             // Giữa hai giải: báo giải tiếp theo + các giải đã trao (đã công bố) — không nhắc giải chưa công bố.
             <>
               <div className="text-[clamp(20px,2vw,30px)] font-semibold uppercase tracking-[0.12em] text-white/45">Tiếp theo</div>
@@ -123,13 +131,23 @@ export function ProjectionStage({
           ) : (
             <>
               <div className="text-[clamp(56px,7vw,104px)] font-bold tracking-[-0.02em] [overflow-wrap:anywhere]">
-                {!lastRound ? 'Lớp đã đóng' : awards ? `Đã chốt phiếu: ${lastTitle}` : `Đã kết thúc ${lastTitle}`}
+                {!lastRound ? 'Lớp đã đóng' : awards ? (view.status === 'ENDED' ? 'Lớp đã kết thúc' : `Đã chốt phiếu: ${lastTitle}`) : `Đã kết thúc ${lastTitle}`}
               </div>
               <div className="mt-5 text-[30px] text-white/55">
                 {!lastRound
                   ? 'Lớp này không có bầu chọn'
-                  : `${lastRound.voted} / ${lastRound.attended} người đã bầu · ${
-                      view.status === 'ENDED' ? 'lớp đã kết thúc' : awards ? 'chờ giải tiếp theo' : 'chờ vòng tiếp theo'
+                  : awards && view.status === 'ENDED'
+                    ? `Đã trao ${givenCount}/${view.awards.length} giải`
+                    : `${lastRound.voted} / ${lastRound.attended} người đã bầu · ${
+                      view.status === 'ENDED'
+                        ? 'lớp đã kết thúc'
+                        : awards
+                          ? lastUnrevealed || pendingDecision
+                            ? 'chờ công bố'
+                            : nextAward
+                              ? 'chờ giải tiếp theo'
+                              : 'chờ tổng kết'
+                          : 'chờ vòng tiếp theo'
                     }`}
               </div>
             </>
@@ -138,7 +156,7 @@ export function ProjectionStage({
             <div className="mt-8 flex max-w-[80vw] flex-wrap justify-center gap-x-8 gap-y-2 text-[22px] text-white/60">
               {publishedWinners.map((a) => (
                 <span key={a.id} className="[overflow-wrap:anywhere]">
-                  🏆 {a.title} — <b className="text-white/85">{a.winners.join(' & ')}</b>
+                  🏆 {a.title} — <b className="text-white/85">{a.winners.map(keepTeamTogether).join(' & ')}</b>
                 </span>
               ))}
             </div>
@@ -175,7 +193,7 @@ export function ProjectionStage({
             <div className="h-full rounded-full bg-[#F4B63D] transition-all duration-700" style={{ width: `${pct}%` }} />
           </div>
           <div className="mt-12 text-[30px] text-white/80">Mở điện thoại để bầu chọn</div>
-          <div className="mt-2 text-[20px] text-white/40">Số phiếu từng team được giữ kín tới khi công bố</div>
+          <div className="mt-2 text-[20px] text-white/40">Số phiếu được giữ kín tới khi công bố</div>
         </div>
       )}
 
