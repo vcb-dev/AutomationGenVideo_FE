@@ -38,8 +38,14 @@ interface GeneratedImage {
   cost: { usd: number | null; vnd: number | null; note: string | null };
   approved: boolean;
   approving: boolean;
-  /** Chỉ lượt đổi SP 0đ: số bàn tay model thấy, có giữ đoạn dây đeo cũ không, cảnh báo cần soát. */
-  swapInfo: { hands: number | null; strapKept: boolean; warnings: string[] } | null;
+  /** Chỉ lượt đổi SP 0đ: số bàn tay model thấy, có giữ đoạn dây đeo cũ không, cảnh báo cần soát, cỡ túi trong ảnh AI ước và cm đã nhập. */
+  swapInfo: {
+    hands: number | null;
+    strapKept: boolean;
+    warnings: string[];
+    oldWidthCm: number | null;
+    widthCm: number | null;
+  } | null;
   /** Chỉ lượt tự chọn tư thế: thứ hạng tư thế (1 = hợp nhất) trong số ảnh AI trả về lượt đó. */
   pose: { rank: number; total: number } | null;
 }
@@ -140,7 +146,7 @@ export function HeldProductGenerator() {
             cost,
             approved: false,
             approving: false,
-            swapInfo: { hands: c.info?.hands ?? null, strapKept: false, warnings: c.info?.warnings ?? [] },
+            swapInfo: { hands: c.info?.hands ?? null, strapKept: false, warnings: c.info?.warnings ?? [], oldWidthCm: null, widthCm: null },
             pose: { rank: index + 1, total: candidates.length },
           })),
           ...prev,
@@ -154,6 +160,8 @@ export function HeldProductGenerator() {
               hands: res.data.info?.hands ?? null,
               strapKept: Boolean(res.data.info?.strapKept),
               warnings: Array.isArray(res.data.info?.warnings) ? res.data.info.warnings : [],
+              oldWidthCm: typeof res.data.info?.oldWidthCm === 'number' ? res.data.info.oldWidthCm : null,
+              widthCm,
             }
           : null;
       setResults((prev) => [
@@ -219,7 +227,7 @@ export function HeldProductGenerator() {
       <p className="text-xs text-[#9c9aa8] mb-2">
         {mode === 'swap'
           ? 'Bề ngang thật của thân túi — túi mới vẫn theo cỡ túi chị đang cầm, máy so số cm này và cảnh báo nếu lệch nhiều.'
-          : 'Bề ngang thật của thân túi — máy lấy bàn tay chị Nhạm làm thước để túi ra đúng cỡ.'}{' '}
+          : 'Bề ngang thật của thân túi — máy đo theo khung ảnh chụp chị Nhạm để túi ra đúng cỡ so với người.'}{' '}
         Tên file có mã SP (vd TX018-25) thì tự điền.
       </p>
       <div className="flex flex-wrap items-center gap-2">
@@ -481,6 +489,8 @@ export function HeldProductGenerator() {
                 {current.pose && `Tư thế hợp thứ ${current.pose.rank}/${current.pose.total} · `}
                 Đổi sản phẩm <span className="font-semibold">0đ</span>
                 {current.swapInfo?.hands != null && ` · thấy ${current.swapInfo.hands} bàn tay`}
+                {current.swapInfo?.oldWidthCm != null &&
+                  ` · túi trong ảnh ~${Math.round(current.swapInfo.oldWidthCm)}cm${current.swapInfo.widthCm != null ? `, bạn nhập ${current.swapInfo.widthCm}cm` : ''}`}
                 {current.swapInfo?.strapKept && ' · giữ đoạn dây đeo cũ trên tay'}
               </>
             ) : (

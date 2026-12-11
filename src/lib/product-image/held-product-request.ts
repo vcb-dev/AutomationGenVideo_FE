@@ -81,7 +81,7 @@ export const HELD_PRODUCT_ENDPOINTS: Record<HeldProductMode, string> = {
 /** Bề ngang thân túi (cm) bắt buộc khi ghép vào tay chị Nhạm (tự chọn tư thế, đổi SP 0đ). */
 function widthCmProblem(widthCm: number | null): string | null {
   const [min, max] = HELD_WIDTH_CM_RANGE;
-  if (widthCm === null || !Number.isFinite(widthCm)) return 'Nhập bề ngang túi (cm) — cần để ghép túi đúng cỡ vào tay chị Nhạm.';
+  if (widthCm === null || !Number.isFinite(widthCm)) return 'Nhập bề ngang túi (cm) — số đo thật của thân túi.';
   if (widthCm < min || widthCm > max) return `Bề ngang túi phải từ ${min} đến ${max}cm.`;
   return null;
 }
