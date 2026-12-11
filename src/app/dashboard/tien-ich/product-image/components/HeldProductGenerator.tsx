@@ -44,6 +44,7 @@ interface GeneratedImage {
     strapKept: boolean;
     warnings: string[];
     oldWidthCm: number | null;
+    placedWidthCm: number | null;
     widthCm: number | null;
   } | null;
   /** Chỉ lượt tự chọn tư thế: thứ hạng tư thế (1 = hợp nhất) trong số ảnh AI trả về lượt đó. */
@@ -146,7 +147,7 @@ export function HeldProductGenerator() {
             cost,
             approved: false,
             approving: false,
-            swapInfo: { hands: c.info?.hands ?? null, strapKept: false, warnings: c.info?.warnings ?? [], oldWidthCm: null, widthCm: null },
+            swapInfo: { hands: c.info?.hands ?? null, strapKept: false, warnings: c.info?.warnings ?? [], oldWidthCm: null, placedWidthCm: null, widthCm: null },
             pose: { rank: index + 1, total: candidates.length },
           })),
           ...prev,
@@ -161,6 +162,7 @@ export function HeldProductGenerator() {
               strapKept: Boolean(res.data.info?.strapKept),
               warnings: Array.isArray(res.data.info?.warnings) ? res.data.info.warnings : [],
               oldWidthCm: typeof res.data.info?.oldWidthCm === 'number' ? res.data.info.oldWidthCm : null,
+              placedWidthCm: typeof res.data.info?.placedWidthCm === 'number' ? res.data.info.placedWidthCm : null,
               widthCm,
             }
           : null;
@@ -489,8 +491,8 @@ export function HeldProductGenerator() {
                 {current.pose && `Tư thế hợp thứ ${current.pose.rank}/${current.pose.total} · `}
                 Đổi sản phẩm <span className="font-semibold">0đ</span>
                 {current.swapInfo?.hands != null && ` · thấy ${current.swapInfo.hands} bàn tay`}
-                {current.swapInfo?.oldWidthCm != null &&
-                  ` · túi trong ảnh ~${Math.round(current.swapInfo.oldWidthCm)}cm${current.swapInfo.widthCm != null ? `, bạn nhập ${current.swapInfo.widthCm}cm` : ''}`}
+                {current.swapInfo?.placedWidthCm != null &&
+                  ` · túi mới trên ảnh ~${Math.round(current.swapInfo.placedWidthCm)}cm${current.swapInfo.widthCm != null ? ` (thật ${current.swapInfo.widthCm}cm)` : ''}`}
                 {current.swapInfo?.strapKept && ' · giữ đoạn dây đeo cũ trên tay'}
               </>
             ) : (
