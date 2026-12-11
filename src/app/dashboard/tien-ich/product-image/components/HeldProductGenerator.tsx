@@ -217,8 +217,10 @@ export function HeldProductGenerator() {
         Bề ngang túi (cm) <span className="text-rose-600">*</span>
       </label>
       <p className="text-xs text-[#9c9aa8] mb-2">
-        Bề ngang thật của thân túi — máy lấy bàn tay chị Nhạm làm thước để túi ra đúng cỡ. Tên file có mã SP
-        (vd TX018-25) thì tự điền.
+        {mode === 'swap'
+          ? 'Bề ngang thật của thân túi — túi mới vẫn theo cỡ túi chị đang cầm, máy so số cm này và cảnh báo nếu lệch nhiều.'
+          : 'Bề ngang thật của thân túi — máy lấy bàn tay chị Nhạm làm thước để túi ra đúng cỡ.'}{' '}
+        Tên file có mã SP (vd TX018-25) thì tự điền.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <input
