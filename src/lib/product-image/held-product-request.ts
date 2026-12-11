@@ -20,8 +20,7 @@ export const HELD_PRODUCT_FIELDS = {
 } as const;
 
 /**
- * Bề ngang thật thân túi (cm) bắt buộc ở chế độ tự chọn tư thế và đổi SP 0đ — AI lấy bàn tay chị Nhạm làm thước để ghép túi đúng cỡ
- * (người dùng 15/10: "kích thước túi cần nhập mới biết được"). Khớp HELD_WIDTH_CM_MIN/MAX bên BE (dto/held-auto.dto.ts)
+ * Bề ngang thật thân túi (cm), bắt buộc khi ghép vào tay chị Nhạm. Khớp HELD_WIDTH_CM_MIN/MAX bên BE (dto/held-swap.dto.ts)
  * và SIZE_CM_RANGE của tab Ghép background.
  */
 export const HELD_WIDTH_CM_RANGE = [6, 60] as const;
