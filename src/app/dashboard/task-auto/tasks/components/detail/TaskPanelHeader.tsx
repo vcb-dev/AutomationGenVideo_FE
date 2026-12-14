@@ -3,6 +3,7 @@
 import { X, Edit2, Zap, Target, ShoppingBag, Copy } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { TaskStatusBadge } from '@/components/task-auto/StatusBadge'
+import { AiVideoBadge } from '@/components/task-auto/AiVideoBadge'
 import type { Task } from '@/types/task-auto'
 
 interface Props {
@@ -43,6 +44,7 @@ export function TaskPanelHeader({
               <Zap className="w-3 h-3" /> Sáng tạo
             </span>
           ))}
+          {task?.is_ai_video && <AiVideoBadge size="md" />}
         </div>
         {productName && (
           <p className="text-xs text-gray-400 mt-0.5 flex items-center gap-1 truncate">

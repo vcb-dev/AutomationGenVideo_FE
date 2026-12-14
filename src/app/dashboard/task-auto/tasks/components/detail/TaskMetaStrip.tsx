@@ -2,6 +2,7 @@ import { User, CalendarDays, Users2, AlertTriangle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { AvatarInitials } from '@/components/task-auto/AvatarInitials'
 import { CustomSelect } from '@/components/task-auto/DarkInput'
+import { AiVideoSwitch } from '@/components/task-auto/AiVideoBadge'
 import { formatDateTime, isOverdue } from '@/components/task-auto/helpers'
 import type { Task, UserBasic } from '@/types/task-auto'
 
@@ -17,10 +18,11 @@ interface DeadlineEditProps {
   onChange: (value: string) => void
 }
 
-export function TaskMetaStrip({ task, assigneeEdit, deadlineEdit }: {
+export function TaskMetaStrip({ task, assigneeEdit, deadlineEdit, aiEdit }: {
   task: Task
   assigneeEdit?: AssigneeEditProps
   deadlineEdit?: DeadlineEditProps
+  aiEdit?: { value: boolean; onChange: (value: boolean) => void }
 }) {
   const overdue = isOverdue(task.deadline) && !['APPROVED', 'CANCELLED'].includes(task.status)
   return (
@@ -82,6 +84,11 @@ export function TaskMetaStrip({ task, assigneeEdit, deadlineEdit }: {
           <p className="text-sm font-semibold text-gray-800">{task.team?.name || '—'}</p>
         </div>
       </div>
+      {aiEdit && (
+        <div className="border-t border-gray-100 px-5 py-3.5">
+          <AiVideoSwitch checked={aiEdit.value} onChange={aiEdit.onChange} />
+        </div>
+      )}
     </div>
   )
 }

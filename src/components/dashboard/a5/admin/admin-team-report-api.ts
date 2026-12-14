@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
+import type { AiVideoStats } from "@/types/task-auto";
 
 export interface AdminTeamReportRow {
   id: string;
@@ -13,6 +14,8 @@ export interface AdminTeamReportRow {
   kpi_day_target: number;
   traffic_month: number;
   revenue_month: number;
+  /** Số video AI đã duyệt trong kỳ (scope "all_teams": cộng cả team). */
+  ai_approved?: number;
   /** true = row này là content creator — chỉ có ở scope "single_team" (rows theo từng người); scope
    * "all_teams" (rows theo từng team) không set field này vì 1 team có thể gồm cả editor lẫn content
    * creator, không quy về đúng 1 loại. */
@@ -32,6 +35,7 @@ export interface AdminTeamReport {
   /** Số video (task đã duyệt) trong kỳ, gộp theo dòng sản phẩm (GMV/Traffic/Profit). */
   product_by_category: { category: string; count: number }[];
   content_by_classification: { classification: string; count: number }[];
+  ai_video?: AiVideoStats;
 }
 
 /**

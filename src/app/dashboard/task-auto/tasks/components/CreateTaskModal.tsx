@@ -13,6 +13,7 @@ import {
   EMPTY_CONTENT_SOURCE, REQUIRED_TOAST, contentRequiredErrors, contentSourceFields, focusFirstInvalid, type ContentSource,
 } from '@/components/task-auto/ContentSourcePicker'
 import { ProductFormModal } from '@/components/task-auto/ProductFormModal'
+import { AiVideoSwitch } from '@/components/task-auto/AiVideoBadge'
 import { NewContentFields } from './NewContentFields'
 import {
   createTask, getContents, getSources,
@@ -41,6 +42,7 @@ interface CreateForm {
   source_collected_id: string
   source_workshop_id: string
   source_huyk_id: string
+  is_ai_video: boolean
 }
 
 /** Content đã chọn — giữ kèm kho của nó để đổi tab kho không mất lựa chọn, và chọn nhiều content từ nhiều kho. */
@@ -76,6 +78,7 @@ export interface CreateTaskPrefill {
   content_line?: { id: string; name: string }
   product?: PickedProduct
   sources?: Partial<Pick<CreateForm, SourceField>>
+  is_ai_video?: boolean
   /** Dòng phụ dưới tiêu đề modal — modal được mở từ đâu */
   origin?: string
 }
@@ -345,6 +348,7 @@ export function prefillFromTask(task: Task): CreateTaskPrefill {
     assignee_id: task.assignee_id ?? '',
     deadline: `${vnDate(0)}T${time}`,
     product: productFromTask(task),
+    is_ai_video: !!task.is_ai_video,
     sources: {
       source_outro_id:     prefixedSource(task.source_outro_id,    task.editor_source_outro_id,    task.team_source_outro_id),
       source_collected_id: prefixedSource(task.source_extra_id,    task.editor_source_extra_id,    task.team_source_extra_id),
@@ -520,6 +524,7 @@ export function CreateTaskModal({ teams, userId, isLeader, isAdminOrManager, isM
       source_collected_id: prefill?.sources?.source_collected_id ?? '',
       source_workshop_id:  prefill?.sources?.source_workshop_id  ?? '',
       source_huyk_id:      prefill?.sources?.source_huyk_id      ?? '',
+      is_ai_video:         prefill?.is_ai_video ?? false,
     }
   })
 
@@ -986,6 +991,7 @@ export function CreateTaskModal({ teams, userId, isLeader, isAdminOrManager, isM
       team_id:     form.team_id     || undefined,
       assignee_id: form.assignee_id || undefined,
       deadline:    form.deadline    || undefined,
+      is_ai_video: form.is_ai_video,
       ...resolveSourceField(form.source_outro_id,     'outro'),
       ...resolveSourceField(form.source_collected_id, 'extra'),
       ...resolveSourceField(form.source_workshop_id,  'workshop'),
@@ -1660,6 +1666,10 @@ export function CreateTaskModal({ teams, userId, isLeader, isAdminOrManager, isM
               </p>
             )}
           </div>
+          <AiVideoSwitch
+            checked={form.is_ai_video}
+            onChange={v => setForm(f => ({ ...f, is_ai_video: v }))}
+          />
         </div>
 
         {/* ── Nguồn source (tuỳ chọn) — đóng mặc định để giảm scroll, hiếm khi dùng hết cả 4 ── */}
