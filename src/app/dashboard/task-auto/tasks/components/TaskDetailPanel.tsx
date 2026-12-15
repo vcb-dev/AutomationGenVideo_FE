@@ -123,6 +123,7 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId, onD
     source_huyk_id: '',
     assignee_id: '',
     deadline: '',
+    is_ai_video: false,
   })
   const [productSearch, setProductSearch] = useState('')
   const [contentSearch, setContentSearch] = useState('')
@@ -225,6 +226,7 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId, onD
         source_huyk_id:      task.source_huyk_id      ?? '',
         assignee_id:         task.assignee_id         ?? '',
         deadline:            toVNDatetimeLocalInput(task.deadline),
+        is_ai_video:         !!task.is_ai_video,
       })
       setOmsSelection(null)
     }
@@ -417,6 +419,7 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId, onD
         return updateTask(taskId, {
           ...contentFields,
           deadline: editForm.deadline || undefined,
+          is_ai_video: editForm.is_ai_video,
           ...(canAssign && task?.status === 'PENDING' && {
             assignee_id: editForm.assignee_id || null,
           }),
@@ -439,6 +442,7 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId, onD
         source_workshop_id: editForm.source_workshop_id || null,
         source_huyk_id:     editForm.source_huyk_id     || null,
         deadline:           editForm.deadline || undefined,
+        is_ai_video:        editForm.is_ai_video,
         ...(canAssign && task?.status === 'PENDING' && {
           assignee_id: editForm.assignee_id || null,
         }),
@@ -947,6 +951,10 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId, onD
                     deadlineEdit={editMode ? {
                       value: editForm.deadline,
                       onChange: v => setEditForm(f => ({ ...f, deadline: v })),
+                    } : undefined}
+                    aiEdit={editMode ? {
+                      value: editForm.is_ai_video,
+                      onChange: v => setEditForm(f => ({ ...f, is_ai_video: v })),
                     } : undefined}
                   />
 

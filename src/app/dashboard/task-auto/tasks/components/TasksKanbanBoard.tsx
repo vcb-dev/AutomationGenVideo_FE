@@ -15,6 +15,7 @@ import type { LucideIcon } from 'lucide-react'
 import { cn, driveImageUrl, isUploadedTaskVideoUrl } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { AvatarInitials } from '@/components/task-auto/AvatarInitials'
+import { AiVideoBadge } from '@/components/task-auto/AiVideoBadge'
 import { formatDate, formatDateTime } from '@/components/task-auto/helpers'
 import { getTasks, updateTask, approveTask } from '@/lib/api/task-auto'
 import { useLoadMoreScroll } from '@/hooks/useLoadMoreScroll'
@@ -306,6 +307,7 @@ function TaskCardBody({ task, variant, onOpenPreview, onManageLinks, hideResultL
               <span className="truncate">{formatDateTime(task.reviewed_at ?? task.updated_at)}</span>
             </span>
             {categoryTag && <CategoryTag name={categoryTag} className="shrink-0" />}
+            {task.is_ai_video && <AiVideoBadge />}
           </div>
           {resultLink}
         </div>
@@ -421,6 +423,7 @@ function TaskCardBody({ task, variant, onOpenPreview, onManageLinks, hideResultL
                   {overdueDays} ngày
                 </span>
               )}
+              {task.is_ai_video && <AiVideoBadge />}
               <span className={cn(
                 'inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold',
                 task.task_type === 'AUTO' ? 'bg-amber-50 text-amber-700' : 'bg-violet-50 text-violet-700',

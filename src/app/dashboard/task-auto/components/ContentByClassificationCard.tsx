@@ -2,6 +2,7 @@
 
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { FileText } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import {
   CLASSIFICATION_PALETTE,
   UNCLASSIFIED_COLOR,
@@ -39,10 +40,12 @@ function ClsTooltip({ active, payload, total }: any) {
  * đặt, dài ngắn tuỳ ý). Song song với biểu đồ cùng tên ở dashboard admin/leader, chỉ khác `where` ở BE.
  */
 export function ContentByClassificationCard({
-  data, subtitle = 'Của tôi',
+  data, title = 'Content theo phân loại', subtitle = 'Của tôi', className,
 }: {
   data?: ClassificationDatum[]
+  title?: string
   subtitle?: string
+  className?: string
 }) {
   const rows = (data ?? []).filter(d => d.count > 0)
   const total = rows.reduce((s, d) => s + d.count, 0)
@@ -76,9 +79,9 @@ export function ContentByClassificationCard({
 
   return (
     <DashboardCard
-      title="Content theo phân loại"
+      title={title}
       subtitle={subtitle}
-      className="flex flex-col"
+      className={cn('flex flex-col', className)}
     >
       {total === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center text-slate-400 py-12">

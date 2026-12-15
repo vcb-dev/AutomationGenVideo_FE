@@ -1,6 +1,7 @@
 "use client";
 
 import { LeaderContentByClassificationChart } from "../leader/LeaderContentByClassificationChart";
+import { AiVideoReportSection } from "../shared/AiVideoReportSection";
 import { LeaderMemberCard } from "../leader/LeaderMemberCard";
 import { LeaderOrderTotalCard } from "../leader/LeaderOrderTotalCard";
 import { LeaderProductCategoryChart } from "../leader/LeaderProductCategoryChart";
@@ -22,6 +23,9 @@ interface AdminTeamReportViewProps {
   /** Nhãn kỳ hiển thị trên card traffic/doanh thu. */
   trafficLabel: string;
   videoCardLabel: string;
+  dateFrom: string;
+  dateTo: string;
+  teamId?: string;
 }
 
 export function AdminTeamReportView({
@@ -32,6 +36,9 @@ export function AdminTeamReportView({
   showDailyKpi,
   trafficLabel,
   videoCardLabel,
+  dateFrom,
+  dateTo,
+  teamId,
 }: AdminTeamReportViewProps) {
   const rows = data?.rows ?? [];
 
@@ -77,6 +84,7 @@ export function AdminTeamReportView({
                 kpi_day_completed: r.kpi_day_completed,
                 kpi_day_target: r.kpi_day_target,
                 traffic_month: r.traffic_month,
+                ai_approved: r.ai_approved,
                 is_content_creator: r.is_content_creator,
                 content_collected_month: r.content_collected_month,
                 content_original_month: r.content_original_month,
@@ -94,6 +102,13 @@ export function AdminTeamReportView({
         <LeaderProductCategoryChart data={data?.product_by_category ?? []} />
         <LeaderContentByClassificationChart data={data?.content_by_classification ?? []} />
       </div>
+
+      <AiVideoReportSection
+        stats={data?.ai_video}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        teamId={teamId}
+      />
     </div>
   );
 }

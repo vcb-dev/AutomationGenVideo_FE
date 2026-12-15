@@ -49,6 +49,9 @@ export function AdminOverviewTab() {
         showDailyKpi={showDailyKpi}
         trafficLabel={periodLabel}
         videoCardLabel="Số video tháng"
+        dateFrom={f.dateFrom}
+        dateTo={f.dateTo}
+        teamId={isAllTeams ? undefined : f.selectedTeamId ?? data?.team?.id}
       />
     </div>
   );

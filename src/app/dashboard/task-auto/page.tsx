@@ -11,6 +11,7 @@ import type { Team, TeamMember } from '@/types/task-auto'
 import { GlobalDashboard, buildGlobal } from './components/GlobalDashboard'
 import { TeamDashboard } from './components/TeamDashboard'
 import { PersonalDashboard } from './components/PersonalDashboard'
+import { AiVideoSection } from './components/AiVideoSection'
 import { ContentCreatorDashboard } from './components/ContentCreatorDashboard'
 import { ContentTeamLeaderDashboard } from './components/ContentTeamLeaderDashboard'
 import { ContentWinFailSection } from './components/ContentWinFailSection'
@@ -452,6 +453,25 @@ export default function TaskAutoDashboard() {
             ownerId={data.scope === 'personal' ? undefined : memberFilter || undefined}
           />
         </section>
+      )}
+
+      {!loading && data && !isContentLeader && !isContentMember && (
+        <div className="pt-2">
+          <AiVideoSection
+            stats={data.ai_video}
+            scopeLabel={scopeLabel}
+            showClassification={data.scope !== 'global'}
+            viewsCard={
+              <ContentLineViewsCard
+                variant="ai"
+                from={from}
+                to={to}
+                teamId={data.scope === 'global' ? teamFilter || undefined : undefined}
+                ownerId={data.scope === 'personal' ? undefined : memberFilter || undefined}
+              />
+            }
+          />
+        </div>
       )}
 
       {/* Content Win/Fail — chỉ số MỚI, tự tính từ view link bài đăng (1 link bất kỳ >10.000 view = win), tách biệt các số KPI nhập tay ở trên */}

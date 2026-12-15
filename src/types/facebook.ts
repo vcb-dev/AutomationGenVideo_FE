@@ -104,6 +104,8 @@ export interface ContentLineViews {
   page_count: number
   lines: (ViewTotals & { line: string })[]
   untagged: ViewTotals
+  /** Video có hashtag #aa (video AI) — tính riêng, video vẫn nằm trong tuyến của nó. */
+  ai?: ViewTotals & { hashtag: string; lines?: (ViewTotals & { line: string })[]; untagged?: ViewTotals }
   total: ViewTotals
 }
 

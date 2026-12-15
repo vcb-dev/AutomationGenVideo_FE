@@ -10,6 +10,8 @@ import {
 interface LeaderContentByClassificationChartProps {
   /** BE trả sẵn theo count giảm dần, "Chưa phân loại" xuống cuối. */
   data: { classification: string; count: number }[];
+  title?: string;
+  emptyText?: string;
 }
 
 function pct(part: number, total: number) {
@@ -21,7 +23,11 @@ function pct(part: number, total: number) {
  * của content gắn vào task (thay biểu đồ "content mới/cũ" cũ). Donut + chú thích liệt kê số/%, không
  * dùng nhãn ngoài vành (tên phân loại do người dùng tự đặt, dài ngắn tuỳ ý → dễ tràn card).
  */
-export function LeaderContentByClassificationChart({ data }: LeaderContentByClassificationChartProps) {
+export function LeaderContentByClassificationChart({
+  data,
+  title = "Content theo phân loại",
+  emptyText = "Chưa có task nào trong kỳ này.",
+}: LeaderContentByClassificationChartProps) {
   const total = data.reduce((s, d) => s + d.count, 0);
 
   let paletteIdx = 0;
@@ -38,11 +44,11 @@ export function LeaderContentByClassificationChart({ data }: LeaderContentByClas
   return (
     <div className="flex h-full flex-col rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
-        Content theo phân loại
+        {title}
       </div>
       {total === 0 ? (
         <div className="flex flex-1 items-center justify-center">
-          <p className="py-8 text-center text-xs text-gray-400">Chưa có task nào trong kỳ này.</p>
+          <p className="py-8 text-center text-xs text-gray-400">{emptyText}</p>
         </div>
       ) : (
         <>

@@ -890,6 +890,7 @@ export interface Task {
   product_line_id?: string | null
   /** true = task đẩy SP theo kế hoạch (SP kho team) — luôn đi kèm task_type AUTO */
   is_product_push?: boolean
+  is_ai_video?: boolean
   source_outro_id:             string | null
   source_extra_id:             string | null
   source_workshop_id:          string | null
@@ -1443,6 +1444,17 @@ export interface TeamSourcesQuery {
 
 // ── Dashboard Stats ─────────────────────────────
 
+/** Task gắn tag Video AI trong kỳ (không tính task đã huỷ); `all_approved` = mọi video đã duyệt cùng phạm vi. */
+export interface AiVideoStats {
+  total: number
+  approved: number
+  all_approved: number
+  tasks?: Record<string, number>
+  video_by_line?: { line: string; count: number }[]
+  product_by_category?: { category: string; count: number }[]
+  content_by_classification?: { classification: string; count: number }[]
+}
+
 export interface TaskAutoDashboard {
   scope: 'global' | 'team' | 'personal'
   // Global (ADMIN / MANAGER)
@@ -1461,6 +1473,7 @@ export interface TaskAutoDashboard {
   today_deadline?: number
   overdue?: number
   monthly_completed?: number
+  ai_video?: AiVideoStats
   // Video/sản phẩm theo dòng sản phẩm đã tách sang GET /task-auto/product-video-stats
   // (xem getProductVideoStats() trong lib/api/task-auto.ts) — không còn nằm trong response này.
   // Team (LEADER)
@@ -1473,6 +1486,7 @@ export interface TaskAutoDashboard {
     in_progress: number
     submitted: number
     approved: number
+    ai_approved?: number
     kpi_target: number
   }>
   kpi?: {
