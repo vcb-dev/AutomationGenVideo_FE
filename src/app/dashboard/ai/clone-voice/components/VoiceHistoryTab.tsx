@@ -529,9 +529,10 @@ export function VoiceHistoryTab({ isAdmin = true }: VoiceHistoryTabProps) {
                                                         <p className="font-medium text-gray-800">
                                                             Đã xoá giọng: <strong className="text-red-700">{item.voice_name || item.voice_id}</strong>
                                                         </p>
-                                                        {item.details?.minimax_deleted !== undefined && (
+                                                        {/* Bản ghi cũ chỉ có minimax_deleted; bản mới có provider + provider_deleted */}
+                                                        {(item.details?.provider_deleted ?? item.details?.minimax_deleted) != null && (
                                                             <p className="text-[10px] text-gray-400">
-                                                                MiniMax: {item.details.minimax_deleted ? 'Đã xoá trên server' : 'Vốn không tồn tại'}
+                                                                {item.details.provider === 'cartesia' ? 'Cartesia' : 'MiniMax'}: {(item.details.provider_deleted ?? item.details.minimax_deleted) ? 'Đã xoá trên server' : 'Vốn không tồn tại'}
                                                             </p>
                                                         )}
                                                     </div>
