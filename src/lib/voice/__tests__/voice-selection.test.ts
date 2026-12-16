@@ -107,7 +107,8 @@ describe('isUsableVoice theo nền tảng Admin chọn', () => {
 
 describe('findDuplicateClonedVoice — trùng tên chỉ xét trong nền tảng đang dùng', () => {
     const list = [
-        voice({ voice_id: 'm1', name: 'HuyK TH' }),                       // bản ghi cũ không có provider = MiniMax
+        voice({ voice_id: 'm1', name: 'HuyK TH', provider: undefined }),  // bản ghi cũ không có provider = MiniMax
+        voice({ voice_id: 'm2', name: 'Anh Tú', provider: '' }),            // provider rỗng cũng là MiniMax
         voice({ voice_id: 'c1', name: 'Chị Lan', provider: 'cartesia' }),
     ];
 
@@ -118,6 +119,8 @@ describe('findDuplicateClonedVoice — trùng tên chỉ xét trong nền tảng
     it('trùng trong cùng nền tảng thì chặn (không phân biệt hoa thường, khoảng trắng)', () => {
         expect(findDuplicateClonedVoice(list, '  huyk th ', 'minimax')?.voice_id).toBe('m1');
         expect(findDuplicateClonedVoice(list, 'chị lan', 'cartesia')?.voice_id).toBe('c1');
+        expect(findDuplicateClonedVoice(list, 'anh tú', 'minimax')?.voice_id).toBe('m2');
+        expect(findDuplicateClonedVoice(list, 'anh tú', 'cartesia')).toBeUndefined();
     });
 
     it('giọng chưa clone hoặc tên rỗng không tính', () => {
