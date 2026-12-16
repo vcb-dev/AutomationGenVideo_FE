@@ -47,7 +47,7 @@ export function TtsVoiceModal({ open, content, onClose }: Props) {
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null)
   const [downloadName, setDownloadName] = useState<string | null>(null)
 
-  const usableVoices = voices.filter(isUsableVoice)
+  const usableVoices = voices.filter(v => isUsableVoice(v))
 
   useEffect(() => {
     if (!open) return

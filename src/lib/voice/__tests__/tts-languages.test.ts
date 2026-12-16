@@ -4,7 +4,9 @@
 
 import {
     TTS_LANGUAGES,
+    TTS_LANGUAGE_TO_CODE,
     TTS_LANGUAGE_TO_MINIMAX,
+    cloneLanguageCodeFromVoiceName,
     inferTtsLanguageFromVoiceName,
 } from '../tts-languages';
 
@@ -62,5 +64,22 @@ describe('inferTtsLanguageFromVoiceName', () => {
         expect(inferTtsLanguageFromVoiceName('HuyK')).toBeNull();
         expect(inferTtsLanguageFromVoiceName('')).toBeNull();
         expect(inferTtsLanguageFromVoiceName(undefined)).toBeNull();
+    });
+});
+
+describe('cloneLanguageCodeFromVoiceName (Cartesia cần mã ngôn ngữ khi clone)', () => {
+    it('đoán mã ngôn ngữ từ tên giọng', () => {
+        expect(cloneLanguageCodeFromVoiceName('HuyK TH')).toBe('th');
+        expect(cloneLanguageCodeFromVoiceName('HuyK USA')).toBe('en');
+        expect(cloneLanguageCodeFromVoiceName('HuyK Malaysia')).toBe('ms');
+    });
+
+    it('không đoán được thì tiếng Việt', () => {
+        expect(cloneLanguageCodeFromVoiceName('Chị Lan')).toBe('vi');
+        expect(cloneLanguageCodeFromVoiceName(undefined)).toBe('vi');
+    });
+
+    it('mọi ngôn ngữ đọc đều có mã', () => {
+        for (const label of TTS_LANGUAGES) expect(TTS_LANGUAGE_TO_CODE[label]).toBeTruthy();
     });
 });

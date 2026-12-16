@@ -250,7 +250,7 @@ function VoiceContextPanel({
     deletingVoiceId: string | null;
 }) {
     // Cùng luật với chỗ tự chọn giọng và nút Tạo giọng nói — xem isUsableVoice.
-    const clonedVoices = voices.filter(isUsableVoice);
+    const clonedVoices = voices.filter((v) => isUsableVoice(v));
 
     return (
         <div className="mt-4 pt-4 border-t border-gray-100 space-y-4">

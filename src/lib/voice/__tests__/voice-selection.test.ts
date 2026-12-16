@@ -79,3 +79,27 @@ describe('removeVoiceFromList', () => {
         expect(removeVoiceFromList(list, 'b').map((v) => v.voice_id)).toEqual(['a', 'c']);
     });
 });
+
+describe('isUsableVoice theo nền tảng Admin chọn', () => {
+    it('đang dùng Cartesia thì chỉ nhận giọng Cartesia', () => {
+        expect(isUsableVoice(voice({ voice_id: 'c1', provider: 'cartesia' }), 'cartesia')).toBe(true);
+        expect(isUsableVoice(voice({ voice_id: 'm1', provider: 'minimax' }), 'cartesia')).toBe(false);
+        // Bản ghi cũ không có provider = MiniMax → ẩn khi đang dùng Cartesia
+        expect(isUsableVoice(voice({ voice_id: 'm2', provider: null }), 'cartesia')).toBe(false);
+    });
+
+    it('mặc định vẫn là MiniMax (giữ hành vi cũ)', () => {
+        expect(isUsableVoice(voice({ voice_id: 'c1', provider: 'cartesia' }))).toBe(false);
+        expect(isUsableVoice(voice({ voice_id: 'm1' }))).toBe(true);
+    });
+
+    it('giọng hệ thống Cartesia vẫn bị loại', () => {
+        expect(isUsableVoice(voice({ voice_id: 'c1', provider: 'cartesia', is_system: true }), 'cartesia')).toBe(false);
+    });
+
+    it('pickDefaultVoice bỏ giọng MiniMax đang chọn khi Admin chuyển sang Cartesia', () => {
+        const list = [voice({ voice_id: 'm1' }), voice({ voice_id: 'c1', provider: 'cartesia' })];
+        expect(pickDefaultVoice(list, 'm1', 'cartesia')).toBe('c1');
+        expect(pickDefaultVoice(list, 'c1', 'minimax')).toBe('m1');
+    });
+});
