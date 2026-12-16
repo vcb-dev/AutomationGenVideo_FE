@@ -59,6 +59,26 @@ export function pickDefaultVoice(
     return usable.length > 0 ? usable[0].voice_id : '';
 }
 
+/**
+ * Giọng clone trùng tên (không phân biệt hoa thường, bỏ khoảng trắng thừa) TRONG nền tảng đang dùng.
+ *
+ * Khác nền tảng thì cho trùng: giọng của nền tảng kia đang bị ẩn nên người dùng không xoá được —
+ * chặn thì họ không có lối ra. Cùng luật với AI service (_find_duplicate_cloned_voice).
+ */
+export function findDuplicateClonedVoice(
+    voices: Voice[],
+    voiceName: string,
+    activeProvider: VoiceProvider = DEFAULT_VOICE_PROVIDER,
+): Voice | undefined {
+    const name = voiceName.trim().toLowerCase();
+    if (!name) return undefined;
+    return voices.find(
+        (v) => Boolean(v.is_cloned)
+            && (v.provider || 'minimax') === activeProvider
+            && (v.name || '').trim().toLowerCase() === name,
+    );
+}
+
 /** Bỏ giọng vừa xoá khỏi danh sách đang hiển thị — cập nhật lạc quan, không chờ fetch lại. */
 export function removeVoiceFromList(voices: Voice[], voiceId: string): Voice[] {
     return voices.filter((v) => v.voice_id !== voiceId);

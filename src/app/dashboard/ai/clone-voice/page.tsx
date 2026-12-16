@@ -28,10 +28,11 @@ import {
     isUsableVoice,
     removeVoiceFromList,
     pickDefaultVoice,
+    findDuplicateClonedVoice,
     type Voice,
     type VoiceProvider,
 } from '@/lib/voice/voice-selection';
-import { VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS, normalizeVoiceProvider } from '@/lib/voice/voice-provider';
+import { VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS, isProviderMismatchError, normalizeVoiceProvider } from '@/lib/voice/voice-provider';
 import { deleteClonedVoice } from '@/lib/voice/delete-voice';
 import { buildConfirmContent, type VoiceAction } from '@/lib/voice/voice-action-confirm';
 import { TTS_LANGUAGES as LANGUAGES, TTS_LANGUAGE_TO_MINIMAX as LANGUAGE_TO_MINIMAX, cloneLanguageCodeFromVoiceName, inferTtsLanguageFromVoiceName } from '@/lib/voice/tts-languages';
@@ -130,14 +131,16 @@ function SelectDropdown({
 /* ── Hộp xác nhận cho thao tác tốn tiền / không hoàn tác (clone mới, xoá giọng) ── */
 function ConfirmDialog({
     action,
+    providerLabel,
     onCancel,
     onConfirm,
 }: {
     action: VoiceAction;
+    providerLabel: string;
     onCancel: () => void;
     onConfirm: () => void;
 }) {
-    const content = buildConfirmContent(action);
+    const content = buildConfirmContent(action, providerLabel);
     const isDanger = content.tone === 'danger';
 
     // Esc để huỷ — thao tác huỷ phải luôn dễ hơn thao tác xác nhận
@@ -635,11 +638,9 @@ export default function CloneVoicePage() {
             return;
         }
 
-        // Chặn sớm clone trùng tên (server cũng chặn) — mỗi lần clone đều tính phí
-        // MiniMax và tạo voice_id mới, trùng tên gần như luôn là thao tác nhầm.
-        const dupe = voices.find(
-            (v) => v.is_cloned && (v.name || '').trim().toLowerCase() === cloneVoiceName.trim().toLowerCase(),
-        );
+        // Chặn sớm clone trùng tên trong nền tảng đang dùng (server cũng chặn) — mỗi lần clone
+        // đều tính phí và tạo voice_id mới, trùng tên gần như luôn là thao tác nhầm.
+        const dupe = findDuplicateClonedVoice(voices, cloneVoiceName, activeProvider);
         if (dupe) {
             toast.error(`Đã có giọng clone tên "${dupe.name}". Đặt tên khác hoặc xoá giọng cũ trước khi clone lại (mỗi lần clone đều tính phí).`);
             return;
@@ -822,8 +823,10 @@ export default function CloneVoicePage() {
             });
 
             if (!res.ok) {
-                const errMessage = await res.json().then((d) => d.error || d.message).catch(() => null);
-                throw new Error(errMessage || 'Không thể tạo giọng nói');
+                const errBody = await res.json().catch(() => null);
+                // Admin vừa đổi nền tảng giọng trong lúc trang đang mở → tải lại danh sách theo nền tảng mới
+                if (isProviderMismatchError(errBody)) fetchVoices();
+                throw new Error(errBody?.error || errBody?.message || 'Không thể tạo giọng nói');
             }
 
             const data = await res.json();
@@ -1171,6 +1174,7 @@ export default function CloneVoicePage() {
             {pendingAction && (
                 <ConfirmDialog
                     action={pendingAction}
+                    providerLabel={providerLabel}
                     onCancel={() => setPendingAction(null)}
                     onConfirm={() => {
                         const action = pendingAction;

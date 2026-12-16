@@ -67,3 +67,13 @@ describe('buildConfirmContent — xoá giọng', () => {
         expect(confirmLabel).toBe('Xoá giọng');
     });
 });
+
+describe('buildConfirmContent — theo nền tảng Admin chọn', () => {
+    it('Cartesia: nói đúng nền tảng tính phí và bị xoá, không nhắc MiniMax', () => {
+        const add = buildConfirmContent({ kind: 'add', voiceName: 'HuyK TH', fileName: 'a.mp3', sizeBytes: 1024, gender: 'male' }, 'Cartesia');
+        const del = buildConfirmContent({ kind: 'delete', voiceName: 'HuyK TH', voiceId: 'c1' }, 'Cartesia');
+        expect(add.warning).toContain('Cartesia tính phí');
+        expect(del.description).toContain('tài khoản Cartesia');
+        expect(add.warning + del.description).not.toMatch(/MiniMax/);
+    });
+});

@@ -8,7 +8,7 @@ import {
 import {
   isUsableVoice, pickDefaultVoice, type Voice, type VoiceProvider,
 } from '@/lib/voice/voice-selection'
-import { VOICE_PROVIDER_LABELS, normalizeVoiceProvider } from '@/lib/voice/voice-provider'
+import { VOICE_PROVIDER_LABELS, isProviderMismatchError, normalizeVoiceProvider } from '@/lib/voice/voice-provider'
 import { TTS_LANGUAGES, TTS_LANGUAGE_TO_MINIMAX } from '@/lib/voice/tts-languages'
 import {
   listVoices, generateVoiceTts, buildTtsPlayUrl, buildTtsDownloadUrl, type TtsResult,
@@ -106,6 +106,8 @@ export function TtsVoiceModal({ open, content, onClose }: Props) {
       setDownloadUrl(buildTtsDownloadUrl(data, fileName))
       setDownloadName(fileName)
     } catch (e: any) {
+      // Admin đã đổi nền tảng giọng → lần mở sau tải lại danh sách theo nền tảng mới
+      if (isProviderMismatchError(e?.response?.data)) setVoicesFetched(false)
       setError(extractErrorMessage(e, 'Không thể tạo giọng nói'))
     } finally {
       setIsGenerating(false)

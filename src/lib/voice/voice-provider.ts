@@ -8,6 +8,14 @@ export const VOICE_PROVIDER_RECHARGE_URLS: Record<VoiceProvider, string> = {
     cartesia: 'https://play.cartesia.ai/subscription',
 };
 
+/**
+ * Lỗi AI trả khi tạo voice bằng giọng của nền tảng Admin đã tắt (tab mở từ trước khi Admin đổi):
+ * { error, code: 'provider_mismatch', active_provider } — trang cần tải lại danh sách giọng.
+ */
+export function isProviderMismatchError(body: unknown): boolean {
+    return Boolean(body) && typeof body === 'object' && (body as { code?: unknown }).code === 'provider_mismatch';
+}
+
 /** Giá trị lạ hoặc thiếu → MiniMax (hành vi trước khi có Cartesia). */
 export function normalizeVoiceProvider(value: unknown): VoiceProvider {
     return value === 'cartesia' ? 'cartesia' : 'minimax';
