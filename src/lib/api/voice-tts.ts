@@ -4,8 +4,25 @@ import type { Voice } from '@/lib/voice/voice-selection'
 export interface VoiceListResponse {
   success: boolean
   voices: Voice[]
-  pricing?: { vnd_per_1k_chars: number }
+  pricing?: { vnd_per_1k_chars: number; vnd_per_clone?: number }
+  /** Nền tảng clone giọng Admin đang chọn ('minimax' | 'cartesia'); BE cũ không trả = MiniMax */
+  active_provider?: string
 }
+
+/** Nền tảng clone giọng đang dùng và nền tảng nào BE đã có khoá. */
+export interface VoiceProviderStatus {
+  active_provider: string
+  providers: { id: string; label: string; configured: boolean }[]
+  updated_by: string | null
+  updated_at: string | null
+}
+
+export const getVoiceProvider = () =>
+  apiClient.get<VoiceProviderStatus>('/ai/voice/provider').then(r => r.data)
+
+/** Chỉ Admin gọi được (BE trả 403 với người khác). */
+export const updateVoiceProvider = (provider: string) =>
+  apiClient.put<VoiceProviderStatus>('/ai/voice/provider', { provider }).then(r => r.data)
 
 export interface TtsPayload {
   text: string

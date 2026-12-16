@@ -56,7 +56,17 @@ describe('deleteClonedVoice', () => {
 
         const result = await deleteClonedVoice('v1', { apiUrl: '/api', authHeaders: {}, fetchImpl: fetchImpl as any });
 
-        expect(result).toEqual({ voice_id: 'v1', name: 'KOC A', minimax_deleted: false });
+        expect(result).toEqual({ voice_id: 'v1', name: 'KOC A', minimax_deleted: false, provider_deleted: false });
+    });
+
+    it('giọng Cartesia: đọc provider_deleted, minimax_deleted là null', async () => {
+        const fetchImpl = jest.fn(async () =>
+            reply({ success: true, voice_id: 'c1', name: 'HuyK TH', minimax_deleted: null, provider: 'cartesia', provider_deleted: true }),
+        );
+
+        const result = await deleteClonedVoice('c1', { apiUrl: '/api', authHeaders: {}, fetchImpl: fetchImpl as any });
+
+        expect(result).toEqual({ voice_id: 'c1', name: 'HuyK TH', minimax_deleted: null, provider_deleted: true });
     });
 
     it('ném lỗi với câu chữ của AI service (field `error`)', async () => {
