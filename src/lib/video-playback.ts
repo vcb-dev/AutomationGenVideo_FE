@@ -69,6 +69,44 @@ function buildEmbedSrc(platform: string, videoId: string, videoUrl: string): str
     }
 }
 
+const POST_HOST_RE = /^(?:[\w-]+\.)*(?:tiktok\.com|facebook\.com|fb\.watch|instagram\.com|youtube\.com|youtu\.be)$/i;
+
+/**
+ * Link nộp task là TRANG bài đăng (không phải file video) → cách nhúng để xem tại chỗ.
+ *  - `undefined`: không phải link bài đăng (file video R2, CDN…) → dùng thẻ <video>.
+ *  - `null`: là bài đăng nhưng nền tảng không cho nhúng (link rút gọn `share/r`, `vt.tiktok.com`…).
+ *
+ * TikTok dùng `player/v1`, trình phát nhúng chính thức: miễn phí, không tốn lượt TikHub như đường trung gian.
+ */
+export function postEmbedSrc(url: string): string | null | undefined {
+    let parsed: URL;
+    try {
+        parsed = new URL(url);
+    } catch {
+        return undefined;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (!POST_HOST_RE.test(host)) return undefined;
+
+    if (host.endsWith('tiktok.com')) {
+        const id = parsed.pathname.match(/\/video\/(\d+)/)?.[1];
+        return id ? `https://www.tiktok.com/player/v1/${id}` : null;
+    }
+    if (host.endsWith('facebook.com')) {
+        return /\/(?:reel|videos)\/|^\/watch/.test(parsed.pathname) ? buildEmbedSrc('facebook', '', url) : null;
+    }
+    if (host.endsWith('instagram.com')) {
+        const code = instagramShortcode('', url);
+        return code ? buildEmbedSrc('instagram', code, url) : null;
+    }
+    if (host.endsWith('youtube.com') || host === 'youtu.be') {
+        const id = parsed.searchParams.get('v')
+            || parsed.pathname.match(host === 'youtu.be' ? /^\/([\w-]+)/ : /\/(?:shorts|embed|live)\/([\w-]+)/)?.[1];
+        return id ? buildEmbedSrc('youtube', id, url) : null;
+    }
+    return null;
+}
+
 /**
  * @param apiBase gốc API của BE (scraperService đang dùng NEXT_PUBLIC_API_URL)
  * @param token   JWT của người dùng — BẮT BUỘC cho nền tảng phát qua trung gian.
