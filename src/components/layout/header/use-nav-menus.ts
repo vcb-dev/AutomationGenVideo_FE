@@ -20,19 +20,18 @@ import {
     TrendingUp,
     CalendarDays,
     Bookmark,
-    Languages,
     BookOpen,
     Zap,
     Radio,
-    FolderOpen,
     AudioLines,
-    Wand2,
     DownloadCloud,
     Sparkles,
     Boxes,
-    PackageCheck,
     Truck,
     Undo2,
+    ImagePlus,
+    Images,
+    Vote,
 } from "lucide-react";
 import { useSocialLang } from "@/contexts/SocialLanguageContext";
 import { NavMenu } from "./types";
@@ -40,9 +39,9 @@ import { NavMenu } from "./types";
 export function useNavMenus(
     isManagerOrAdmin: boolean,
     isManagement: boolean,
-    options?: { isAdmin?: boolean; isLeader?: boolean; isManager?: boolean },
+    options?: { isAdmin?: boolean; isLeader?: boolean; isManager?: boolean; isMediaLeaderOrAdmin?: boolean },
 ): NavMenu[] {
-    const { isAdmin, isLeader, isManager } = options ?? {};
+    const { isAdmin, isLeader, isManager, isMediaLeaderOrAdmin } = options ?? {};
     const { t } = useSocialLang();
     const n = t.nav;
     return useMemo<NavMenu[]>(
@@ -328,18 +327,20 @@ export function useNavMenus(
                             },
                         ],
                     },
-                    {
-                        section: n.secDiscover,
-                        color: "slate" as const,
-                        items: [
-                            {
-                                label: n.searchHub,
-                                href: "/dashboard/search-video",
-                                icon: Search,
-                                description: n.searchHubDesc,
-                            },
-                        ],
-                    },
+                    // Ẩn mục Tìm kiếm Video (Hub) với mọi vai trò theo yêu cầu. Section Khám phá
+                    // chỉ có mục này nên ẩn cả section, tránh tiêu đề trơ trọi không có item:
+                    // {
+                    //     section: n.secDiscover,
+                    //     color: "slate" as const,
+                    //     items: [
+                    //         {
+                    //             label: n.searchHub,
+                    //             href: "/dashboard/search-video",
+                    //             icon: Search,
+                    //             description: n.searchHubDesc,
+                    //         },
+                    //     ],
+                    // },
                     {
                         section: n.secCollections,
                         color: "violet" as const,
@@ -350,12 +351,13 @@ export function useNavMenus(
                                 icon: Bookmark,
                                 description: n.collectionsDesc,
                             },
-                            {
-                                label: n.translateContent,
-                                href: "/dashboard/content/generate?mode=translate-only",
-                                icon: Languages,
-                                description: n.translateContentDesc,
-                            },
+                            // Ẩn mục Dịch Content với mọi vai trò theo yêu cầu:
+                            // {
+                            //     label: n.translateContent,
+                            //     href: "/dashboard/content/generate?mode=translate-only",
+                            //     icon: Languages,
+                            //     description: n.translateContentDesc,
+                            // },
                         ],
                     },
                 ],
@@ -391,13 +393,13 @@ export function useNavMenus(
                                 label: n.teams,
                                 href: "/dashboard/task-auto/teams",
                                 icon: Users,
-                                description: n.teamsDesc,
+                                description: isManagerOrAdmin ? n.teamsManageDesc : n.teamsDesc,
                             },
                             {
-                                label: n.catalog,
-                                href: "/dashboard/task-auto/catalog",
-                                icon: FolderOpen,
-                                description: n.catalogDesc,
+                                label: n.sourceCatalog,
+                                href: "/dashboard/task-auto/catalog/sources",
+                                icon: Radio,
+                                description: n.sourceCatalogDesc,
                             },
                         ],
                     },
@@ -406,18 +408,12 @@ export function useNavMenus(
                         color: "violet",
                         items: [
                             {
-                                label: n.myCatalog,
-                                href: "/dashboard/task-auto/my-catalog",
-                                icon: User,
-                                description: n.myCatalogDesc,
-                            },
-                            {
                                 label: n.kpi,
                                 href: "/dashboard/task-auto/kpi",
                                 icon: BarChart3,
                                 description: n.kpiDesc,
                             },
-                            ...(isManagerOrAdmin ? [{
+                            ...(isManagerOrAdmin || isLeader ? [{
                                 label: n.taskSettings,
                                 href: "/dashboard/task-auto/settings",
                                 icon: Zap,
@@ -451,16 +447,6 @@ export function useNavMenus(
                                 icon: Boxes,
                                 description: n.equipmentStockDesc,
                             },
-                            // Nhật ký lộ thói quen mượn của từng người nên chỉ quản lý kho thấy.
-                            // BE cũng chặn bằng @Roles — đây chỉ là ẩn đầu mục cho đỡ vướng mắt.
-                            ...(isManagerOrAdmin || isLeader
-                                ? [{
-                                    label: n.equipmentBorrowLog,
-                                    href: "/dashboard/equipment/borrow-history",
-                                    icon: History,
-                                    description: n.equipmentBorrowLogDesc,
-                                }]
-                                : []),
                         ],
                     },
                     {
@@ -473,38 +459,50 @@ export function useNavMenus(
                                 icon: ClipboardList,
                                 description: n.equipmentNewRequestDesc,
                             },
-                        ],
-                    },
-                    {
-                        section: n.secEquipmentFlow,
-                        color: "violet" as const,
-                        items: [
                             {
-                                label: n.equipmentApprovals,
-                                href: "/dashboard/equipment/approvals",
-                                icon: CheckSquare,
-                                description: n.equipmentApprovalsDesc,
-                            },
-                            {
-                                label: n.equipmentPrepare,
-                                href: "/dashboard/equipment/prepare",
-                                icon: PackageCheck,
-                                description: n.equipmentPrepareDesc,
-                            },
-                            {
-                                label: n.equipmentHandover,
-                                href: "/dashboard/equipment/handover",
-                                icon: Truck,
-                                description: n.equipmentHandoverDesc,
-                            },
-                            {
-                                label: n.equipmentReturns,
-                                href: "/dashboard/equipment/returns",
-                                icon: Undo2,
-                                description: n.equipmentReturnsDesc,
+                                label: isMediaLeaderOrAdmin ? n.equipmentBorrowLog : "Lịch sử mượn & Phiếu của tôi",
+                                href: "/dashboard/equipment/borrow-history",
+                                icon: History,
+                                description: isMediaLeaderOrAdmin
+                                    ? n.equipmentBorrowLogDesc
+                                    : "Theo dõi tiến độ duyệt, lịch sử tạo phiếu và phiếu đang mượn của bạn",
                             },
                         ],
                     },
+                    ...(isMediaLeaderOrAdmin
+                        ? [{
+                            section: n.secEquipmentFlow,
+                            color: "violet" as const,
+                            items: [
+                                {
+                                    label: n.equipmentApprovals,
+                                    href: "/dashboard/equipment/approvals",
+                                    icon: CheckSquare,
+                                    description: n.equipmentApprovalsDesc,
+                                },
+                                {
+                                    label: n.equipmentHandover,
+                                    href: "/dashboard/equipment/handover",
+                                    icon: Truck,
+                                    description: n.equipmentHandoverDesc,
+                                },
+                                {
+                                    label: n.equipmentReturns,
+                                    href: "/dashboard/equipment/returns",
+                                    icon: Undo2,
+                                    description: n.equipmentReturnsDesc,
+                                },
+                                {
+                                    // Mắt xích duy nhất đưa máy trở lại Sẵn sàng. Thiếu đầu mục này thì
+                                    // máy trả về có vấn đề nằm lại bàn kiểm tra vĩnh viễn.
+                                    label: "Kiểm tra thiết bị",
+                                    href: "/dashboard/equipment/inspection",
+                                    icon: ClipboardList,
+                                    description: "Kết luận cho máy mới nhập và máy trả về có vấn đề",
+                                },
+                            ],
+                        }]
+                        : []),
                 ],
             },
             {
@@ -516,6 +514,10 @@ export function useNavMenus(
                     "/dashboard/ai/content-transform",
                     "/dashboard/tools/video-downloader",
                     "/dashboard/tools/lucky-spin",
+                    "/dashboard/tien-ich/id-photo",
+                    "/dashboard/tien-ich/product-image",
+                    "/dashboard/tools/class-vote",
+                    "/dashboard/class-vote",
                 ] as string[],
                 sections: [
                     {
@@ -540,11 +542,21 @@ export function useNavMenus(
                         section: n.secAiContent,
                         color: "indigo" as const,
                         items: [
+                            // Ẩn mục Chuyển đổi content với mọi vai trò theo yêu cầu (PR #173). Section
+                            // Nội dung AI vẫn giữ vì còn mục Tạo ảnh sản phẩm:
+                            // {
+                            //     label: n.contentTransform,
+                            //     href: "/dashboard/ai/content-transform",
+                            //     icon: Wand2,
+                            //     description: n.contentTransformDesc,
+                            // },
+                            // Mọi vai trò đều có quyền tools:product_image:use mặc định (người dùng
+                            // chốt 2026-09-29) — BE chỉ gắn JwtAuthGuard, không @Roles.
                             {
-                                label: n.contentTransform,
-                                href: "/dashboard/ai/content-transform",
-                                icon: Wand2,
-                                description: n.contentTransformDesc,
+                                label: n.productImage,
+                                href: "/dashboard/tien-ich/product-image",
+                                icon: Images,
+                                description: n.productImageDesc,
                             },
                         ],
                     },
@@ -570,14 +582,58 @@ export function useNavMenus(
                                 icon: Sparkles,
                                 description: n.luckySpinDesc,
                             },
+                            // Mọi vai trò đều vào được (xem lớp đã tham gia); nút tạo lớp chỉ hiện
+                            // với ADMIN/MANAGER/LEADER — khớp @Roles ở VoteClassController bên BE.
+                            {
+                                label: n.classVote,
+                                href: "/dashboard/tools/class-vote",
+                                icon: Vote,
+                                description: n.classVoteDesc,
+                            },
                         ],
                     },
+                    // Khớp @Roles ở IdPhotoController bên BE: LEADER/ADMIN dùng được cả luồng
+                    // tạo ảnh thẻ, còn MANAGER chỉ mở được /id-photo/history/team-summary nên
+                    // chỉ trỏ thẳng vào tab Thống kê (?tab=stats — 3 khu giờ là tab ngang trên
+                    // cùng 1 trang, không còn route riêng, xem page.tsx#activeTab). Ẩn cả section
+                    // nếu rỗng thay vì hiện tiêu đề section trơ trọi không có item nào bên dưới.
+                    ...(isLeader || isAdmin
+                        ? [
+                            {
+                                section: n.secHrTools,
+                                color: "violet" as const,
+                                items: [
+                                    {
+                                        label: n.idPhoto,
+                                        href: "/dashboard/tien-ich/id-photo",
+                                        icon: ImagePlus,
+                                        description: n.idPhotoDesc,
+                                    },
+                                ],
+                            },
+                        ]
+                        : isManager
+                            ? [
+                                {
+                                    section: n.secHrTools,
+                                    color: "violet" as const,
+                                    items: [
+                                        {
+                                            label: n.idPhotoStats,
+                                            href: "/dashboard/tien-ich/id-photo?tab=stats",
+                                            icon: BarChart3,
+                                            description: n.idPhotoStatsDesc,
+                                        },
+                                    ],
+                                },
+                            ]
+                            : []),
                 ],
             },
             {
-                id: "huong-dan-su-dung",
+                id: "user-guide",
                 label: n.userGuide,
-                activePathPrefixes: ["/dashboard/huong-dan"],
+                activePathPrefixes: ["/dashboard/user-guide"],
                 sections: [
                     {
                         section: n.secGuideTopics,
@@ -585,39 +641,45 @@ export function useNavMenus(
                         items: [
                             {
                                 label: n.menuTasks,
-                                href: "/dashboard/huong-dan/nhiem-vu",
+                                href: "/dashboard/user-guide/tasks",
                                 icon: ClipboardList,
                                 description: n.guideTasksDesc,
                             },
                             {
                                 label: n.menuSocial,
-                                href: "/dashboard/huong-dan/dang-bai-mxh",
+                                href: "/dashboard/user-guide/social-publishing",
                                 icon: Send,
-                                description: n.guideComingSoon,
+                                description: n.guideSocialDesc,
                             },
                             {
                                 label: n.menuDiscovery,
-                                href: "/dashboard/huong-dan/kham-pha-video",
+                                href: "/dashboard/user-guide/video-discovery",
                                 icon: Search,
-                                description: n.guideComingSoon,
+                                description: n.guideDiscoveryDesc,
+                            },
+                            {
+                                label: n.menuEquipment,
+                                href: "/dashboard/user-guide/equipment",
+                                icon: Zap,
+                                description: n.guideEquipmentDesc,
                             },
                             {
                                 label: n.menuUtilities,
-                                href: "/dashboard/huong-dan/tien-ich",
-                                icon: Zap,
-                                description: n.guideComingSoon,
+                                href: "/dashboard/user-guide/utilities",
+                                icon: Sparkles,
+                                description: n.guideUtilitiesDesc,
                             },
                             {
                                 label: "VCB Portal",
-                                href: "/dashboard/huong-dan/vcb-portal",
+                                href: "/dashboard/user-guide/vcb-portal",
                                 icon: LayoutGrid,
-                                description: n.guideComingSoon,
+                                description: n.guidePortalDesc,
                             },
                         ],
                     },
                 ],
             },
         ],
-        [isManagerOrAdmin, isManagement, isAdmin, isLeader, isManager, n],
+        [isManagerOrAdmin, isManagement, isAdmin, isLeader, isManager, isMediaLeaderOrAdmin, n],
     );
 }

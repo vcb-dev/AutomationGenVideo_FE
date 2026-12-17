@@ -1,15 +1,18 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { RefreshCw, CheckCircle, ChevronDown, ChevronUp, AlertTriangle, Clock } from 'lucide-react';
+import { RefreshCw, CheckCircle, ChevronDown, ChevronUp, AlertTriangle, Clock, ExternalLink, Music2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import toast from 'react-hot-toast';
+import { accountAvatarUrl } from '@/lib/social/account-avatar';
 import { useQueryClient } from '@tanstack/react-query';
 import { socialApi, SocialAccount, SocialPlatform } from '@/lib/api/social';
 import { useSocialAccounts, useInvalidateAccounts, SOCIAL_ACCOUNTS_KEY } from '@/hooks/useSocialAccounts';
 import { useAuthStore } from '@/store/auth-store';
 import { UserRole } from '@/types/auth';
 import { useSocialLang } from '@/contexts/SocialLanguageContext';
+import TikTokChannelStats from './components/TikTokChannelStats';
+import TikTokStatsModal from './components/TikTokStatsModal';
 
 // ─── Platform meta ─────────────────────────────────────────────────────────
 
@@ -20,7 +23,7 @@ const P_STATIC: Record<SocialPlatform, { label: string; color: string; icon: Rea
     icon: <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" /></svg>,
   },
   INSTAGRAM: {
-    label: 'Instagram Business',
+    label: 'Instagram',
     color: '#E1306C',
     icon: <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z" /></svg>,
   },
@@ -34,13 +37,22 @@ const P_STATIC: Record<SocialPlatform, { label: string; color: string; icon: Rea
     color: '#FF0000',
     icon: <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" /></svg>,
   },
+  TIKTOK: {
+    label: 'TikTok',
+    color: '#000000',
+    icon: (
+      <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current">
+        <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.298-.002.595.042.88.13V9.4a6.33 6.33 0 0 0-1-.08A6.34 6.34 0 0 0 3 15.66a6.34 6.34 0 0 0 10.82 4.49 6.31 6.31 0 0 0 1.96-4.49V8.65a8.28 8.28 0 0 0 3.81 1.48v-3.44z" />
+      </svg>
+    ),
+  },
 };
 
 const LETTER_COLORS = ['bg-slate-500', 'bg-slate-600', 'bg-gray-500', 'bg-zinc-500', 'bg-neutral-500', 'bg-stone-500', 'bg-slate-400', 'bg-gray-600', 'bg-zinc-600', 'bg-neutral-600'];
 const letterColor = (name: string) => LETTER_COLORS[name.charCodeAt(0) % LETTER_COLORS.length];
 
 type Tab = 'ALL' | SocialPlatform;
-const ALL_PLATFORMS: SocialPlatform[] = ['FACEBOOK', 'INSTAGRAM', 'THREADS', 'YOUTUBE'];
+const ALL_PLATFORMS: SocialPlatform[] = ['FACEBOOK', 'INSTAGRAM', 'THREADS', 'YOUTUBE', 'TIKTOK'];
 
 // ─── Component ─────────────────────────────────────────────────────────────
 
@@ -70,6 +82,9 @@ export default function ChannelsPage() {
   useEffect(() => {
     if (error) toast.error(t.failedToLoad);
   }, [error, t.failedToLoad]);
+
+  // Kênh TikTok đang mở cửa sổ số liệu video
+  const [statsAccount, setStatsAccount] = useState<SocialAccount | null>(null);
 
   const loadAccounts = useCallback(async () => {
     await invalidateAccounts();
@@ -166,7 +181,7 @@ export default function ChannelsPage() {
     const popup = window.open('', `oauth-${platform}`, 'width=620,height=720,left=200,top=80');
 
     try {
-      const { url } = await socialApi.oauth.getUrl(platform, igMode ? { igMode } : undefined);
+      const { url } = await socialApi.oauth.getUrl(platform, { ...(igMode ? { igMode } : {}), lang });
 
       if (!popup) {
         toast.error(tRef.current.popupBlocked);
@@ -407,8 +422,23 @@ export default function ChannelsPage() {
                         </button>
                       </div>
                     )}
+                    {/* TikTok: chỉ kết nối qua "Đăng nhập TikTok" (Login Kit / OAuth) */}
+                    {platform === 'TIKTOK' && (
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          onClick={() => handleConnect('TIKTOK')}
+                          disabled={connecting === 'TIKTOK'}
+                          title={t.tiktok.connectTitle}
+                          className="flex items-center gap-1.5 px-4 py-2 text-white text-sm font-semibold rounded-xl bg-black hover:bg-slate-800 transition-all shadow-sm hover:shadow-md active:scale-95 disabled:opacity-60"
+                        >
+                          {connecting === 'TIKTOK' ? <RefreshCw className="w-4 h-4 animate-spin" /> : meta.icon}
+                          {connecting === 'TIKTOK' ? t.connecting : t.tiktok.connectButton}
+                        </button>
+                      </div>
+                    )}
+
                     {/* Các platform khác: nút login */}
-                    {platform !== 'INSTAGRAM' && displayAccts.length === 0 && (
+                    {platform !== 'INSTAGRAM' && platform !== 'TIKTOK' && displayAccts.length === 0 && (
                       <div className="flex flex-col items-end gap-2">
                         <button
                           onClick={() => handleConnect(platform)}
@@ -421,7 +451,7 @@ export default function ChannelsPage() {
                         </button>
                       </div>
                     )}
-                    {platform !== 'INSTAGRAM' && displayAccts.length > 0 && (
+                    {platform !== 'INSTAGRAM' && platform !== 'TIKTOK' && displayAccts.length > 0 && (
                       <div className="flex flex-col items-end gap-2">
                         <button
                           onClick={() => handleConnect(platform)}
@@ -476,16 +506,25 @@ export default function ChannelsPage() {
                             className="flex items-center gap-4 px-5 py-5 rounded-2xl border border-slate-200 bg-white hover:shadow-sm transition-all w-full"
                           >
                             {account.avatar_url ? (
-                              <img
-                                src={account.avatar_url}
+                              <img loading="lazy"
+                                src={accountAvatarUrl(account.id)}
                                 alt={account.name}
+                                referrerPolicy="no-referrer"
                                 className="w-14 h-14 rounded-2xl object-cover flex-shrink-0 shadow-md border-2 border-white"
-                                onError={(e) => { e.currentTarget.style.display = 'none'; (e.currentTarget.nextSibling as HTMLElement)?.style.removeProperty('display'); }}
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                  const sibling = e.currentTarget.nextElementSibling as HTMLElement;
+                                  if (sibling) {
+                                    sibling.classList.remove('hidden');
+                                    sibling.style.display = 'flex';
+                                  }
+                                }}
                               />
                             ) : null}
                             <div className={`w-14 h-14 ${bgColor} rounded-2xl flex items-center justify-center text-white font-bold text-2xl flex-shrink-0 shadow-md ${account.avatar_url ? 'hidden' : ''}`}>
                               {account.name.charAt(0).toUpperCase()}
                             </div>
+
                             <div className="flex-1 min-w-0">
                               <p className="text-sm font-bold text-slate-900 truncate leading-snug">{account.name}</p>
                               {account.username && (
@@ -532,8 +571,137 @@ export default function ChannelsPage() {
                 )}
                 </AnimatePresence>
 
+                {/* ── TIKTOK: grid cards ── */}
+                {platform === 'TIKTOK' && displayAccts.length > 0 && (
+                  <div className="px-4 md:px-8 py-5">
+                    <div className="flex items-center justify-between mb-4">
+                      <p className="text-sm font-semibold text-slate-600">
+                        {t.tiktok.connectedList(displayAccts.length)}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        {/* Admin thấy kênh toàn công ty, leader thấy cả team — danh sách dài,
+                            mặc định chỉ hiện một hàng như Instagram/Facebook đang làm. */}
+                        {displayAccts.length > PAGES_PER_ROW && (
+                          <>
+                            <button
+                              onClick={() => setPagesExpanded(prev => ({ ...prev, tiktok: !prev['tiktok'] }))}
+                              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:text-black transition-colors"
+                            >
+                              {pagesExpanded['tiktok'] ? (
+                                <><ChevronUp className="w-3.5 h-3.5" /> {t.collapse}</>
+                              ) : (
+                                <><ChevronDown className="w-3.5 h-3.5" /> {t.showMoreAccounts(displayAccts.length - PAGES_PER_ROW)}</>
+                              )}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 w-full">
+                      {(pagesExpanded['tiktok'] ? displayAccts : displayAccts.slice(0, PAGES_PER_ROW)).map((account: SocialAccount) => {
+                        const extra = (account.extra_data as any) || {};
+                        const linkChannel = extra.link_channel || (account.username ? `https://www.tiktok.com/@${account.username}` : null);
+                        const bgColor = letterColor(account.name || 'TikTok');
+                        // Backend chỉ kèm quan hệ `user` khi người gọi là admin hoặc leader.
+                        const ownerName = (account as any).user?.full_name as string | undefined;
+
+                        return (
+                          <div
+                            key={account.id}
+                            className="flex flex-col justify-between p-4 rounded-2xl border border-slate-200 bg-white hover:shadow-md transition-all group"
+                          >
+                            <div>
+                              <div className="flex items-start justify-between gap-3 mb-3">
+                                <div className="flex items-center gap-3">
+                                  {account.avatar_url ? (
+                                    <img
+                                      loading="lazy"
+                                      src={accountAvatarUrl(account.id)}
+                                      alt={account.name}
+                                      referrerPolicy="no-referrer"
+                                      className="w-12 h-12 rounded-2xl object-cover flex-shrink-0 shadow-sm border border-slate-200"
+                                      onError={(e) => {
+                                        e.currentTarget.style.display = 'none';
+                                        const sibling = e.currentTarget.nextElementSibling as HTMLElement;
+                                        if (sibling) {
+                                          sibling.classList.remove('hidden');
+                                          sibling.style.display = 'flex';
+                                        }
+                                      }}
+                                    />
+                                  ) : null}
+                                  <div className={`w-12 h-12 ${bgColor} rounded-2xl flex items-center justify-center text-white font-bold text-lg flex-shrink-0 shadow-sm ${account.avatar_url ? 'hidden' : ''}`}>
+                                    <Music2 className="w-6 h-6" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-bold text-slate-900 truncate leading-snug">
+                                      {account.name}
+                                    </p>
+                                    {account.username && (
+                                      <p className="text-xs text-pink-600 font-semibold truncate">
+                                        @{account.username}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1">
+                                  <CheckCircle className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                                </div>
+                              </div>
+
+                              {/* Badges / Details */}
+                              <div className="space-y-1.5 mb-3">
+                                {/* Admin thấy kênh toàn công ty, leader thấy cả team — không ghi
+                                    tên chủ kênh thì nhìn một rừng kênh không biết của ai. */}
+                                {ownerName && account.user_id !== currentUser?.id && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full">
+                                    👤 {ownerName}
+                                  </span>
+                                )}
+                                {linkChannel && (
+                                  <a
+                                    href={linkChannel}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 hover:underline truncate"
+                                    title={linkChannel}
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
+                                    <span className="truncate">{linkChannel}</span>
+                                  </a>
+                                )}
+                              </div>
+
+                              {/* Số liệu kênh TikTok (video.list, user.info.stats) */}
+                              <div className="mb-3">
+                                <TikTokChannelStats account={account} onSynced={loadAccounts} onOpenVideos={setStatsAccount} />
+                              </div>
+                            </div>
+
+                            {/* Actions */}
+                            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                              <span className="text-[11px] text-slate-400 font-medium">{t.tiktok.cardSource}</span>
+                              {canRemove(account) && (
+                                <button
+                                  onClick={() => handleDisconnect(account)}
+                                  disabled={disconnecting === account.id}
+                                  className="font-semibold text-slate-400 hover:text-red-500 transition-colors"
+                                >
+                                  {disconnecting === account.id ? '...' : t.remove}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* ── FACEBOOK & CÁC PLATFORM KHÁC ── */}
-                {platform !== 'INSTAGRAM' && displayAccts.map((account: SocialAccount) => {
+                {platform !== 'INSTAGRAM' && platform !== 'TIKTOK' && displayAccts.map((account: SocialAccount) => {
                   const pages = accounts.filter((a) => a.parent_id === account.id && (a.extra_data as any)?.type === 'page');
                   const isCollapsed = collapsed[account.id];
                   const extra = account.extra_data as any;
@@ -545,21 +713,45 @@ export default function ChannelsPage() {
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-4 md:px-8 py-5">
                         <div className="flex items-center gap-4">
                           <div className="w-14 h-14 rounded-full bg-slate-100 overflow-hidden flex-shrink-0 border-2 border-slate-200">
-                            {account.avatar_url
-                              ? <img src={account.avatar_url} alt={account.name} className="w-full h-full object-cover" />
-                              : <span className="w-full h-full flex items-center justify-center text-slate-400 font-bold text-xl">{account.name.charAt(0)}</span>}
+                            {account.avatar_url ? (
+                              <img loading="lazy"
+                                src={accountAvatarUrl(account.id)}
+                                alt={account.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                  const sibling = e.currentTarget.nextElementSibling as HTMLElement;
+                                  if (sibling) {
+                                    sibling.classList.remove('hidden');
+                                    sibling.style.display = 'flex';
+                                  }
+                                }}
+                              />
+                            ) : null}
+                            <span className={`w-full h-full flex items-center justify-center text-slate-400 font-bold text-xl ${account.avatar_url ? 'hidden' : ''}`}>
+                              {account.name.charAt(0)}
+                            </span>
                           </div>
+
                           <div className="min-w-0">
-                          <p className="font-bold text-slate-900 text-base">{account.name}</p>
-                          <p className="text-sm text-blue-500 mt-0.5">
-                            {extra?.label || 'API Official'}
-                            {account.token_expires_at && (
-                              <span className="ml-3 text-amber-500 font-medium">
-                                {t.expiresOn(new Date(account.token_expires_at).toLocaleDateString(t.dateLocale))}
-                              </span>
-                            )}
-                          </p>
-                        </div>
+                            <p className="font-bold text-slate-900 text-base">{account.name}</p>
+                            <p className="text-sm text-blue-500 mt-0.5">
+                              {extra?.label || 'API Official'}
+                              {account.platform === 'YOUTUBE' ? (
+                                <span className="ml-3 text-emerald-600 font-medium">
+                                  {t.autoRenew}
+                                </span>
+                              ) : (
+                                account.token_expires_at && (
+                                  <span className="ml-3 text-amber-500 font-medium">
+                                    {t.expiresOn(new Date(account.token_expires_at).toLocaleDateString(t.dateLocale))}
+                                  </span>
+                                )
+                              )}
+                            </p>
+                          </div>
+
                         </div>
                         <div className="flex flex-wrap items-center gap-2 flex-shrink-0 self-start sm:self-auto">
                           {platform === 'FACEBOOK' && hasPages && (
@@ -617,25 +809,37 @@ export default function ChannelsPage() {
                                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 w-full">
                                   {(pagesExpanded[account.id] ? pages : pages.slice(0, PAGES_PER_ROW)).map((page) => {
                                     const bgColor = letterColor(page.name);
+                                    const cleanId = (page.extra_data as any)?.pageId || (page.platform_id?.startsWith('page_') ? page.platform_id.replace('page_', '') : null);
+                                    const directAvatar = cleanId ? `https://graph.facebook.com/${cleanId}/picture?type=large` : (page.avatar_url || accountAvatarUrl(page.id));
                                     return (
                                       <div
                                         key={page.id}
                                         className="flex items-center gap-4 px-5 py-5 rounded-2xl border border-slate-200 bg-white hover:shadow-sm transition-all w-full"
                                       >
-                                        {page.avatar_url ? (
-                                          <img
-                                            src={page.avatar_url}
+                                        {directAvatar ? (
+                                          <img loading="lazy"
+                                            src={directAvatar}
                                             alt={page.name}
+                                            referrerPolicy="no-referrer"
                                             className="w-14 h-14 rounded-2xl object-cover flex-shrink-0 shadow-md border-2 border-white"
                                             onError={(e) => {
+                                              if (page.avatar_url && e.currentTarget.src !== page.avatar_url) {
+                                                e.currentTarget.src = page.avatar_url;
+                                                return;
+                                              }
                                               e.currentTarget.style.display = 'none';
-                                              (e.currentTarget.nextSibling as HTMLElement)?.style.removeProperty('display');
+                                              const sibling = e.currentTarget.nextElementSibling as HTMLElement;
+                                              if (sibling) {
+                                                sibling.classList.remove('hidden');
+                                                sibling.style.display = 'flex';
+                                              }
                                             }}
                                           />
                                         ) : null}
-                                        <div className={`w-14 h-14 ${bgColor} rounded-2xl flex items-center justify-center text-white font-bold text-2xl flex-shrink-0 shadow-md ${page.avatar_url ? 'hidden' : ''}`}>
+                                        <div className={`w-14 h-14 ${bgColor} rounded-2xl flex items-center justify-center text-white font-bold text-2xl flex-shrink-0 shadow-md ${directAvatar ? 'hidden' : ''}`}>
                                           {page.name.charAt(0).toUpperCase()}
                                         </div>
+
                                         <div className="flex-1 min-w-0">
                                           <p className="text-sm font-bold text-slate-900 truncate leading-snug">{page.name}</p>
                                           <p className="text-xs text-slate-400 mt-1 truncate">ID: {page.username}</p>
@@ -672,6 +876,15 @@ export default function ChannelsPage() {
                   <div className="px-8 py-10 text-center text-slate-400">
                     {platform === 'INSTAGRAM'
                       ? t.igAutoNote
+                      : platform === 'TIKTOK'
+                      ? (
+                        <div className="max-w-md mx-auto space-y-3">
+                          <p className="text-slate-600 font-medium">{t.tiktok.emptyTitle}</p>
+                          <p className="text-xs text-slate-400 leading-relaxed">
+                            {t.tiktok.emptyHint}
+                          </p>
+                        </div>
+                      )
                       : t.noAccounts(meta.label, loginLabel)}
                   </div>
                 )}
@@ -680,6 +893,8 @@ export default function ChannelsPage() {
           })
         )}
       </div>
+
+      {statsAccount && <TikTokStatsModal account={statsAccount} onClose={() => setStatsAccount(null)} />}
     </div>
   );
 }

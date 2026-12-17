@@ -2,50 +2,52 @@
 
 import { RadialBarChart, RadialBar, ResponsiveContainer } from 'recharts'
 import { cn } from '@/lib/utils'
+import { TONE, kpiTone, type Tone } from './tokens'
 
-export function KpiProgress({ completed, total_target }: { completed: number; total_target: number }) {
+const STATUS_LABEL: Record<Tone, string> = {
+  success: 'Đã đạt mục tiêu',
+  brand: 'Đúng tiến độ',
+  warning: 'Cần tăng tốc',
+  danger: 'Đang chậm',
+  info: '', neutral: '', violet: '',
+}
+
+/** Vòng tiến độ KPI tháng + số đạt/mục tiêu + nhãn trạng thái bằng chữ (không chỉ dựa vào màu). */
+export function KpiProgress({ completed, total_target, unit = 'video' }: { completed: number; total_target: number; unit?: string }) {
   const pct = total_target > 0 ? Math.min(100, Math.round((completed / total_target) * 100)) : 0
-  const barColor = pct >= 100 ? '#10b981' : pct >= 70 ? '#6366f1' : pct >= 40 ? '#f59e0b' : '#f87171'
-  const textColor = pct >= 100 ? 'text-emerald-600' : pct >= 70 ? 'text-indigo-600' : pct >= 40 ? 'text-amber-500' : 'text-red-500'
-  const statusLabel = pct >= 100 ? '✓ Đạt mục tiêu!' : pct >= 70 ? 'Gần đạt' : pct >= 40 ? 'Đang tiến hành' : 'Cần cố gắng'
-
-  const data = [{ value: pct, fill: barColor }]
+  const tone = kpiTone(pct)
+  const t = TONE[tone]
+  const data = [{ value: pct, fill: t.hex }]
 
   return (
     <div className="flex items-center gap-5">
-      {/* Radial chart */}
-      <div className="relative w-24 h-24 shrink-0">
+      <div className="relative w-28 h-28 shrink-0" role="img" aria-label={`Đạt ${pct}% KPI tháng`}>
         <ResponsiveContainer width="100%" height="100%">
           <RadialBarChart
-            cx="50%"
-            cy="50%"
-            innerRadius="68%"
-            outerRadius="100%"
-            startAngle={90}
-            endAngle={-270}
-            data={data}
-            barSize={10}
+            cx="50%" cy="50%"
+            innerRadius="74%" outerRadius="100%"
+            startAngle={90} endAngle={-270}
+            data={data} barSize={10}
           >
-            <RadialBar
-              background={{ fill: '#f1f5f9' }}
-              dataKey="value"
-              cornerRadius={6}
-            />
+            <RadialBar background={{ fill: '#f1f5f9' }} dataKey="value" cornerRadius={6} />
           </RadialBarChart>
         </ResponsiveContainer>
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-          <span className={cn('text-lg font-extrabold leading-none', textColor)}>{pct}%</span>
+          <span className="text-2xl font-bold leading-none tabular-nums text-slate-900">{pct}%</span>
+          <span className="mt-1 text-[11px] text-slate-500">hoàn thành</span>
         </div>
       </div>
 
-      {/* Info */}
-      <div>
-        <p className="text-xs text-slate-400 mb-0.5">Tiến độ KPI</p>
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-3xl font-extrabold text-slate-900 leading-none">{completed}</span>
-          <span className="text-sm text-slate-400">/ {total_target} task</span>
-        </div>
-        <p className={cn('text-xs font-semibold mt-1.5', textColor)}>{statusLabel}</p>
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-slate-500">Đã duyệt / mục tiêu</p>
+        <p className="mt-1 flex items-baseline gap-1.5">
+          <span className="text-3xl font-bold leading-none tabular-nums text-slate-900">{completed.toLocaleString('vi-VN')}</span>
+          <span className="text-sm text-slate-500 tabular-nums">/ {total_target.toLocaleString('vi-VN')} {unit}</span>
+        </p>
+        <span className={cn('mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold', t.bg, t.text)}>
+          <span className={cn('h-1.5 w-1.5 rounded-full', t.dot)} aria-hidden />
+          {STATUS_LABEL[tone]}
+        </span>
       </div>
     </div>
   )

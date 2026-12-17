@@ -1,34 +1,59 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useScrollLock } from '@/hooks/useScrollLock'
 import toast from 'react-hot-toast'
 import { Loader2, XCircle, CheckCircle2, Play, ExternalLink } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { cn, isUploadedTaskVideoUrl } from '@/lib/utils'
 import { ConfirmDialog } from '@/components/task-auto/ConfirmDialog'
 import {
   getTask, approveTask, deleteTask, getSources, getTeamSources,
   getProduct, getContent, startTask,
-  updateTask, getProducts, getContents, getTeam, getApprovals,
+  updateTask, getContents, getTeam, getApprovals,
   getEditorProducts, getEditorContents, getTeamProducts, getTeamContents,
   getEditorSources,
+  searchOmsProducts, getOmsProductDetail,
 } from '@/lib/api/task-auto'
 import { SubmitModal, RejectModal } from './TaskModals'
 import { StatusTimeline } from './detail/StatusTimeline'
 import { TaskPanelHeader } from './detail/TaskPanelHeader'
 import { TaskPanelFooter } from './detail/TaskPanelFooter'
 import { TaskMetaStrip } from './detail/TaskMetaStrip'
+import { toVNDatetimeLocalInput } from '@/components/task-auto/helpers'
 import { ContentSection } from './detail/ContentSection'
+import { TaskContentPicker } from './detail/TaskContentPicker'
+import { VideoResultSection } from './detail/VideoResultSection'
 import { SourcesSection } from './detail/SourcesSection'
 import { ProductSection } from './detail/ProductSection'
 import { VideoPreviewOverlay } from './detail/VideoPreviewOverlay'
 import { TaskSchedulePostModal } from './detail/TaskSchedulePostModal'
 import { PublishedLinksSection } from './detail/PublishedLinksSection'
-import type { Source, TeamSource } from '@/types/task-auto'
+import { contentLineCode } from './detail/PublishedPostPicker'
+import type { Source, Task, TeamSource, OmsProductSummary } from '@/types/task-auto'
+import { useBackdropClose } from '@/hooks/useBackdropClose'
 
 type CatalogScope = 'personal' | 'global' | 'team'
 type SourceScope = CatalogScope | 'all'
+
+// "Số lần được làm" (BE trả qua _count.tasks) — hiện căn phải mỗi dòng dropdown chọn content.
+function contentTaskMeta(c: any): ReactNode {
+  const n = c?._count?.tasks
+  if (typeof n !== 'number') return undefined
+  return n === 0
+    ? <span className="text-emerald-600">Chưa làm</span>
+    : <>Đã làm {n} lần</>
+}
+
+// Dòng task đã có trong cache các danh sách (bảng, kanban, lưới video…) — đủ cho header trong lúc
+// chờ GET /tasks/:id, nhưng thiếu content/SP/nguồn đầy đủ nên phần thân vẫn phải chờ.
+function findTaskInLists(qc: QueryClient, taskId: string): Task | undefined {
+  for (const [, page] of qc.getQueriesData<{ data?: Task[] }>({ queryKey: ['task-auto', 'tasks'] })) {
+    const hit = Array.isArray(page?.data) ? page.data.find(t => t.id === taskId) : undefined
+    if (hit) return hit
+  }
+  return undefined
+}
 
 function ScopeSwitch({ value, onChange, hasTeam, includeAll = false }: {
   value: CatalogScope | SourceScope
@@ -69,9 +94,12 @@ interface Props {
   onClose: () => void
   userRoles: string[]
   currentUserId?: string
+  /** Nút "Nhân bản" ở header — trang cha đóng panel rồi mở modal tạo task điền sẵn từ task này */
+  onDuplicate?: (task: Task) => void
+  hidePublishedLinks?: boolean
 }
 
-export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: Props) {
+export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId, onDuplicate, hidePublishedLinks }: Props) {
   useScrollLock()
   const qc = useQueryClient()
   const [showSubmit, setShowSubmit]         = useState(false)
@@ -85,6 +113,7 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
   // (backdrop, Esc, nút Đóng) mất trắng thay đổi mà không hỏi lại.
   const [contentDirty, setContentDirty]     = useState(false)
   const [showCloseConfirm, setShowCloseConfirm] = useState(false)
+  const [changingContent, setChangingContent] = useState(false)
   const [editForm, setEditForm] = useState({
     product_id: '',
     content_id: '',
@@ -93,12 +122,19 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
     source_workshop_id: '',
     source_huyk_id: '',
     assignee_id: '',
+    deadline: '',
+    is_ai_video: false,
   })
   const [productSearch, setProductSearch] = useState('')
   const [contentSearch, setContentSearch] = useState('')
   const [productScope, setProductScope] = useState<'personal' | 'global' | 'team'>('global')
   const [contentScope, setContentScope] = useState<'personal' | 'global' | 'team'>('global')
   const [sourceScope, setSourceScope] = useState<SourceScope>('all')
+  // Sản phẩm chọn "Kho tổng" giờ đọc trực tiếp từ OMS — cần resolve oms_product_id/oms_variant_id
+  // lúc chọn (xem allProductItems + onChange của ProductSection ở dưới), BE tự materialize vào
+  // kho cá nhân editor được giao khi lưu.
+  const [omsSelection, setOmsSelection] = useState<{ oms_product_id: string; oms_variant_id: string } | null>(null)
+  const [resolvingOmsVariant, setResolvingOmsVariant] = useState(false)
 
   // Esc đóng panel — nhưng nếu đang có modal con (nộp/từ chối/preview/lên lịch/xác nhận xoá)
   // hoặc đang sửa, chỉ đóng lớp đó trước (giống hành vi đã có ở VideoPreviewOverlay).
@@ -106,13 +142,17 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
       if (e.key !== 'Escape' || hasChildOverlay) return
+      if (e.defaultPrevented || document.querySelector('[data-dark-modal]')) return
       if (editMode) { setEditMode(false); setProductSearch(''); setContentSearch(''); return }
+      if (changingContent) { setChangingContent(false); return }
       requestClose()
     }
     document.addEventListener('keydown', handleKey)
     return () => document.removeEventListener('keydown', handleKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasChildOverlay, editMode, contentDirty, onClose])
+  }, [hasChildOverlay, editMode, changingContent, contentDirty, onClose])
+
+  useEffect(() => { setChangingContent(false) }, [taskId])
 
   // Nội dung content sửa tay chưa lưu (dirty) sẽ mất nếu đóng panel — hỏi lại thay vì đóng thẳng.
   function requestClose() {
@@ -120,12 +160,21 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
     onClose()
   }
 
-  const { data: task, isLoading } = useQuery({
+  // Bấm vùng tối quanh panel = đóng. Handler phải nằm ở lớp z-[1002] bên dưới chứ không phải
+  // ở backdrop z-[1001], vì lớp z-[1002] cũng inset-0 nên đã phủ kín backdrop, nuốt hết click.
+  const backdrop = useBackdropClose(requestClose)
+
+  const { data: task, isLoading, isPlaceholderData } = useQuery({
     queryKey: ['task-auto', 'task', taskId],
     queryFn: () => getTask(taskId),
     enabled: !!taskId,
     refetchOnWindowFocus: true,
+    placeholderData: () => findTaskInLists(qc, taskId),
   })
+  const loadingDetail = isLoading || isPlaceholderData
+  // Task Auto = hệ thống chia theo KPI tuyến A4: tạo ra chỉ gắn SP kho team, editor tự chọn content.
+  // Ở chế độ sửa chỉ đổi được content — SP/nguồn giữ nguyên (BE chặn).
+  const isAutoTask = task?.task_type === 'AUTO'
 
   // ✅ Chỉ query full content khi có content_id toàn cục (endpoint /task-auto/contents/:id
   // chỉ tìm trong bảng content global). editor_content/team_content đã được include sẵn trong
@@ -176,14 +225,17 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
         source_workshop_id:  task.source_workshop_id  ?? '',
         source_huyk_id:      task.source_huyk_id      ?? '',
         assignee_id:         task.assignee_id         ?? '',
+        deadline:            toVNDatetimeLocalInput(task.deadline),
+        is_ai_video:         !!task.is_ai_video,
       })
+      setOmsSelection(null)
     }
   }, [task?.id, editMode])
 
-  const { data: editProductsData, isLoading: loadingEditProducts } = useQuery({
-    queryKey: ['task-auto', 'detail-products', productSearch],
-    queryFn: () => getProducts({ search: productSearch || undefined, limit: 50 }),
-    enabled: editMode,
+  const { data: editOmsProductsData, isLoading: loadingEditOmsProducts } = useQuery({
+    queryKey: ['task-auto', 'detail-products-oms', productSearch],
+    queryFn: () => searchOmsProducts({ q: productSearch || undefined, page: 1, page_size: 50 }),
+    enabled: editMode && productScope === 'global',
   })
 
   const { data: editEditorProductsData, isLoading: loadingEditEditorProducts } = useQuery({
@@ -260,8 +312,12 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
 
   const allProductItems = useMemo(() => {
     if (productScope === 'global') {
-      return (editProductsData?.data ?? []).map(p => ({
-        value: `global:${p.id}`, label: p.name, sublabel: p.sku ?? undefined,
+      // Kho tổng giờ là OMS — value dùng prefix "oms:" riêng để onChange biết cần resolve
+      // variant (getOmsProductDetail) trước khi cho phép lưu, xem onChange bên dưới.
+      return (editOmsProductsData?.data ?? []).map((p: OmsProductSummary) => ({
+        value: `oms:${p.id}`,
+        label: p.name,
+        sublabel: p.default_sku + (p.variant_count > 1 ? ` (+${p.variant_count - 1} biến thể khác)` : ''),
       }))
     }
     if (productScope === 'personal') {
@@ -282,17 +338,19 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
         label: p.name ?? p.source_editor_product?.name ?? '—',
         sublabel: (p.sku ?? p.source_editor_product?.sku) ?? undefined,
       }))
-  }, [editProductsData, editEditorProductsData, editTeamProductsData, productSearch, productScope])
+  }, [editOmsProductsData, editEditorProductsData, editTeamProductsData, productSearch, productScope])
 
   const allContentItems = useMemo(() => {
     if (contentScope === 'global') {
       return (editContentsData?.data ?? []).map(c => ({
         value: `global:${c.id}`, label: c.title || c.id, sublabel: c.code ?? undefined,
+        meta: contentTaskMeta(c),
       }))
     }
     if (contentScope === 'personal') {
       return (editEditorContentsData?.data ?? []).map(c => ({
         value: `editor:${c.id}`, label: c.title || c.id, sublabel: c.code ?? undefined,
+        meta: contentTaskMeta(c),
       }))
     }
     // team
@@ -307,11 +365,14 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
         value: `team:${c.id}`,
         label: c.title ?? c.source_editor_content?.title ?? c.id,
         sublabel: c.code ?? c.source_editor_content?.code ?? undefined,
+        meta: contentTaskMeta(c),
       }))
   }, [editContentsData, editEditorContentsData, editTeamContentsData, contentSearch, contentScope])
 
   const loadingAllProducts =
-    productScope === 'personal' ? loadingEditEditorProducts : loadingEditProducts
+    productScope === 'personal' ? loadingEditEditorProducts
+    : productScope === 'global' ? (loadingEditOmsProducts || resolvingOmsVariant)
+    : false
   const loadingAllContents =
     contentScope === 'personal' ? loadingEditEditorContents : loadingEditContents
 
@@ -348,17 +409,40 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
       const [contentSource, rawContentId] = editForm.content_id.includes(':')
         ? editForm.content_id.split(':', 2)
         : ['', editForm.content_id]
-      return updateTask(taskId, {
-        product_id:        productSource === 'global' ? rawProductId || null : null,
-        editor_product_id: productSource === 'editor' ? rawProductId || null : null,
-        team_product_id:   productSource === 'team'   ? rawProductId || null : null,
+      const contentFields = {
         content_id:        contentSource === 'global' ? rawContentId || null : null,
         editor_content_id: contentSource === 'editor' ? rawContentId || null : null,
         team_content_id:   contentSource === 'team'   ? rawContentId || null : null,
+      }
+      // Task Auto: BE chỉ cho đổi content — không được gửi field SP/nguồn (kể cả null cũng bị chặn).
+      if (isAutoTask) {
+        return updateTask(taskId, {
+          ...contentFields,
+          deadline: editForm.deadline || undefined,
+          is_ai_video: editForm.is_ai_video,
+          ...(canAssign && task?.status === 'PENDING' && {
+            assignee_id: editForm.assignee_id || null,
+          }),
+        } as any)
+      }
+      return updateTask(taskId, {
+        // "oms" (kho tổng/OMS): không có Product local — gửi oms_product_id/oms_variant_id,
+        // BE tự materialize vào kho cá nhân editor được giao (đã resolve lúc chọn, xem onChange
+        // của ProductSection bên dưới). product_id/editor_product_id/team_product_id để null.
+        product_id:        productSource === 'global' ? rawProductId || null : null,
+        editor_product_id: productSource === 'editor' ? rawProductId || null : null,
+        team_product_id:   productSource === 'team'   ? rawProductId || null : null,
+        ...(productSource === 'oms' && omsSelection ? {
+          oms_product_id: omsSelection.oms_product_id,
+          oms_variant_id: omsSelection.oms_variant_id,
+        } : {}),
+        ...contentFields,
         source_outro_id:    editForm.source_outro_id    || null,
         source_extra_id:    editForm.source_collected_id || null,
         source_workshop_id: editForm.source_workshop_id || null,
         source_huyk_id:     editForm.source_huyk_id     || null,
+        deadline:           editForm.deadline || undefined,
+        is_ai_video:        editForm.is_ai_video,
         ...(canAssign && task?.status === 'PENDING' && {
           assignee_id: editForm.assignee_id || null,
         }),
@@ -373,11 +457,74 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
     onError: (err: any) => toast.error(err?.response?.data?.message ?? 'Không thể cập nhật task'),
   })
 
-  const isAssignee       = task?.assignee_id === currentUserId
-  const canApproveReject = userRoles.some(r => ['ADMIN', 'MANAGER', 'LEADER'].includes(r))
-  const canDelete        = userRoles.some(r => ['ADMIN', 'MANAGER', 'LEADER'].includes(r))
-  const canAssign        = userRoles.some(r => ['ADMIN', 'MANAGER', 'LEADER'].includes(r))
+  // Chọn sản phẩm "Kho tổng" (OMS): value là 'oms:<omsProductId>' — cần gọi chi tiết OMS để lấy
+  // đúng biến thể (dùng variant khớp default_sku) trước khi cho phép lưu (xem updateMut ở trên).
+  async function handleProductChange(v: string) {
+    if (!v.startsWith('oms:')) {
+      setOmsSelection(null)
+      setEditForm(f => ({ ...f, product_id: v }))
+      return
+    }
+    const omsProductId = v.slice('oms:'.length)
+    const summary = (editOmsProductsData?.data ?? []).find(p => p.id === omsProductId)
+    setResolvingOmsVariant(true)
+    try {
+      const detail = await getOmsProductDetail(omsProductId)
+      const variant = detail.variants.find(vr => vr.sku === summary?.default_sku) ?? detail.variants[0]
+      if (!variant) { toast.error('Sản phẩm OMS này không có biến thể nào'); return }
+      setOmsSelection({ oms_product_id: detail.id, oms_variant_id: variant.id })
+      setEditForm(f => ({ ...f, product_id: v }))
+    } catch {
+      toast.error('Không thể lấy chi tiết sản phẩm từ OMS')
+    } finally {
+      setResolvingOmsVariant(false)
+    }
+  }
+
+  const isAssignee        = task?.assignee_id === currentUserId
+  const isPrivilegedRole  = userRoles.some(r => ['ADMIN', 'MANAGER', 'LEADER'].includes(r))
+  const canApproveReject  = isPrivilegedRole
+  // Thành viên thường không được tự xoá task do leader giao tay (assigned_by_id khác assignee_id);
+  // task hệ thống tự động chia (run_id != null) chỉ xoá được khi leader bật cho cả team lẫn người đó
+  // và task chưa nộp/chưa duyệt. BE (tasks.service.ts remove()) enforce lại, đây chỉ là gate hiển
+  // thị nút cho đúng UX.
+  const autoTaskDeletable =
+    !!task?.team?.auto_task_delete_enabled &&
+    !!task.assignee?.team_memberships?.some(m => m.team_id === task.team_id && m.auto_task_delete_enabled) &&
+    task.status !== 'SUBMITTED' && task.status !== 'APPROVED'
+  const isLockedForMember =
+    !isPrivilegedRole &&
+    ((!!task?.run_id && !autoTaskDeletable) || (!!task?.assigned_by_id && task.assigned_by_id !== task.assignee_id))
+  const canDelete         = (isAssignee && !isLockedForMember) || isPrivilegedRole
+  const canAssign         = isPrivilegedRole
   const canStart         = task?.status === 'ASSIGNED' && isAssignee
+
+  const hasContent = !!(task?.content_id || task?.editor_content_id || task?.team_content_id)
+  const canPickContent = isAssignee || isPrivilegedRole
+  const showContentPicker = !!task && canPickContent && !editMode && ((isAutoTask && !hasContent) || changingContent)
+  const canChangeContent = canPickContent && !editMode && (hasContent || !isAutoTask)
+    && task?.status !== 'SUBMITTED' && task?.status !== 'APPROVED'
+  const needsContent = isAutoTask && !hasContent
+  const contentPickerRef = useRef<HTMLDivElement>(null)
+  const [pickerAttention, setPickerAttention] = useState(false)
+
+  useEffect(() => {
+    if (!pickerAttention) return
+    const timer = setTimeout(() => setPickerAttention(false), 1600)
+    return () => clearTimeout(timer)
+  }, [pickerAttention])
+
+  function requireContent(action: string) {
+    toast.error(`Chọn content cho task trước khi ${action}`)
+    const el = contentPickerRef.current
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.querySelector<HTMLInputElement>('input[type="text"], input:not([type]), input[type="search"]')?.focus({ preventScroll: true })
+    setPickerAttention(true)
+  }
+  const isAdminOrManager = userRoles.some(r => r === 'ADMIN' || r === 'MANAGER')
+  const contentOwnerId = isAssignee || !isAdminOrManager || !task?.assignee_id ? currentUserId : task.assignee_id
+  const contentOwnerName = contentOwnerId && contentOwnerId !== currentUserId ? task?.assignee?.full_name : undefined
 
   const assignEnabled = editMode && canAssign && task?.status === 'PENDING'
   const { data: taskTeam, isLoading: loadingTaskTeam } = useQuery({
@@ -406,7 +553,7 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
       qc.invalidateQueries({ queryKey: ['task-auto', 'tasks'] })
       qc.invalidateQueries({ queryKey: ['task-auto', 'task', taskId] })
     },
-    onError: () => toast.error('Thao tác thất bại'),
+    onError: (err: any) => toast.error(err?.response?.data?.message ?? 'Thao tác thất bại'),
   })
   const approveMut = useMutation({
     mutationFn: () => approveTask(taskId),
@@ -543,25 +690,70 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
   const primaryImage = rp_imageUrl ?? rp_imageUrls[0] ?? null
   const extraImages  = rp_imageUrls.filter(u => u !== primaryImage).slice(0, 3)
 
-  const isDriveUrl   = task?.result_url?.includes('drive.google.com')
+  const isStoredVideo   = isUploadedTaskVideoUrl(task?.result_url)
   const isLegacyPath = task?.result_url?.startsWith('/task-auto/tasks/')
-  const canSchedulePost = task?.status === 'APPROVED' && !!isDriveUrl && (isAssignee || canApproveReject)
+  // Task đã nộp (có video trên kho) — chiếm chỗ cột phải (360px, vốn là ProductSection) để video hiện
+  // đủ lớn thay vì chỉ 280px như trước; ProductSection khi đó dời xuống dưới cùng cột trái.
+  const hasSubmittedVideo = !!task?.result_url && isStoredVideo
+  // Lên lịch được từ khi SUBMITTED (chỉ cần video đã lên kho); REJECTED bị loại vì video đã bị xoá.
+  const canSchedulePost = (task?.status === 'SUBMITTED' || task?.status === 'APPROVED') && !!isStoredVideo && (isAssignee || canApproveReject)
+
+  // Dùng ở cả 2 vị trí: cột phải bình thường, hoặc dời xuống cuối cột trái khi video chiếm cột phải.
+  const productSectionEl = (
+    <ProductSection
+      editMode={editMode && !isAutoTask}
+      edit={{
+        productId: editForm.product_id,
+        onChange: handleProductChange,
+        items: allProductItems,
+        searchValue: productSearch,
+        onSearchChange: setProductSearch,
+        loading: loadingAllProducts,
+        currentProductId: currentProductPrefixedId || undefined,
+        currentProductName: productName,
+        filterSlot: (
+          <ScopeSwitch
+            value={productScope}
+            onChange={s => { setProductScope(s); setEditForm(f => ({ ...f, product_id: '' })); setOmsSelection(null) }}
+            hasTeam={!!task?.team_id}
+          />
+        ),
+      }}
+      view={{
+        hasProduct: !!(
+          task?.product ||
+          task?.editor_product ||
+          task?.team_product ||
+          task?.product_id ||
+          task?.editor_product_id ||
+          task?.team_product_id
+        ),
+        fullProduct: mergedProduct,
+        productName,
+        productSku,
+        primaryImage,
+        extraImages,
+      }}
+    />
+  )
 
   return (
     <>
-      <div className="fixed inset-0 z-[1001] bg-black/50 backdrop-blur-sm" onClick={requestClose} />
+      <div className="fixed inset-0 z-[1001] bg-black/50 backdrop-blur-sm" />
 
-      <div className="fixed inset-0 z-[1002] flex items-center justify-center p-4 sm:p-6">
+      <div className="fixed inset-0 z-[1002] flex items-center justify-center p-4 sm:p-6" {...backdrop}>
         <div className="relative w-full max-w-6xl max-h-[95vh] bg-gray-50 rounded-2xl shadow-2xl flex flex-col overflow-hidden ring-1 ring-black/8">
 
           <TaskPanelHeader
             task={task}
             editMode={editMode}
+            loading={isPlaceholderData}
             contentTitle={contentTitle}
             contentCode={contentCode}
             productName={productName}
             productSku={productSku}
-            onToggleEdit={() => setEditMode(v => !v)}
+            onToggleEdit={() => { setChangingContent(false); setEditMode(v => !v) }}
+            onDuplicate={task && onDuplicate ? () => onDuplicate(task) : undefined}
             onClose={requestClose}
           />
 
@@ -577,7 +769,7 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
                   </div>
                   <div>
                     <p className="text-xs font-bold text-emerald-800 leading-none mb-1.5">Kết quả đã nộp</p>
-                    {isDriveUrl ? (
+                    {isStoredVideo ? (
                       <button
                         onClick={() => setShowVideoPreview(true)}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900 underline underline-offset-2 whitespace-nowrap transition-colors"
@@ -593,7 +785,7 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
                       </a>
                     )}
                   </div>
-                  {(isDriveUrl || isLegacyPath) && task.status === 'SUBMITTED' && (
+                  {(isStoredVideo || isLegacyPath) && task.status === 'SUBMITTED' && (
                     <span className="text-[10px] bg-amber-100 text-amber-700 font-bold px-2 py-1 rounded-full whitespace-nowrap">
                       Chờ duyệt
                     </span>
@@ -604,7 +796,7 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
           )}
 
           <div className="flex-1 overflow-y-auto">
-            {isLoading ? (
+            {loadingDetail ? (
               <div className="flex items-center justify-center h-64">
                 <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
               </div>
@@ -629,8 +821,27 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4">
 
-                    {/* LEFT: Content + Sources */}
+                    {/* LEFT: Content + Sources (+ Product dời xuống đây khi video chiếm cột phải) */}
                     <div className="flex flex-col gap-4">
+                      {showContentPicker && contentOwnerId ? (
+                        <div
+                          ref={contentPickerRef}
+                          className={cn(
+                            'rounded-2xl transition-shadow duration-300 motion-reduce:transition-none',
+                            pickerAttention && 'ring-2 ring-amber-400 ring-offset-2 ring-offset-gray-50',
+                          )}
+                        >
+                          <TaskContentPicker
+                            task={task}
+                            ownerId={contentOwnerId}
+                            ownerName={contentOwnerName}
+                            currentKey={hasContent ? currentContentPrefixedId : undefined}
+                            onCancel={changingContent ? () => setChangingContent(false) : undefined}
+                            onAssigned={() => setChangingContent(false)}
+                            onDirtyChange={setContentDirty}
+                          />
+                        </div>
+                      ) : (
                       <ContentSection
                         editMode={editMode}
                         edit={{
@@ -649,8 +860,14 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
                               hasTeam={!!task?.team_id}
                             />
                           ),
+                          hint: isAutoTask
+                            ? 'Task tự động chỉ đổi được content — sản phẩm và nguồn do hệ thống gắn theo kho team.'
+                            : undefined,
                         }}
                         view={{
+                          emptyTitle: isAutoTask ? (
+                            <span className="text-gray-400 font-normal italic">Chưa chọn content — người được giao sẽ chọn</span>
+                          ) : undefined,
                           contentTitle,
                           contentMarket,
                           contentLine,
@@ -671,10 +888,12 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
                         editorMarket={task.team?.market ?? null}
                         sourceTranslations={fullContent?.translations}
                         onDirtyChange={setContentDirty}
+                        onChangeContent={canChangeContent ? () => setChangingContent(true) : undefined}
                       />
+                      )}
 
                       <SourcesSection
-                        editMode={editMode}
+                        editMode={editMode && !isAutoTask}
                         task={task}
                         //productSources={productSources}
                         edit={{
@@ -708,44 +927,17 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
                           )
                         }}
                       />
+
+                      {hasSubmittedVideo && productSectionEl}
                     </div>
 
-                    {/* RIGHT: Product */}
-                    <ProductSection
-                      editMode={editMode}
-                      edit={{
-                        productId: editForm.product_id,
-                        onChange: v => setEditForm(f => ({ ...f, product_id: v })),
-                        items: allProductItems,
-                        searchValue: productSearch,
-                        onSearchChange: setProductSearch,
-                        loading: loadingAllProducts,
-                        currentProductId: currentProductPrefixedId || undefined,
-                        currentProductName: productName,
-                        filterSlot: (
-                          <ScopeSwitch
-                            value={productScope}
-                            onChange={s => { setProductScope(s); setEditForm(f => ({ ...f, product_id: '' })) }}
-                            hasTeam={!!task?.team_id}
-                          />
-                        ),
-                      }}
-                      view={{
-                        hasProduct: !!(
-                          task?.product ||
-                          task?.editor_product ||
-                          task?.team_product ||
-                          task?.product_id ||
-                          task?.editor_product_id ||
-                          task?.team_product_id
-                        ),
-                        fullProduct: mergedProduct,
-                        productName,
-                        productSku,
-                        primaryImage,
-                        extraImages,
-                      }}
-                    />
+                    {/* RIGHT: Video (khi đã nộp) — chiếm chỗ Product để hiện lớn hơn; ngược lại giữ Product ở đây như cũ */}
+                    {hasSubmittedVideo ? (
+                      <VideoResultSection
+                        resultUrl={task.result_url!}
+                        onExpand={() => setShowVideoPreview(true)}
+                      />
+                    ) : productSectionEl}
                   </div>
 
                   <TaskMetaStrip
@@ -756,13 +948,37 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
                       options: editorUsers ?? [],
                       loading: loadingEditorUsers,
                     } : undefined}
+                    deadlineEdit={editMode ? {
+                      value: editForm.deadline,
+                      onChange: v => setEditForm(f => ({ ...f, deadline: v })),
+                    } : undefined}
+                    aiEdit={editMode ? {
+                      value: editForm.is_ai_video,
+                      onChange: v => setEditForm(f => ({ ...f, is_ai_video: v })),
+                    } : undefined}
                   />
 
-                  {task.status === 'APPROVED' && (
+                  {task.status === 'APPROVED' && !hidePublishedLinks && (
                     <PublishedLinksSection
                       taskId={task.id}
                       publishedLinks={task.published_links}
                       canEdit={isAssignee || canApproveReject}
+                      taskTitle={
+                        task.content?.title ??
+                        task.team_content?.title ??
+                        task.editor_content?.title ??
+                        task.content?.source_team_content?.title ??
+                        null
+                      }
+                      anchorDate={task.submitted_at ?? task.reviewed_at ?? task.deadline}
+                      owner={task.assignee ? { id: task.assignee.id, name: task.assignee.full_name } : null}
+                      team={task.team ? { id: task.team.id, name: task.team.name } : null}
+                      contentLine={contentLineCode(
+                        task.content_line,
+                        task.content?.content_line,
+                        task.team_content?.content_line,
+                        task.editor_content?.content_line,
+                      )}
                     />
                   )}
                 </div>
@@ -774,6 +990,7 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
             <TaskPanelFooter
               task={task}
               editMode={editMode}
+              loading={isPlaceholderData}
               isAssignee={isAssignee}
               canApproveReject={canApproveReject}
               canDelete={canDelete}
@@ -786,12 +1003,12 @@ export function TaskDetailPanel({ taskId, onClose, userRoles, currentUserId }: P
               onClose={requestClose}
               onCancelEdit={() => { setEditMode(false); setProductSearch(''); setContentSearch('') }}
               onSaveEdit={() => updateMut.mutate()}
-              onStart={() => startMut.mutate()}
-              onSubmit={() => setShowSubmit(true)}
+              onStart={() => (needsContent ? requireContent('bắt đầu làm') : startMut.mutate())}
+              onSubmit={() => (needsContent ? requireContent('nộp') : setShowSubmit(true))}
               onApprove={() => approveMut.mutate()}
               onReject={() => setShowReject(true)}
               onDelete={() => setShowDeleteConfirm(true)}
-              onResubmit={() => setShowResubmit(true)}
+              onResubmit={() => (needsContent ? requireContent('nộp lại') : setShowResubmit(true))}
               onSchedulePost={() => setShowSchedule(true)}
             />
           )}

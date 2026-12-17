@@ -7,13 +7,16 @@ import { useScrollLock } from '@/hooks/useScrollLock'
 import {
   FileText, X, Trash2, Mic, AlignLeft, Clapperboard,
   ExternalLink, Edit2, SendHorizontal, Globe,
-  User, Calendar, Tag, Languages, Loader2, Check, Plus, Gauge, Sparkles,
+  User, Calendar, Tag, Languages, Loader2, Check, Plus, Gauge, Sparkles, ClipboardList, Trophy, Video,
 } from 'lucide-react'
+import { ContentWinProofLink } from './ContentWinProofLink'
+import { isVideoLink } from './ContentSourcePicker'
 import { cn, drivePreviewUrl } from '@/lib/utils'
 import { CustomSelect } from './DarkInput'
 import { getContentTranslations, upsertContentTranslation, deleteContentTranslation, aiTranslateContent } from '@/lib/api/task-auto'
 import { PaastScoreModal } from './PaastScoreModal'
 import type { PaastAnalysisHistory } from '@/lib/api/paast-analyzer'
+import { useBackdropClose } from '@/hooks/useBackdropClose'
 
 const PAAST_MIN_LENGTH = 100
 
@@ -141,7 +144,7 @@ function ContentLanguagePanel({
                 : 'bg-gray-50 border-gray-100 text-gray-300 cursor-not-allowed',
             )}
           >
-            <Gauge className="w-3.5 h-3.5" /> Chấm điểm content
+            <Gauge className="w-3.5 h-3.5" /> Chấm điểm nội dung
           </button>
 
           {!isOriginal && canEdit && (
@@ -224,11 +227,17 @@ export interface ContentViewItem {
   script?: string | null
   voice_url?: string | null
   file_content_url?: string | null
+  win_video_url?: string | null
+  win_video_views?: string | null
+  win_video_platform?: string | null
+  won_at?: string | null
   content_line?: { name: string } | null
   classification?: { name: string } | null
   added_by?: { full_name: string } | null
   added_at?: string
   created_at?: string
+  /** tasks = "số lần được làm". */
+  _count?: { tasks?: number } | null
   source_editor_content_id?: string | null
   source_editor_content?: {
     code?: string | null; title?: string | null; body?: string | null; script?: string | null
@@ -299,6 +308,8 @@ export function ContentViewModal({
   const fileSrc = drivePreviewUrl(itemFileContentUrl)
   const dateStr = item.added_at ?? item.created_at
 
+  const backdrop = useBackdropClose(onClose)
+
   if (!open) return null
 
   return (
@@ -318,10 +329,9 @@ export function ContentViewModal({
         </div>
       )}
 
-      <div className="fixed inset-0 z-[1002] flex items-center justify-center p-4 sm:p-6" onClick={onClose}>
-        <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
-        <div className="relative bg-white rounded-3xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden ring-1 ring-black/8"
-          onClick={e => e.stopPropagation()}>
+      <div className="fixed inset-0 z-[1002] flex items-center justify-center p-4 sm:p-6">
+        <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" {...backdrop} />
+        <div className="relative bg-white rounded-3xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden ring-1 ring-black/8">
 
           {/* Header */}
           <div className="px-5 sm:px-8 pt-7 pb-5 border-b border-gray-100 shrink-0">
@@ -387,6 +397,15 @@ export function ContentViewModal({
                   <span className={cn('px-2 py-0.5 rounded-md text-xs font-semibold', CATALOG_COLORS[catalogType])}>
                     {CATALOG_LABELS[catalogType]}
                   </span>
+                  {typeof item._count?.tasks === 'number' && (
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600 whitespace-nowrap"
+                      title="Số task đã tạo trực tiếp từ content này"
+                    >
+                      <ClipboardList className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      Đã làm {item._count.tasks} lần
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -425,7 +444,7 @@ export function ContentViewModal({
                             : 'bg-gray-50 border-gray-100 text-gray-300 cursor-not-allowed',
                         )}
                       >
-                        <Gauge className="w-3.5 h-3.5" /> Chấm điểm content
+                        <Gauge className="w-3.5 h-3.5" /> Chấm điểm nội dung
                       </button>
                     </div>
                     <div className="bg-gray-50 rounded-2xl px-5 py-4 text-base text-slate-700 whitespace-pre-wrap leading-relaxed border border-gray-100">
@@ -446,6 +465,22 @@ export function ContentViewModal({
                   </div>
                 )}
               </>
+            )}
+
+            {item.win_video_url && (
+              <div>
+                <p className="text-base font-semibold text-slate-700 mb-3">Link minh chứng</p>
+                <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-100 bg-amber-50 px-5 py-3.5">
+                  <Trophy className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
+                  <span className="text-sm font-semibold text-amber-700">Content Win</span>
+                  <ContentWinProofLink
+                    url={item.win_video_url}
+                    views={item.win_video_views}
+                    platform={item.win_video_platform}
+                    className="ml-auto text-sm"
+                  />
+                </div>
+              </div>
             )}
 
             {(itemVoiceUrl || itemFileContentUrl) && (
@@ -469,7 +504,13 @@ export function ContentViewModal({
                       )}
                     </div>
                   )}
-                  {itemFileContentUrl && (
+                  {itemFileContentUrl && (isVideoLink(itemFileContentUrl) ? (
+                    <a href={itemFileContentUrl} target="_blank" rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl text-sm font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100 transition-colors">
+                      <Video className="w-4 h-4" aria-hidden="true" /> Mở video content
+                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                    </a>
+                  ) : (
                     <div className="flex items-center gap-3">
                       {fileSrc && (
                         <button onClick={() => setFileOpen(true)}
@@ -482,7 +523,7 @@ export function ContentViewModal({
                         <ExternalLink className="w-4 h-4" /> Mở link gốc
                       </a>
                     </div>
-                  )}
+                  ))}
                 </div>
               </div>
             )}

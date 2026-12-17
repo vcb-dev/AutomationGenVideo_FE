@@ -1,9 +1,10 @@
 'use client'
 
-import { Eye, Zap } from 'lucide-react'
+import { AlertTriangle, Eye, Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { TaskStatusBadge } from '@/components/task-auto/StatusBadge'
 import { AvatarInitials } from '@/components/task-auto/AvatarInitials'
+import { AiVideoBadge } from '@/components/task-auto/AiVideoBadge'
 import { EmptyState } from '@/components/task-auto/EmptyState'
 import { NumberedPagination } from '@/components/task-auto/NumberedPagination'
 import { formatDateTime, isOverdue } from '@/components/task-auto/helpers'
@@ -117,6 +118,7 @@ export function TasksTable({
               tasks.map((task, idx) => {
                 const contentTitle = resolveContentTitle(task)
                 const productName = resolveProductName(task)
+                const overdue = !!task.deadline && isOverdue(task.deadline) && !['APPROVED', 'CANCELLED'].includes(task.status)
                 return (
                   <tr
                     key={task.id}
@@ -128,7 +130,7 @@ export function TasksTable({
                     </td>
                     <td className="px-5 py-4 max-w-[300px]">
                       <p className="font-semibold text-slate-800 truncate text-base group-hover:text-indigo-700 transition-colors">
-                        {contentTitle ?? <span className="text-slate-400 italic">Không có tiêu đề</span>}
+                        {contentTitle ?? <span className="text-slate-400 italic">{task.task_type === 'AUTO' ? 'Chưa chọn content' : 'Không có tiêu đề'}</span>}
                       </p>
                       {productName && (
                         <p className="text-xs text-slate-400 mt-0.5 truncate">{productName}</p>
@@ -157,10 +159,10 @@ export function TasksTable({
                     <td className="px-5 py-4 whitespace-nowrap">
                       {task.deadline ? (
                         <span className={cn(
-                          'text-sm font-medium',
-                          isOverdue(task.deadline) && !['APPROVED', 'CANCELLED'].includes(task.status)
-                            ? 'text-red-600 font-semibold' : 'text-slate-600'
+                          'inline-flex items-center gap-1 text-sm font-medium',
+                          overdue ? 'text-red-600 font-semibold' : 'text-slate-600'
                         )}>
+                          {overdue && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
                           {formatDateTime(task.deadline)}
                         </span>
                       ) : <span className="text-slate-300 text-sm">—</span>}
@@ -173,6 +175,7 @@ export function TasksTable({
                         <Zap className="w-3 h-3" />
                         {task.task_type === 'AUTO' ? 'Auto' : 'Sáng tạo'}
                       </span>
+                      {task.is_ai_video && <AiVideoBadge size="md" className="mt-1.5 flex w-fit mx-auto" />}
                     </td>
                     <td className="pr-4 py-4 text-right w-10">
                       <Eye className="w-4 h-4 text-indigo-400 opacity-40 group-hover:opacity-100 transition-opacity" />

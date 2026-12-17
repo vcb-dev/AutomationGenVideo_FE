@@ -13,14 +13,25 @@ import toast from 'react-hot-toast';
 
 import PageTableRow from '../PageTableRow';
 import { useAuthStore } from '@/store/auth-store';
+import { UserRole } from '@/types/auth';
 import { FacebookPage, PaginatedPages, PageFilters } from '@/types/facebook';
 import { facebookService } from '@/services/facebookService';
-import { scraperService, ExternalVideo } from '@/services/scraperService';
+import { scraperService, ExternalVideo, TrangThaiPaast } from '@/services/scraperService';
+import OPaastVideo from '../components/OPaastVideo';
 import ContentFilters from '../components/ContentFilters';
 import { FilterDateRange, FilterNumber, FilterReset, FilterSearch, FilterSelect } from '../components/FilterFields';
 import { channelsService, ChannelInfo } from '@/services/channelsService';
 import { scrapeOutcome } from '@/lib/scrape/scrape-outcome';
 import { findPolledPage, pollPageFilters } from '@/lib/scrape/poll-page-lookup';
+import { crawlStatus, lastCrawlText, CrawlTone } from '@/lib/scrape/facebook-page-status';
+
+const CRAWL_TONE_CLASS: Record<CrawlTone, string> = {
+  running: 'bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
+  error: 'bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400',
+  idle: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300',
+  partial: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300',
+  ok: 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400',
+};
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -39,6 +50,16 @@ function relativeTime(dateStr: string): string {
   return `${Math.floor(diffD / 365)} năm trước`;
 }
 
+function proxyImg(url: string, w = 120, h = 120): string {
+  if (!url) return '';
+  const isGoogle = url.includes('googleusercontent.com') || url.includes('drive.google.com');
+  const isMeta = url.includes('cdninstagram.com') || url.includes('fbcdn.net');
+  if (isGoogle || isMeta) {
+    return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${w}&h=${h}&fit=cover`;
+  }
+  return url;
+}
+
 // ─── FacebookPageCard ────────────────────────────────────────────────────────
 
 function FacebookPageCard({
@@ -51,35 +72,31 @@ function FacebookPageCard({
   page: FacebookPage;
   channelInfo: ChannelInfo;
   onViewVideos: () => void;
-  onScrape: () => void;
-  onBackfill: () => void;
+  onScrape?: () => void;
+  onBackfill?: () => void;
 }) {
+  // Lỗi mạng tạm thời (502, timeout…) BE không lưu nữa, nhưng bản ghi cũ có thể còn — không báo đỏ.
+  const status = crawlStatus(p, !!onBackfill);
+
   return (
-    <div className="bg-card border border-border rounded-xl overflow-hidden hover:shadow-md transition-shadow">
-      {/* Status badges */}
-      {(p.is_scraping || !p.is_active || p.scrape_error) && (
-        <div className="flex items-center gap-1.5 px-3.5 pt-2.5 pb-0">
-          {p.is_scraping && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 rounded text-xs font-medium">
-              <CircleNotch size={10} weight="bold" className="animate-spin" /> Đang cào
-            </span>
-          )}
-          {/* Chế độ thẻ là mặc định nhưng trước đây chỉ chế độ bảng mới hiện lỗi cào — nên
-              93/95 kênh hỏng ngày 06/08/2026 nằm im không ai thấy. */}
-          {!p.is_scraping && p.scrape_error && (
-            <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded text-xs font-medium max-w-full"
-              title={p.scrape_error}
-            >
-              <Warning size={10} weight="bold" /> <span className="truncate">Cào lỗi</span>
-            </span>
-          )}
-          {!p.is_active && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-500 rounded text-xs font-medium">
-              Inactive
-            </span>
-          )}
-        </div>
+    <div className="bg-card border border-border rounded-xl overflow-hidden hover:shadow-md transition-shadow flex flex-col">
+      {/* Trạng thái kéo video */}
+      <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-2.5 pb-0">
+        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium ${CRAWL_TONE_CLASS[status.tone]}`}>
+          {status.tone === 'running' && <CircleNotch size={10} weight="bold" className="animate-spin" />}
+          {status.tone === 'error' && <Warning size={10} weight="bold" />}
+          {status.label}
+        </span>
+        {!p.is_active && (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-500 rounded text-xs font-medium">
+            Inactive
+          </span>
+        )}
+      </div>
+      {status.detail && (
+        <p className={`mx-3.5 mt-2 px-2 py-1.5 rounded text-xs leading-relaxed ${status.tone === 'error' ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300' : 'bg-slate-50 dark:bg-slate-800/40 text-slate-600 dark:text-slate-300'} line-clamp-4 break-words`} title={status.detail}>
+          {status.detail}
+        </p>
       )}
 
       {/* Avatar + info */}
@@ -89,9 +106,15 @@ function FacebookPageCard({
             src={`https://graph.facebook.com/${p.page_id}/picture?type=large`}
             alt={p.name}
             className="w-full h-full object-cover"
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
             onError={e => {
               const t = e.target as HTMLImageElement;
-              if (p.avatar_url && t.src !== p.avatar_url) t.src = p.avatar_url;
+              const fallbackUrl = p.avatar_url ? proxyImg(p.avatar_url) : '';
+              if (fallbackUrl && t.src !== fallbackUrl) {
+                t.src = fallbackUrl;
+              }
             }}
           />
         </div>
@@ -114,13 +137,14 @@ function FacebookPageCard({
             <span className="text-xs text-slate-500">{formatNum(p.likes_count)}</span>
           </div>
         )}
-        {(p.video_count ?? 0) > 0 && (
-          <div className="flex items-center gap-1.5">
-            <VideoCamera size={13} className="text-purple-500" />
-            <span className="text-xs text-slate-500">{p.video_count}</span>
-          </div>
-        )}
+        <div className="flex items-center gap-1.5" title="Số video đã kéo về">
+          <VideoCamera size={13} className="text-purple-500" />
+          <span className="text-xs text-slate-500">{(p.video_count ?? 0).toLocaleString('vi-VN')} video</span>
+        </div>
       </div>
+      <p className="px-3.5 pb-2 text-[11px] text-slate-400">
+        Kéo gần nhất: {lastCrawlText(p.last_scraped_at)}
+      </p>
 
       {/* Team / Owner */}
       <div className="grid grid-cols-2 gap-x-3 px-3.5 py-2 border-t border-border/50 bg-slate-50/30 dark:bg-slate-800/20">
@@ -142,34 +166,56 @@ function FacebookPageCard({
             {channelInfo.owner_name ?? 'Chưa có dữ liệu'}
           </p>
         </div>
+        <div className="col-span-2 min-w-0 mt-1.5">
+          <div className="flex items-center gap-1 text-slate-400 mb-0.5">
+            <UserCircle size={10} />
+            <span className="text-[10px] uppercase tracking-wide">Người kết nối</span>
+          </div>
+          <p
+            className={`text-xs truncate ${p.connected_by?.length ? 'font-medium text-foreground' : 'italic text-slate-400'}`}
+            title={p.connected_by?.join(', ')}
+          >
+            {p.connected_by?.length ? p.connected_by.join(', ') : 'Token hệ thống'}
+          </p>
+        </div>
       </div>
 
       {/* Actions */}
-      <div className="flex items-center border-t border-border bg-slate-50/50 dark:bg-slate-800/30">
+      <div className="mt-auto flex items-center border-t border-border bg-slate-50/50 dark:bg-slate-800/30">
         <button
           onClick={onViewVideos}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors border-r border-border"
+          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors ${
+            onScrape || onBackfill ? 'border-r border-border' : ''
+          }`}
         >
           <VideoCamera size={13} weight="bold" /> Xem video
         </button>
-        <button
-          onClick={onScrape}
-          disabled={p.is_scraping}
-          className="flex items-center gap-1 px-3 py-2.5 text-xs text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors border-r border-border disabled:opacity-40"
-          title="Cào video mới"
-        >
-          {p.is_scraping
-            ? <CircleNotch size={13} weight="bold" className="animate-spin" />
-            : <ArrowsClockwise size={13} weight="bold" />}
-        </button>
-        <button
-          onClick={onBackfill}
-          disabled={p.is_scraping}
-          className="flex items-center gap-1 px-3 py-2.5 text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-40"
-          title="Backfill video cũ"
-        >
-          <Archive size={13} />
-        </button>
+        {onScrape && (
+          <button
+            onClick={onScrape}
+            disabled={p.is_scraping}
+            className="flex items-center gap-1 px-3 py-2.5 text-xs text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors border-r border-border disabled:opacity-40"
+            title="Cào video mới"
+          >
+            {p.is_scraping
+              ? <CircleNotch size={13} weight="bold" className="animate-spin" />
+              : <ArrowsClockwise size={13} weight="bold" />}
+          </button>
+        )}
+        {onBackfill && (
+          <button
+            onClick={onBackfill}
+            disabled={p.is_scraping}
+            className={`flex items-center gap-1 px-3 py-2.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
+              !status.suggestRetry
+                ? 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700'
+                : 'text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20'
+            }`}
+            title="Kéo lại toàn bộ video của page"
+          >
+            <Archive size={13} /> Kéo lại
+          </button>
+        )}
       </div>
     </div>
   );
@@ -177,7 +223,15 @@ function FacebookPageCard({
 
 // ─── FbVideoCard ─────────────────────────────────────────────────────────────
 
-function FbVideoCard({ video: v }: { video: ExternalVideo }) {
+function FbVideoCard({
+  video: v,
+  paast,
+  onPaastUpdate,
+}: {
+  video: ExternalVideo;
+  paast?: TrangThaiPaast;
+  onPaastUpdate?: (t: TrangThaiPaast) => void;
+}) {
   return (
     <a
       href={v.url}
@@ -185,16 +239,26 @@ function FbVideoCard({ video: v }: { video: ExternalVideo }) {
       rel="noopener noreferrer"
       className="group bg-card border border-border rounded-lg overflow-hidden hover:shadow-md transition-shadow flex flex-col"
     >
-      <div className="relative aspect-[9/16] bg-slate-100 dark:bg-slate-800 overflow-hidden max-h-[280px]">
+      <div className="relative aspect-[9/16] bg-slate-100 dark:bg-slate-800 overflow-hidden">
         {v.thumbnail_url ? (
           <img
             src={v.thumbnail_url}
             alt=""
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
             loading="lazy"
+            referrerPolicy="no-referrer"
             onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
           />
         ) : null}
+
+        {/* Ô chấm điểm PAAST — bấm vào mới chấm, không tự chấm */}
+        <OPaastVideo
+          platform="facebook"
+          postId={v.post_id}
+          trangThai={paast}
+          onCapNhat={onPaastUpdate}
+        />
+
         <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent px-2.5 pb-2 pt-6">
           <div className="flex items-center gap-3 text-white text-xs">
             <span className="flex items-center gap-1"><Eye size={12} weight="fill" />{formatNum(v.play_count)}</span>
@@ -211,6 +275,7 @@ function FbVideoCard({ video: v }: { video: ExternalVideo }) {
               src={v.author_id ? `https://graph.facebook.com/${v.author_id}/picture?type=small` : (v.author_avatar || '')}
               alt=""
               className="w-4 h-4 rounded-full"
+              referrerPolicy="no-referrer"
               onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
             />
             <span className="text-xs text-slate-500 truncate">{v.author_name}</span>
@@ -225,7 +290,9 @@ function FbVideoCard({ video: v }: { video: ExternalVideo }) {
 // ─── Main Page ───────────────────────────────────────────────────────────────
 
 export default function FacebookChannelsPage() {
-  const { token } = useAuthStore();
+  const { token, user } = useAuthStore();
+  // Khớp quyền BE (POST /facebook/sync|backfill chỉ ADMIN/LEADER) — trước đây MANAGER thấy nút mà bấm bị 403.
+  const canManageChannels = user?.roles?.some(r => [UserRole.ADMIN, UserRole.LEADER].includes(r)) ?? false;
   const router = useRouter();
   const autoSyncDone = useRef(false);
 
@@ -285,6 +352,21 @@ export default function FacebookChannelsPage() {
 
   useEffect(() => { fetchPages(); }, [fetchPages]);
 
+  const handleManualSyncPages = async () => {
+    if (!token || syncing) return;
+    setSyncing(true);
+    const toastId = toast.loading('Đang đồng bộ danh sách Fanpage từ Facebook...');
+    try {
+      const res = await facebookService.importPages(token);
+      toast.success(res.message || `Đồng bộ thành công! (+${res.created} mới, ~${res.updated} cập nhật)`, { id: toastId });
+      await fetchPages();
+    } catch (e: any) {
+      toast.error(e.message || 'Lỗi khi đồng bộ từ Facebook', { id: toastId });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const handleScrape = async (pg: FacebookPage) => {
     if (!token) return;
     try {
@@ -300,7 +382,11 @@ export default function FacebookChannelsPage() {
       const res = await facebookService.triggerBackfill(token, pg.page_id);
       toast.success(res.message);
       pollUntilDone(pg.page_id, pg.name);
-    } catch (e: any) { toast.error(e.message); }
+    } catch (e: any) {
+      toast.error(e.message);
+      // Lý do lỗi mới đã lưu vào page — tải lại để thẻ hiện đúng.
+      fetchPages();
+    }
   };
 
   const pollUntilDone = (pageId: string, pageName: string) => {
@@ -341,7 +427,9 @@ export default function FacebookChannelsPage() {
 
     const timeout = setTimeout(() => {
       stop();
-      toast.error(`Cào ${pageName} chạy quá lâu, đã ngừng theo dõi. Tải lại trang để xem kết quả.`);
+      // Kéo hết lịch sử một page lớn mất vài chục phút — đó là bình thường, không phải lỗi.
+      toast(`${pageName} vẫn đang kéo video ở nền (page nhiều video mất vài chục phút). Tải lại trang sau để xem kết quả.`);
+      fetchPages();
     }, 300_000);
 
     pollTimers.current.add(stop);
@@ -358,8 +446,10 @@ export default function FacebookChannelsPage() {
     const identifiers = pages.flatMap(p => [
       p.page_id,
       p.username,
+      p.name,
       `https://www.facebook.com/${p.page_id}`,
       `https://facebook.com/${p.page_id}`,
+      `https://www.facebook.com/profile.php?id=${p.page_id}`,
       p.username ? `https://www.facebook.com/${p.username}` : null,
       p.username ? `https://facebook.com/${p.username}` : null,
       p.username ? `https://fb.com/${p.username}` : null,
@@ -371,8 +461,10 @@ export default function FacebookChannelsPage() {
     const keys = [
       p.page_id,
       p.username,
+      p.name,
       `https://www.facebook.com/${p.page_id}`,
       `https://facebook.com/${p.page_id}`,
+      `https://www.facebook.com/profile.php?id=${p.page_id}`,
       p.username ? `https://www.facebook.com/${p.username}` : null,
       p.username ? `https://facebook.com/${p.username}` : null,
       p.username ? `https://fb.com/${p.username}` : null,
@@ -426,6 +518,23 @@ export default function FacebookChannelsPage() {
   const allVideos = videosQuery.data?.pages.flatMap(p => p.videos) || [];
   const totalVideos = videosQuery.data?.pages[0]?.count || 0;
 
+  // Trạng thái chấm điểm PAAST của cả lưới video Facebook (chỉ đọc dữ liệu đã lưu, không tự gọi LLM)
+  const [paastMap, setPaastMap] = useState<Record<string, TrangThaiPaast>>({});
+  const askedPaastKeysRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!token) return;
+    const pendingKeys = allVideos
+      .map(v => `facebook:${v.post_id}`)
+      .filter(k => !askedPaastKeysRef.current.has(k));
+    if (!pendingKeys.length) return;
+    pendingKeys.forEach(k => askedPaastKeysRef.current.add(k));
+    scraperService.getPaastStatus(token, pendingKeys).then(r => {
+      if (r && Object.keys(r).length) {
+        setPaastMap(cu => ({ ...cu, ...r }));
+      }
+    });
+  }, [allVideos.length, token]);
+
   const observerRef = useRef<IntersectionObserver>();
   const loadMoreRef = useCallback((node: HTMLDivElement | null) => {
     if (videosQuery.isFetchingNextPage) return;
@@ -454,54 +563,64 @@ export default function FacebookChannelsPage() {
             {pagesCollapsed ? <CaretDown size={15} /> : <CaretUp size={15} />}
           </button>
 
-          {/* View mode toggle */}
-          {!pagesCollapsed && (
-            <div className="flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md">
-              <button
-                onClick={() => setViewMode('card')}
-                className={`p-1.5 rounded transition-colors ${viewMode === 'card' ? 'bg-white dark:bg-slate-700 shadow-sm text-foreground' : 'text-slate-400 hover:text-foreground'}`}
-                title="Dạng card"
-              >
-                <SquaresFour size={15} weight={viewMode === 'card' ? 'fill' : 'regular'} />
-              </button>
-              <button
-                onClick={() => setViewMode('table')}
-                className={`p-1.5 rounded transition-colors ${viewMode === 'table' ? 'bg-white dark:bg-slate-700 shadow-sm text-foreground' : 'text-slate-400 hover:text-foreground'}`}
-                title="Dạng bảng"
-              >
-                <Rows size={15} weight={viewMode === 'table' ? 'fill' : 'regular'} />
-              </button>
-            </div>
-          )}
+          {/* Action buttons + View mode toggle */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleManualSyncPages}
+              disabled={syncing}
+              title="Đồng bộ danh sách Fanpage từ tài khoản Facebook đã kết nối"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-primary text-primary-foreground hover:opacity-90 rounded-md disabled:opacity-50 transition-all shadow-sm"
+            >
+              {syncing ? (
+                <CircleNotch size={14} weight="bold" className="animate-spin" />
+              ) : (
+                <ArrowsClockwise size={14} weight="bold" />
+              )}
+              {syncing ? 'Đang đồng bộ...' : 'Đồng bộ từ Facebook'}
+            </button>
+
+            {!pagesCollapsed && (
+              <div className="flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md">
+                <button
+                  onClick={() => setViewMode('card')}
+                  className={`p-1.5 rounded transition-colors ${viewMode === 'card' ? 'bg-white dark:bg-slate-700 shadow-sm text-foreground' : 'text-slate-400 hover:text-foreground'}`}
+                  title="Dạng card"
+                >
+                  <SquaresFour size={15} weight={viewMode === 'card' ? 'fill' : 'regular'} />
+                </button>
+                <button
+                  onClick={() => setViewMode('table')}
+                  className={`p-1.5 rounded transition-colors ${viewMode === 'table' ? 'bg-white dark:bg-slate-700 shadow-sm text-foreground' : 'text-slate-400 hover:text-foreground'}`}
+                  title="Dạng bảng"
+                >
+                  <Rows size={15} weight={viewMode === 'table' ? 'fill' : 'regular'} />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {!pagesCollapsed && (
           <div className="px-4 pb-4 space-y-4">
             {/* Filter bar */}
             <div className="flex flex-wrap items-center gap-3">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Tìm theo tên kênh..."
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-sm border border-border rounded-md bg-card text-foreground placeholder:text-slate-400 outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                />
-              </div>
-              <select
+              <FilterSearch
+                placeholder="Tìm theo tên kênh..."
+                value={search}
+                onChange={setSearch}
+              />
+              <FilterSelect
                 value={status}
-                onChange={e => { setStatus(e.target.value as any); setPage(1); }}
-                className="px-3 py-2 text-sm border border-border rounded-md bg-card text-foreground outline-none"
-              >
-                <option value="">Tất cả trạng thái</option>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-              </select>
+                onChange={val => { setStatus(val as any); setPage(1); }}
+                options={[
+                  { value: '', label: 'Tất cả trạng thái' },
+                  { value: 'active', label: 'Active' },
+                  { value: 'inactive', label: 'Inactive' },
+                ]}
+                placeholder="Trạng thái"
+              />
               {hasPageFilters && (
-                <button onClick={clearPageFilters} className="px-3 py-2 text-xs font-medium text-slate-600 border border-border rounded-md hover:bg-slate-50 dark:hover:bg-slate-800">
-                  Xóa bộ lọc
-                </button>
+                <FilterReset onClick={clearPageFilters} />
               )}
             </div>
 
@@ -523,13 +642,14 @@ export default function FacebookChannelsPage() {
                     page={p}
                     channelInfo={getFbChannelInfo(p)}
                     onViewVideos={() => router.push(`/dashboard/internalChannels/facebook/${p.page_id}/videos`)}
-                    onScrape={() => handleScrape(p)}
-                    onBackfill={() => handleBackfill(p)}
+                    onScrape={canManageChannels ? () => handleScrape(p) : undefined}
+                    onBackfill={canManageChannels ? () => handleBackfill(p) : undefined}
                   />
                 ))}
               </div>
             ) : (
-              <div className="bg-white dark:bg-card rounded-xl border border-border overflow-hidden">
+              <div className="bg-white dark:bg-card rounded-xl border border-border overflow-x-auto">
+                <div className="min-w-[1040px]">
                 <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto_auto] gap-4 px-5 py-3 bg-slate-50 dark:bg-slate-800/50 border-b border-border text-xs font-semibold text-slate-500 uppercase tracking-wider">
                   <span className="w-10"></span>
                   <span>Kênh</span>
@@ -537,7 +657,7 @@ export default function FacebookChannelsPage() {
                   <span className="w-20 text-center">Likes</span>
                   <span className="w-24 text-center">Team</span>
                   <span className="w-40 text-center">Chủ kênh</span>
-                  <span className="w-28 text-center">Trạng thái</span>
+                  <span className="w-36 text-center">Trạng thái</span>
                   <span className="w-48 text-center">Hành động</span>
                 </div>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -547,12 +667,13 @@ export default function FacebookChannelsPage() {
                       page={p}
                       channelInfo={getFbChannelInfo(p)}
                       onViewVideos={() => router.push(`/dashboard/internalChannels/facebook/${p.page_id}/videos`)}
-                      onTriggerScrape={() => handleScrape(p)}
-                      onBackfill={() => handleBackfill(p)}
+                      onTriggerScrape={canManageChannels ? () => handleScrape(p) : undefined}
+                      onBackfill={canManageChannels ? () => handleBackfill(p) : undefined}
                       loadingVideos={false}
                       selectedPageId={undefined}
                     />
                   ))}
+                </div>
                 </div>
               </div>
             )}
@@ -580,11 +701,17 @@ export default function FacebookChannelsPage() {
         {/* Filter bar */}
         <div className="flex flex-wrap items-center gap-2 bg-card border border-border rounded-xl p-3 mb-4">
           <FilterSearch value={videoSearch} onChange={setVideoSearch} />
-          <FilterSelect value={sortBy} onChange={setSortBy} className="w-[160px]" title="Sắp xếp">
-            <option value="date">Mới nhất</option>
-            <option value="plays">Nhiều views nhất</option>
-            <option value="likes">Nhiều likes nhất</option>
-          </FilterSelect>
+          <FilterSelect
+            value={sortBy}
+            onChange={setSortBy}
+            className="w-[160px]"
+            title="Sắp xếp"
+            options={[
+              { value: 'date', label: 'Mới nhất' },
+              { value: 'plays', label: 'Nhiều views nhất' },
+              { value: 'likes', label: 'Nhiều likes nhất' },
+            ]}
+          />
           <FilterDateRange from={dateFrom} to={dateTo} onFromChange={setDateFrom} onToChange={setDateTo} />
           <FilterNumber value={minPlays} onChange={setMinPlays} />
           <ContentFilters
@@ -631,11 +758,18 @@ export default function FacebookChannelsPage() {
 
         {allVideos.length > 0 && (
           <>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-              {allVideos.map(v => <FbVideoCard key={v.post_id} video={v} />)}
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-4">
+              {allVideos.map(v => (
+                <FbVideoCard
+                  key={v.post_id}
+                  video={v}
+                  paast={paastMap[`facebook:${v.post_id}`]}
+                  onPaastUpdate={(t) => setPaastMap(cu => ({ ...cu, [`facebook:${v.post_id}`]: t }))}
+                />
+              ))}
               {videosQuery.isFetchingNextPage && Array.from({ length: 6 }).map((_, i) => (
                 <div key={`skel-${i}`} className="bg-card border border-border rounded-lg overflow-hidden animate-pulse">
-                  <div className="aspect-[9/16] max-h-[280px] bg-slate-200 dark:bg-slate-700" />
+                  <div className="aspect-[9/16] bg-slate-200 dark:bg-slate-700" />
                   <div className="p-3 space-y-2">
                     <div className="h-3 bg-slate-200 dark:bg-slate-700 rounded w-full" />
                     <div className="h-3 bg-slate-200 dark:bg-slate-700 rounded w-2/3" />

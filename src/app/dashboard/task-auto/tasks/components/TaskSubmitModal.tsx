@@ -1,15 +1,24 @@
 'use client'
 
-import { useState, useRef } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState, useRef, useEffect } from 'react'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Film, CheckCircle2, Loader2, Link, ChevronDown, Upload, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { DarkModal } from '@/components/task-auto/DarkModal'
 import { DarkInput } from '@/components/task-auto/DarkInput'
+import { ConfirmDialog } from '@/components/task-auto/ConfirmDialog'
 import { apiClient } from '@/lib/api-client'
 import { Task } from '@/types/task-auto'
-import { submitTask, updateTask } from '@/lib/api/task-auto'
+import { abortTaskVideoUpload, deleteTaskPendingVideo, submitTask, updateTask } from '@/lib/api/task-auto'
+import {
+  PartUploadError,
+  createDirectPartUploader,
+  finishWithRetry,
+  uploadErrorMessage,
+  uploadInParts,
+  type PartUploader,
+} from '@/lib/storage/chunked-upload'
 
 interface Props {
   task: Task
@@ -18,58 +27,79 @@ interface Props {
   onSuccess: () => void
 }
 
-const CHUNK_SIZE = 8 * 1024 * 1024 // 8 MB
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api'
+type UploadedVideo = { url: string; filename: string; originalname: string; mimetype: string; size: number; storage: string }
+
+const MAX_VIDEO_SIZE = 2 * 1024 * 1024 * 1024 // 2 GB — khớp giới hạn BE ở initChunkUpload
+const VIDEO_EXT_RE = /\.(mp4|mov|m4v|avi|mkv|webm|flv|wmv|mpe?g|3gp)$/i
+
+// Một vài file kéo từ Finder/Explorer không có MIME type → fallback theo đuôi file
+function isVideoFile(f: File) {
+  return f.type ? f.type.startsWith('video/') : VIDEO_EXT_RE.test(f.name)
+}
+
+function dragHasFiles(e: React.DragEvent) {
+  return Array.from(e.dataTransfer?.types ?? []).includes('Files')
+}
+
+function discardTaskVideo(taskId: string, qc: QueryClient) {
+  return deleteTaskPendingVideo(taskId)
+    .catch(() => {})
+    .finally(() => {
+      qc.invalidateQueries({ queryKey: ['task-auto', 'tasks'] })
+      qc.invalidateQueries({ queryKey: ['task-auto', 'task', taskId] })
+    })
+}
+
+/** Bọc uploader gửi khúc: người dùng huỷ thì dừng gửi, tiến độ (progress) chuyển thẳng cho uploader gốc. */
+export function abortablePartUploader(direct: PartUploader, signal: AbortSignal, cancelled: () => Error): PartUploader {
+  return {
+    sendPart: async (partNumber, chunk) => {
+      if (signal.aborted) throw cancelled()
+      try {
+        await direct.sendPart(partNumber, chunk)
+      } catch (err) {
+        throw signal.aborted ? cancelled() : err
+      }
+    },
+    progress: direct.progress,
+  }
+}
 
 async function uploadVideoToServer(
   taskId: string,
   file: File,
   onProgress: (pct: number) => void,
-): Promise<{ url: string; filename: string; originalname: string; mimetype: string; size: number; storage: string }> {
-  // 1. Init — backend tạo upload session cục bộ
-  const { uploadId, chunkSize, totalChunks } = await apiClient
-    .post<{ uploadId: string; chunkSize: number; totalChunks: number }>(
-      `/task-auto/tasks/${taskId}/upload-video/init`,
-      { filename: file.name, mimetype: file.type || 'video/mp4', totalSize: file.size },
-    )
-    .then(r => r.data)
+  signal: AbortSignal,
+): Promise<UploadedVideo> {
+  const base = `/task-auto/tasks/${taskId}/upload-video`
+  const cancelled = () => new PartUploadError('Đã huỷ upload', 499)
+  try {
+    const { uploadId, chunkSize, partUploadUrl } = await apiClient
+      .post<{ uploadId: string; chunkSize: number; partUploadUrl: string }>(`${base}/init`, {
+        filename: file.name, mimetype: file.type || 'video/mp4', totalSize: file.size,
+      })
+      .then(r => r.data)
 
-  const effectiveChunkSize = chunkSize || CHUNK_SIZE
-
-  // 2. Gửi từng chunk — dùng fetch để browser tự set Content-Type multipart/form-data + boundary
-  for (let i = 0; i < totalChunks; i++) {
-    const start = i * effectiveChunkSize
-    const blob = file.slice(start, Math.min(start + effectiveChunkSize, file.size))
-
-    const formData = new FormData()
-    formData.append('uploadId', uploadId)
-    formData.append('chunkIndex', String(i))
-    formData.append('chunk', blob, file.name)
-
-    const res = await fetch(`${API_BASE}/task-auto/tasks/${taskId}/upload-video/chunk`, {
-      method: 'POST',
-      credentials: 'include', // sends HttpOnly cookies automatically
-      body: formData,
-    })
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}))
-      throw new Error((err as any).message || `Chunk ${i} upload thất bại`)
+    const uploader = abortablePartUploader(createDirectPartUploader(partUploadUrl, file.name), signal, cancelled)
+    try {
+      await Promise.race([
+        uploadInParts(file, chunkSize, uploader, { onProgress: pct => { if (!signal.aborted) onProgress(pct) } }),
+        new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(cancelled()), { once: true })),
+      ])
+    } catch (err) {
+      abortTaskVideoUpload(taskId, uploadId).catch(() => {})
+      throw err
     }
-    onProgress(Math.round(((i + 1) / totalChunks) * 90))
-  }
 
-  // 3. Finish — server ghép chunks, đăng ký video tạm
-  onProgress(95)
-  const result = await apiClient
-    .post<{ url: string; filename: string; originalname: string; mimetype: string; size: number; storage: string }>(
-      `/task-auto/tasks/${taskId}/upload-video/finish`,
-      { uploadId },
-      { timeout: 300_000 }, // 5 phút — ghép 2GB cần thời gian
+    onProgress(95)
+    const result = await finishWithRetry(() =>
+      apiClient.post<UploadedVideo>(`${base}/finish`, { uploadId }, { timeout: 120_000 }).then(r => r.data),
     )
-    .then(r => r.data)
-
-  onProgress(100)
-  return result
+    onProgress(100)
+    return result
+  } catch (err) {
+    throw new Error(uploadErrorMessage(err))
+  }
 }
 
 export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Props) {
@@ -79,30 +109,153 @@ export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Pr
   const [file, setFile]           = useState<File | null>(null)
   const [uploadPct, setUploadPct] = useState(0)
   const [uploading, setUploading] = useState(false)
-  const [uploadedVideo, setUploadedVideo] = useState<{ url: string; filename: string; originalname: string; mimetype: string; size: number; storage: string } | null>(null)
+  const [uploadedVideo, setUploadedVideo] = useState<UploadedVideo | null>(null)
   const [showManual, setShowManual] = useState(false)
   const [manualUrl, setManualUrl]   = useState(task.result_url?.startsWith('/task-auto/') ? '' : (task.result_url || ''))
+  const [dragActive, setDragActive] = useState(false)
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false)
+  const dragDepth = useRef(0)
+  const uploadAbort = useRef<AbortController | null>(null)
+  const unsubmittedUrl = useRef<string | null>(null)
+  const submitting = useRef(false)
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0]
-    if (!f) return
+  const discardUnsubmittedVideo = () => {
+    if (!unsubmittedUrl.current) return
+    unsubmittedUrl.current = null
+    void discardTaskVideo(task.id, qc)
+  }
+
+  useEffect(() => {
+    const taskId = task.id
+    return () => {
+      uploadAbort.current?.abort()
+      if (unsubmittedUrl.current && !submitting.current) {
+        unsubmittedUrl.current = null
+        void discardTaskVideo(taskId, qc)
+      }
+    }
+  }, [task.id, qc])
+
+  const startUpload = async (f: File) => {
+    const previous = uploadedVideo
+    const controller = new AbortController()
+    uploadAbort.current = controller
     setFile(f)
     setUploadedVideo(null)
     setManualUrl('')
     setUploading(true)
     setUploadPct(0)
     try {
-      const result = await uploadVideoToServer(task.id, f, pct => setUploadPct(pct))
+      const result = await uploadVideoToServer(task.id, f, pct => setUploadPct(pct), controller.signal)
+      unsubmittedUrl.current = result.url
+      if (controller.signal.aborted) {
+        discardUnsubmittedVideo()
+        return
+      }
       setUploadedVideo(result)
       toast.success('Upload video thành công!')
     } catch (err: any) {
+      if (controller.signal.aborted) return
       toast.error(err?.response?.data?.message || err?.message || 'Upload thất bại')
       setFile(null)
+      setUploadedVideo(previous)
     } finally {
+      if (uploadAbort.current === controller) uploadAbort.current = null
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
   }
+
+  const requestClose = () => {
+    if (uploading || unsubmittedUrl.current) {
+      setShowCloseConfirm(true)
+      return
+    }
+    onClose()
+  }
+
+  const confirmClose = () => {
+    setShowCloseConfirm(false)
+    toast(uploading ? 'Đã huỷ upload video' : 'Đã xoá video chưa nộp')
+    onClose()
+  }
+
+  // Cửa vào chung cho cả chọn file lẫn kéo-thả: chặn sai định dạng / quá 2GB trước khi gọi BE
+  const acceptFile = (f: File | undefined, ignoredCount = 0) => {
+    if (!f) return
+    if (!isVideoFile(f)) {
+      toast.error('Chỉ nhận file video (MP4, MOV, MKV...)')
+      return
+    }
+    if (f.size > MAX_VIDEO_SIZE) {
+      toast.error(`File ${(f.size / 1024 / 1024 / 1024).toFixed(2)}GB vượt giới hạn 2GB`)
+      return
+    }
+    if (ignoredCount > 0) toast('Mỗi task chỉ nộp 1 video — đã lấy file đầu tiên')
+    void startUpload(f)
+  }
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]
+    e.target.value = '' // cho phép chọn lại đúng file vừa bị từ chối
+    acceptFile(f)
+  }
+
+  // ── Kéo-thả ───────────────────────────────────────────────────────────────
+  // Đếm depth vì dragenter/dragleave bắn cả khi con trỏ đi qua các phần tử con
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!dragHasFiles(e)) return
+    e.preventDefault()
+    dragDepth.current += 1
+    setDragActive(true)
+  }
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!dragHasFiles(e)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = uploading ? 'none' : 'copy'
+  }
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!dragHasFiles(e)) return
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) setDragActive(false)
+  }
+
+  const handleDrop = (e: React.DragEvent) => {
+    if (!dragHasFiles(e)) return
+    e.preventDefault()
+    dragDepth.current = 0
+    setDragActive(false)
+    if (uploading) {
+      toast('Đang upload video khác, vui lòng đợi')
+      return
+    }
+    const files = Array.from(e.dataTransfer.files ?? [])
+    acceptFile(files[0], files.length - 1)
+  }
+
+  // Thả trượt ra ngoài vùng nhận → chặn trình duyệt mở thẳng file video và mất modal
+  useEffect(() => {
+    const block = (e: DragEvent) => {
+      if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) e.preventDefault()
+    }
+    // Thả/huỷ ở bất kỳ đâu cũng phải tắt lớp phủ, tránh kẹt khi dragleave không bắn
+    const reset = () => {
+      dragDepth.current = 0
+      setDragActive(false)
+    }
+    window.addEventListener('dragover', block)
+    window.addEventListener('drop', block)
+    window.addEventListener('drop', reset)
+    window.addEventListener('dragend', reset)
+    return () => {
+      window.removeEventListener('dragover', block)
+      window.removeEventListener('drop', block)
+      window.removeEventListener('drop', reset)
+      window.removeEventListener('dragend', reset)
+    }
+  }, [])
 
   const submitMut = useMutation({
     mutationFn: async () => {
@@ -111,27 +264,36 @@ export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Pr
       // Pass result_url only for manual link; otherwise it's already set by the upload.
       await submitTask(task.id, manualUrl || undefined)
     },
+    onMutate: () => { submitting.current = true },
     onSuccess: () => {
+      if (manualUrl.trim()) discardUnsubmittedVideo()
+      unsubmittedUrl.current = null
       toast.success(isResubmit ? 'Đã nộp lại task thành công!' : 'Đã nộp task thành công!')
       qc.invalidateQueries({ queryKey: ['task-auto', 'tasks'] })
       qc.invalidateQueries({ queryKey: ['task-auto', 'task', task.id] })
       onSuccess()
     },
-    onError: () => toast.error('Nộp task thất bại'),
+    onError: (err: any) => {
+      submitting.current = false
+      toast.error(err?.response?.data?.message ?? 'Nộp task thất bại')
+    },
   })
 
-  const canSubmit = !uploading && !submitMut.isPending
+  const hasVideo = !!uploadedVideo || !!manualUrl.trim()
+  const canSubmit = !uploading && !submitMut.isPending && hasVideo
 
   const handleRemoveVideo = () => {
+    discardUnsubmittedVideo()
     setFile(null)
     setUploadedVideo(null)
     setUploadPct(0)
   }
 
   return (
+    <>
     <DarkModal
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={isResubmit ? 'Nộp lại task' : 'Nộp task'}
       subtitle={`Task: ${task.content?.title || task.id}`}
       size="md"
@@ -142,7 +304,7 @@ export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Pr
           </p>
           <div className="flex gap-3 ml-auto">
             <button
-              onClick={onClose}
+              onClick={requestClose}
               className="px-5 py-2.5 text-sm font-semibold text-slate-600 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 hover:border-gray-300 transition-all"
             >
               Huỷ
@@ -161,7 +323,14 @@ export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Pr
         </div>
       }
     >
-      <div className="space-y-5">
+      <div
+        data-testid="video-dropzone"
+        className="relative space-y-5"
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
         {/* Reject reason */}
         {isResubmit && task.reject_reason && (
           <div className="bg-red-50 border border-red-200 rounded-2xl px-4 py-3.5">
@@ -176,8 +345,8 @@ export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Pr
         {/* Info banner */}
         <div className="relative overflow-hidden bg-gradient-to-br from-blue-50 to-indigo-50/60 border border-blue-100 rounded-2xl px-4 py-3.5 flex gap-3 items-start">
           <p className="text-xs text-blue-700 leading-relaxed pt-0.5">
-            Video sẽ được <strong className="font-semibold text-blue-800">upload lên Google Drive ngay khi nộp</strong>.
-            Nếu task bị từ chối, video sẽ bị xóa khỏi Drive và bạn cần upload lại khi nộp lại.
+            Video sẽ được <strong className="font-semibold text-blue-800">upload lên kho lưu trữ ngay khi nộp</strong>.
+            Nếu task bị từ chối, video sẽ bị xóa khỏi kho và bạn cần upload lại khi nộp lại.
           </p>
         </div>
 
@@ -194,7 +363,10 @@ export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Pr
           {!file && !uploading && !uploadedVideo && (
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="w-full group relative overflow-hidden flex flex-col items-center justify-center gap-4 py-10 border-2 border-dashed border-gray-200 rounded-2xl hover:border-indigo-400 transition-all duration-300"
+              className={cn(
+                'w-full group relative overflow-hidden flex flex-col items-center justify-center gap-4 py-10 border-2 border-dashed rounded-2xl transition-all duration-300',
+                dragActive ? 'border-indigo-400 bg-indigo-50/40' : 'border-gray-200 hover:border-indigo-400',
+              )}
             >
               <div className="absolute inset-0 bg-gradient-to-br from-indigo-50/0 to-violet-50/0 group-hover:from-indigo-50/80 group-hover:to-violet-50/50 transition-all duration-300" />
               <div className="relative w-14 h-14 rounded-2xl bg-gray-100 group-hover:bg-white group-hover:shadow-lg group-hover:shadow-indigo-100 flex items-center justify-center transition-all duration-300">
@@ -202,9 +374,10 @@ export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Pr
               </div>
               <div className="relative text-center space-y-1">
                 <p className="text-sm font-semibold text-slate-700 group-hover:text-indigo-700 transition-colors">
-                  Nhấn để chọn video
+                  Kéo thả video vào đây
                 </p>
-                <p className="text-xs text-slate-400">MP4 &bull; Tối đa 2GB</p>
+                <p className="text-xs text-slate-500">hoặc <span className="font-semibold text-indigo-600">nhấn để chọn</span> từ máy</p>
+                <p className="text-xs text-slate-400 pt-0.5">MP4 &bull; Tối đa 2GB</p>
               </div>
             </button>
           )}
@@ -251,7 +424,7 @@ export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Pr
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="text-xs text-slate-400">{(uploadedVideo.size / 1024 / 1024).toFixed(1)} MB</span>
                     <span className="w-1 h-1 rounded-full bg-slate-300" />
-                    <span className="text-xs font-semibold text-emerald-600">Đã lên Google Drive</span>
+                    <span className="text-xs font-semibold text-emerald-600">Đã lên kho lưu trữ</span>
                   </div>
                 </div>
                 <button
@@ -262,6 +435,7 @@ export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Pr
                   <X className="w-4 h-4" />
                 </button>
               </div>
+              <p className="text-xs text-slate-400 mt-2.5 pl-12">Kéo video khác vào đây để thay thế</p>
             </div>
           )}
         </div>
@@ -283,13 +457,55 @@ export function SubmitModal({ task, isResubmit = false, onClose, onSuccess }: Pr
                   type="url"
                   placeholder="https://drive.google.com/..."
                   value={manualUrl}
-                  onChange={e => { setManualUrl(e.target.value); setUploadedVideo(null) }}
+                  onChange={e => { setManualUrl(e.target.value); if (uploadedVideo) handleRemoveVideo() }}
                 />
               </div>
             </div>
           )}
         </div>
+
+        {/* Lớp phủ khi đang kéo file — phủ cả thân modal nên không cần thả trúng ô nhỏ */}
+        {dragActive && (
+          <div
+            style={{ marginTop: 0 }} // thoát margin của space-y-5 ở wrapper
+            className={cn(
+              'absolute -inset-3 z-10 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-3 pointer-events-none transition-colors',
+              uploading ? 'border-amber-300 bg-amber-50/95' : 'border-indigo-400 bg-indigo-50/95',
+            )}
+          >
+            <div className={cn(
+              'w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm',
+              uploading ? 'bg-amber-100' : 'bg-white',
+            )}>
+              {uploading
+                ? <Loader2 className="w-6 h-6 text-amber-600 animate-spin" />
+                : <Upload className="w-6 h-6 text-indigo-600" />
+              }
+            </div>
+            <div className="text-center space-y-1 px-6">
+              <p className={cn('text-sm font-bold', uploading ? 'text-amber-700' : 'text-indigo-700')}>
+                {uploading ? 'Đang tải video lên...' : 'Thả video để tải lên'}
+              </p>
+              <p className={cn('text-xs', uploading ? 'text-amber-600' : 'text-indigo-500')}>
+                {uploading ? 'Chờ upload hiện tại xong rồi thả file mới' : 'MP4 • Tối đa 2GB • Chỉ nhận 1 video'}
+              </p>
+            </div>
+          </div>
+        )}
       </div>
     </DarkModal>
+    <ConfirmDialog
+      open={showCloseConfirm}
+      title={uploading ? 'Huỷ upload video?' : 'Đóng mà không nộp?'}
+      message={uploading
+        ? 'Video đang tải lên sẽ bị huỷ và không được lưu lại.'
+        : 'Video vừa tải lên chưa được nộp. Nếu đóng bây giờ, video sẽ bị xoá khỏi kho lưu trữ và bạn cần tải lên lại.'}
+      confirmLabel={uploading ? 'Huỷ upload' : 'Đóng & xoá video'}
+      cancelLabel={uploading ? 'Tiếp tục upload' : 'Ở lại'}
+      danger
+      onConfirm={confirmClose}
+      onCancel={() => setShowCloseConfirm(false)}
+    />
+    </>
   )
 }

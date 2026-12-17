@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Search, RefreshCw, Type, Image as ImageIcon, Smartphone, Monitor,
+  Search, RefreshCw, Image as ImageIcon, Smartphone,
   MapPin, Globe, Smile, MessageCircle, Share2,
   MoreHorizontal, ChevronDown, Save, Send, Clock, List, AlertCircle, ThumbsUp, X, Calendar as CalendarIcon,
   Loader2, Sparkles, Layers, Hash, Film, Check,
@@ -18,8 +18,19 @@ import TemplateManager from './TemplateManager';
 import VideoFramePicker from './VideoFramePicker';
 import { useTaskStore } from '@/store/taskStore';
 import toast from 'react-hot-toast';
+import { accountAvatarUrl } from '@/lib/social/account-avatar';
 import { useSocialLang } from '@/contexts/SocialLanguageContext';
-import { isPlatformModeSupported } from '@/lib/social/platform-support';
+import { isPlatformModeSupported, PostMode } from '@/lib/social/platform-support';
+import TikTokPostSettings from './TikTokPostSettings';
+import { usePublishErrorText } from '@/lib/social/use-publish-error-text';
+import {
+  EMPTY_TIKTOK_SETTINGS,
+  TikTokComposerSettings,
+  encodeTikTokSettings,
+  mergeCreatorInfos,
+  validateTikTokSettings,
+} from '@/lib/social/tiktok-post';
+import { isHostedVideoUrl } from '@/lib/social/media-url';
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -91,6 +102,7 @@ function DateTimePicker24h({
 
 export default function ComposePage() {
   const { t } = useSocialLang();
+  const errText = usePublishErrorText();
   const isDraggingRef   = useRef(false);
   const dragStartXRef   = useRef(0);
   const dragStartWRef   = useRef(0);
@@ -126,7 +138,7 @@ export default function ComposePage() {
   const [drafts, setDrafts] = useState<any[]>([]);
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [postMode, setPostMode] = useState<'text' | 'image' | 'video_vertical' | 'video_horizontal'>('text');
+  const [postMode, setPostMode] = useState<PostMode>('image');
   const [activeTab, setActiveTab] = useState<'publish' | 'schedule' | 'queue' | 'draft'>('publish');
   const [scheduleMode, setScheduleMode] = useState<'now' | 'schedule' | 'queue'>('now');
   const [scheduledAt, setScheduledAt] = useState('');
@@ -172,6 +184,9 @@ export default function ComposePage() {
 
   // Advanced Options
   const [privacy, setPrivacy] = useState('EVERYONE');
+  // TikTok: tuỳ chọn riêng (quyền riêng tư không chọn sẵn, tương tác, nội dung thương mại)
+  const [tiktokSettings, setTiktokSettings] = useState<TikTokComposerSettings>(EMPTY_TIKTOK_SETTINGS);
+  const [tiktokInfo, setTiktokInfo] = useState<ReturnType<typeof mergeCreatorInfos> | null>(null);
   const [publishProgress, setPublishProgress] = useState<{
     show: boolean;
     phase: 'idle' | 'uploading' | 'publishing' | 'done';
@@ -191,7 +206,8 @@ export default function ComposePage() {
     THREADS: 500,
     FACEBOOK: 63206,
     INSTAGRAM: 2200,
-    YOUTUBE: 5000
+    YOUTUBE: 5000,
+    TIKTOK: 2200,
   };
 
   // --- ACTIONS ---
@@ -293,6 +309,9 @@ export default function ComposePage() {
       return a.name.localeCompare(b.name);
     });
   });
+
+  // Kênh TikTok đang được chọn — để hiện khung "Cài đặt TikTok"
+  const selectedTikTokAccounts = accounts.filter(a => selectedAccountIds.includes(a.id) && a.platform === 'TIKTOK');
 
   const toggleAccount = (id: string) => {
     setSelectedAccountIds(prev =>
@@ -430,7 +449,7 @@ export default function ComposePage() {
               const url = typeof r?.url === 'string' ? r.url : typeof r?.videoId === 'string' ? `https://youtube.com/watch?v=${r.videoId}` : '';
               addPublishLog(t.compose.logPublished(chName, url));
             } else if (job.status === 'FAILED') {
-              addPublishLog(t.compose.logFailed(chName, job.error_msg || t.compose.logUnknownError));
+              addPublishLog(t.compose.logFailed(chName, errText(job.error_msg) || t.compose.logUnknownError));
             }
           }
           // Phát hiện worker bắt đầu xử lý (queuePosition chuyển từ có số → null)
@@ -542,6 +561,16 @@ export default function ComposePage() {
     if (!message.trim() && mediaUrls.length === 0) return toast.error(t.compose.enterContent);
     if (hashtags.length === 0) return toast.error(t.compose.addAtLeastOneHashtag);
 
+    if (selectedTikTokAccounts.length > 0) {
+      const tiktokError = validateTikTokSettings(tiktokSettings, {
+        allowedPrivacy: tiktokInfo?.privacyLevelOptions || [],
+        hasVideo: postMode === 'video_vertical' && mediaUrls.length > 0,
+      });
+      if (tiktokError) return toast.error(t.tiktok.validation[tiktokError]);
+    }
+    const tiktokPrivacy = selectedTikTokAccounts.length > 0 ? encodeTikTokSettings(tiktokSettings) : undefined;
+    const privacyFor = (platform: string) => (platform === 'TIKTOK' && tiktokPrivacy ? tiktokPrivacy : privacy);
+
     const isScheduling = activeTab === 'schedule';
     if (isScheduling) {
       if (!scheduledAt) return toast.error(t.compose.selectScheduleTime);
@@ -595,7 +624,7 @@ export default function ComposePage() {
             message: fullMessage,
             mediaUrls: mediaUrls.length ? mediaUrls : undefined,
             scheduledAt: new Date(scheduledAt).toISOString(),
-            privacy,
+            privacy: privacyFor(ch.platform),
             thumbUrl: thumbUrl || undefined,
           });
           results[i] = { ...results[i], status: 'success' };
@@ -628,7 +657,7 @@ export default function ComposePage() {
           platform:  ch.platform as any,
           message:   platformMsg,
           mediaUrls: mediaUrls.length ? mediaUrls : undefined,
-          privacy,
+          privacy:   privacyFor(ch.platform),
           thumbUrl:  thumbUrl || undefined,
         };
       });
@@ -701,7 +730,7 @@ export default function ComposePage() {
       return <video src={url} className={className} muted {...videoProps} />;
     }
     const src = driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w400` : url;
-    return <img src={src} alt="" className={className} onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }} />;
+    return <img loading="lazy" src={src} alt="" className={className} onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }} />;
   };
 
   return (
@@ -797,10 +826,8 @@ export default function ComposePage() {
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 {[
-                  { id: 'text', icon: Type, label: t.compose.modeText },
                   { id: 'image', icon: ImageIcon, label: t.compose.modeImage },
-                  { id: 'video_vertical', icon: Smartphone, label: t.compose.modeVideoVertical },
-                  { id: 'video_horizontal', icon: Monitor, label: t.compose.modeVideoHorizontal }
+                  { id: 'video_vertical', icon: Smartphone, label: t.compose.modeReels }
                 ].map(mode => (
                   <motion.button 
                     key={mode.id}
@@ -935,8 +962,28 @@ export default function ComposePage() {
 
                               <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white ${meta.color} shadow-sm text-sm relative overflow-hidden flex-shrink-0`}>
                                 {account.avatar_url ? (
-                                  <img src={account.avatar_url} alt="" className="w-full h-full rounded-full object-cover" />
-                                ) : meta.emoji}
+                                  <img loading="lazy"
+                                    src={accountAvatarUrl(account.id)}
+                                    alt=""
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full rounded-full object-cover"
+                                    onError={(e) => {
+                                      const cleanId = (account.extra_data as any)?.pageId || (account.platform_id?.startsWith('page_') ? account.platform_id.replace('page_', '') : null);
+                                      if (cleanId && !e.currentTarget.dataset.fallback) {
+                                        e.currentTarget.dataset.fallback = '1';
+                                        e.currentTarget.src = `https://graph.facebook.com/${cleanId}/picture?type=large`;
+                                        return;
+                                      }
+                                      e.currentTarget.style.display = 'none';
+                                      const fallbackSpan = e.currentTarget.nextElementSibling as HTMLElement;
+                                      if (fallbackSpan) fallbackSpan.style.display = 'flex';
+                                    }}
+                                  />
+                                ) : null}
+                                <span className={`w-full h-full flex items-center justify-center text-white font-bold text-xs ${account.avatar_url ? 'hidden' : ''}`}>
+                                  {meta.emoji}
+                                </span>
+
 
                                 {isChild && (
                                   <div className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border border-white flex items-center justify-center text-[7px] ${meta.color}`}>
@@ -956,11 +1003,13 @@ export default function ComposePage() {
                                     {t.compose.unsupportedForMode}
                                   </div>
                                 )}
-                                {account.token_expires_soon && (
+
+                                {account.token_expires_soon && account.platform !== 'YOUTUBE' && (
                                   <div className="text-[10px] text-amber-500 font-semibold mt-0.5">
                                     {t.compose.tokenExpiresIn(account.token_expires_in_days ?? 0)}
                                   </div>
                                 )}
+
                               </div>
                               {!isDisabled && (
                                 <motion.div
@@ -1020,7 +1069,7 @@ export default function ComposePage() {
                 {/* Ảnh bìa video */}
                 {(() => {
                   const videoUrl = mediaUrls.find(u => /\.(mp4|mov|avi|mkv|webm)$/i.test(u) || u.includes('drive.google.com'));
-                  const isDriveVideo = !!videoUrl?.includes('drive.google.com');
+                  const isServerVideo = isHostedVideoUrl(videoUrl);
                   const driveLibraryId = videoUrl ? (mediaLibraryIds[videoUrl] || null) : null;
                   if (!videoUrl) {
                     return (
@@ -1043,7 +1092,7 @@ export default function ComposePage() {
                         <div className="relative flex-shrink-0">
                           {thumbUrl ? (
                             <div className="relative group">
-                              <img
+                              <img loading="lazy"
                                 src={thumbUrl}
                                 alt={t.compose.thumbnailAlt}
                                 className="w-40 h-24 object-cover rounded-xl border-2 border-blue-400 shadow-md"
@@ -1070,13 +1119,13 @@ export default function ComposePage() {
                         <div className="flex flex-col gap-2 flex-1">
                           <button
                             onClick={() => setShowFramePicker(true)}
-                            disabled={isDriveVideo && !driveLibraryId}
+                            disabled={isServerVideo && !driveLibraryId}
                             className="flex items-center gap-2.5 px-4 py-3 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl text-sm font-bold text-blue-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                            title={isDriveVideo && !driveLibraryId ? t.compose.driveVideoNoLibraryId : undefined}
+                            title={isServerVideo && !driveLibraryId ? t.compose.driveVideoNoLibraryId : undefined}
                           >
                             <Film className="w-4 h-4" />
                             {t.compose.chooseFrameFromVideo}
-                            {isDriveVideo && <span className="text-[10px] font-normal text-blue-500 ml-1">{t.compose.serverSide}</span>}
+                            {isServerVideo && <span className="text-[10px] font-normal text-blue-500 ml-1">{t.compose.serverSide}</span>}
                           </button>
                           <button
                             onClick={() => { setLibraryMode('thumb'); setShowLibrary(true); }}
@@ -1287,7 +1336,7 @@ export default function ComposePage() {
                             <div className="absolute inset-0 flex items-center justify-center text-slate-500">
                               <Film className="w-8 h-8" />
                             </div>
-                            <img
+                            <img loading="lazy"
                               src={previewSrc}
                               alt=""
                               className="absolute inset-0 w-full h-full object-cover"
@@ -1295,7 +1344,7 @@ export default function ComposePage() {
                             />
                           </div>
                         ) : (
-                          <img
+                          <img loading="lazy"
                             src={previewSrc}
                             alt=""
                             className="w-full h-full object-cover"
@@ -1441,6 +1490,16 @@ export default function ComposePage() {
           </div>
 
           <div className="p-5 bg-white border-t border-slate-200">
+            {selectedTikTokAccounts.length > 0 && activeTab !== 'draft' && (
+              <div className="mb-4">
+                <TikTokPostSettings
+                  accounts={selectedTikTokAccounts}
+                  value={tiktokSettings}
+                  onChange={setTiktokSettings}
+                  onInfoChange={setTiktokInfo}
+                />
+              </div>
+            )}
             <div className="flex items-center gap-2 mb-4 text-slate-800 font-bold text-[13px]">
               <Clock className="w-4 h-4 text-slate-500" /> {t.compose.postingTimeLabel}
             </div>
@@ -1517,16 +1576,15 @@ export default function ComposePage() {
               setMediaUrls(prev => Array.from(new Set([...prev, ...urls])));
               if (thumbMap) setMediaThumbs(prev => ({ ...prev, ...thumbMap }));
               if (idMap) setMediaLibraryIds(prev => ({ ...prev, ...idMap }));
-              // Nếu chọn video Drive và chưa có ảnh bìa → tự động dùng thumbnail FFmpeg
+              // Nếu chọn video và chưa có ảnh bìa → tự động dùng thumbnail FFmpeg
               if (thumbMap && !thumbUrl) {
-                const firstVideoThumb = urls.find(u => u.includes('drive.google.com') && thumbMap[u]);
+                const firstVideoThumb = urls.find(u => isHostedVideoUrl(u) && thumbMap[u]);
                 if (firstVideoThumb) {
                   setThumbUrl(thumbMap[firstVideoThumb]);
                   toast.success(t.compose.thumbnailAutoSet);
                 }
               }
-              if (postMode === 'text') setPostMode('image');
-              if (!thumbMap || !urls.some(u => u.includes('drive.google.com') && thumbMap?.[u])) {
+              if (!thumbMap || !urls.some(u => isHostedVideoUrl(u) && thumbMap?.[u])) {
                 toast.success(t.compose.filesAddedFromLibrary(urls.length));
               }
             }
@@ -1567,14 +1625,14 @@ export default function ComposePage() {
                         {(d.thumb_url || d.media_urls?.[0]) && (
                           <div className="w-16 h-16 rounded-xl overflow-hidden shrink-0 border border-slate-100">
                             {d.thumb_url ? (
-                              <img src={d.thumb_url} alt="" className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }} />
+                              <img loading="lazy" src={d.thumb_url} alt="" className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }} />
                             ) : /\.(mp4|mov|avi|mkv|webm)$/i.test(d.media_urls[0]) ? (
                               <div className="w-full h-full bg-slate-900 flex items-center justify-center"><Smartphone className="w-6 h-6 text-white/50" /></div>
                             ) : (() => {
                               const driveId = d.media_urls[0].includes('drive.google.com')
                                 ? (d.media_urls[0].match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || d.media_urls[0].match(/[?&]id=([a-zA-Z0-9_-]+)/))?.[1]
                                 : null;
-                              return <img src={driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w200` : d.media_urls[0]} alt="" className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }} />;
+                              return <img loading="lazy" src={driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w200` : d.media_urls[0]} alt="" className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.3'; }} />;
                             })()}
                           </div>
                         )}

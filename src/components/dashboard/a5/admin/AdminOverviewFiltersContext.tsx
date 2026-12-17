@@ -45,6 +45,7 @@ export interface AdminOverviewFiltersValue {
   setTeamFilter: (v: string) => void;
   /** Danh sách team thật để đổ vào dropdown — nạp động từ API, không hard-code. */
   teamOptions: TeamOption[];
+  selectedTeamId?: string;
 
   dateFrom: string;
   dateTo: string;
@@ -103,6 +104,8 @@ export function AdminOverviewFiltersProvider({ children }: { children: ReactNode
   }, [optionsQuery.data]);
 
   const teams = dataQuery.data?.teams ?? [];
+  const selectedTeamId =
+    teamFilter === "all" ? undefined : optionsQuery.data?.teams.find((t) => t.name === teamFilter)?.id;
 
   const teamTotals: TeamTotals = useMemo(() => {
     const base = teams.reduce(
@@ -140,6 +143,7 @@ export function AdminOverviewFiltersProvider({ children }: { children: ReactNode
     teamFilter,
     setTeamFilter,
     teamOptions,
+    selectedTeamId,
     dateFrom,
     dateTo,
     setDateRange,

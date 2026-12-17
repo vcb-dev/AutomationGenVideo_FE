@@ -1,8 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
-  Gauge, Loader2, AlertTriangle, RefreshCw, Sparkles, Copy, Check, ArrowLeft, Plus, Eraser, AudioLines,
+  Gauge, Loader2, AlertTriangle, RefreshCw, Sparkles, Copy, Check, ArrowLeft, Plus, Eraser, FileText,
 } from 'lucide-react'
 import {
   analyzePaastContent,
@@ -12,13 +12,14 @@ import {
 } from '@/lib/api/paast-analyzer'
 import {
   PAAST_MIN_LENGTH, LAYER_META, CRITERIA_LAYERS, VerdictBadge, LayerBlock, CriterionCard,
+  ScoreBandBadge, VideoRealismPanel, PreferInsightsBlock,
   renderHighlighted, stripAddTags, extractErrorMessage,
 } from '@/components/task-auto/paast-score-display'
-import { TtsVoiceModal } from '@/components/task-auto/TtsVoiceModal'
 
 // Công cụ chấm điểm PAAST độc lập, không gắn với task cụ thể — dán/gõ content bất kỳ để chấm,
 // tách ra khỏi ContentSection (chi tiết task) theo yêu cầu người dùng để dùng nhanh mà không cần mở task.
-export function ContentScoringTab() {
+// `bare`: bỏ khung thẻ + tiêu đề khi nằm trong ContentScoringDialog (cửa sổ đã có tiêu đề riêng).
+export function ContentScoringTab({ bare = false }: { bare?: boolean } = {}) {
   const [content, setContent] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -26,33 +27,59 @@ export function ContentScoringTab() {
   const [scoredContent, setScoredContent] = useState('')
   const [fromCache, setFromCache] = useState(false)
 
+  // Content dài thường được đưa dưới dạng link Google Docs / Google Drive thay vì dán thẳng.
+  // Chấm từ link: server trích text rồi đổ vào ô bên trên để xem / nâng cấp như content thường.
+  const [fileLink, setFileLink] = useState('')
+
   const [view, setView] = useState<'score' | 'upgraded'>('score')
   const [upgrading, setUpgrading] = useState(false)
   const [upgradeError, setUpgradeError] = useState<string | null>(null)
   const [upgradeResult, setUpgradeResult] = useState<PaastAnalysisHistory | null>(null)
   const [copied, setCopied] = useState(false)
 
-  // Tạo voice nhanh từ content đang chấm (tái dùng TTS Minimax của Tiện ích → Clone Voice) — chỉ
-  // tạo để nghe/tải tại chỗ, không lưu lại.
-  const [showVoiceModal, setShowVoiceModal] = useState(false)
+  // Textarea tự co giãn: reset height 'auto' trước khi đo scrollHeight để co lại đúng khi xoá bớt.
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [content])
 
   const trimmed = content.trim()
+  const link = fileLink.trim()
   const tooShort = trimmed.length < PAAST_MIN_LENGTH
+  // Dùng link khi chưa có đủ text dán thẳng nhưng đã nhập link file.
+  const useFile = tooShort && !!link
+  const canScore = useFile || !tooShort
   const isStale = !!result && content !== scoredContent
+
+  // Chấm từ file: nhận về bản ghi có input_text là text đã trích — đổ ngược vào ô content và xoá
+  // link, để từ đó trở đi mọi thao tác (chấm lại, nâng cấp, tạo voice) chạy trên text thường.
+  function applyResult(r: PaastAnalysisHistory, fromFile: boolean) {
+    setResult(r)
+    if (fromFile && r.input_text) {
+      setContent(r.input_text)
+      setScoredContent(r.input_text)
+      setFileLink('')
+    } else {
+      setScoredContent(content)
+    }
+  }
 
   function runAnalyze() {
     setResult(null)
     setError(null)
     setLoading(true)
     setFromCache(false)
-    const target = content
-    analyzePaastContent(target)
+    const fromFile = useFile
+    const source = fromFile ? { fileUrl: link } : content
+    analyzePaastContent(source)
       .then(r => {
         if (r.status === 'FAILED' || !r.analysis_result) {
           setError(r.error_message || 'Không chấm điểm được content này')
         } else {
-          setResult(r)
-          setScoredContent(target)
+          applyResult(r, fromFile)
         }
       })
       .catch(e => setError(extractErrorMessage(e, 'Không chấm điểm được content này')))
@@ -67,12 +94,12 @@ export function ContentScoringTab() {
     setView('score')
     setUpgradeResult(null)
     setUpgradeError(null)
-    const target = content
-    findPaastAnalysisByContent(target)
+    const fromFile = useFile
+    const source = fromFile ? { fileUrl: link } : content
+    findPaastAnalysisByContent(source)
       .then(existing => {
         if (existing && existing.analysis_result) {
-          setResult(existing)
-          setScoredContent(target)
+          applyResult(existing, fromFile)
           setFromCache(true)
           setLoading(false)
         } else {
@@ -123,6 +150,7 @@ export function ContentScoringTab() {
 
   function handleReset() {
     setContent('')
+    setFileLink('')
     setResult(null)
     setScoredContent('')
     setError(null)
@@ -136,18 +164,20 @@ export function ContentScoringTab() {
   const upgradedAnalysis = upgradeResult?.analysis_result
 
   return (
-    <div className="bg-white border border-gray-100 rounded-2xl shadow-sm p-6 space-y-5">
+    <div className={bare ? 'space-y-5' : 'bg-white border border-gray-100 rounded-2xl shadow-sm p-6 space-y-5'}>
+      {!bare && (
       <div className="flex items-center gap-3">
         <div className="w-10 h-10 rounded-xl bg-violet-50 flex items-center justify-center shrink-0">
           <Gauge className="w-5 h-5 text-violet-600" />
         </div>
         <div>
-          <h2 className="text-base font-bold text-slate-900">Chấm điểm content (PAAST)</h2>
+          <h2 className="text-base font-bold text-slate-900">Chấm điểm nội dung (PAAST)</h2>
           <p className="text-sm text-slate-400">
             Dán hoặc gõ nội dung bất kỳ để chấm theo 5 lăng kính Prefer · Action · Acknowledge · Stick · Trust — không cần gắn với task cụ thể.
           </p>
         </div>
       </div>
+      )}
 
       {/* Ô nhập content */}
       <div>
@@ -158,12 +188,32 @@ export function ContentScoringTab() {
           </p>
         </div>
         <textarea
+          ref={textareaRef}
           value={content}
           onChange={e => setContent(e.target.value)}
-          rows={8}
           placeholder="Dán hoặc gõ content tại đây để chấm điểm..."
-          className="w-full text-sm text-gray-800 leading-relaxed whitespace-pre-line bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-3 resize-y focus:outline-none focus:ring-2 focus:ring-violet-300 focus:border-violet-300"
+          className="w-full text-sm text-gray-800 leading-relaxed whitespace-pre-line bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-3 resize-none overflow-hidden min-h-[180px] focus:outline-none focus:ring-2 focus:ring-violet-300 focus:border-violet-300"
         />
+      </div>
+
+      {/* Hoặc chấm từ link file — dùng khi content dài để trong Google Docs/Drive thay vì dán */}
+      <div>
+        <div className="flex items-center gap-1.5 mb-1.5">
+          <FileText className="w-3.5 h-3.5 text-gray-400" />
+          <p className="text-xs font-medium text-gray-400">Hoặc dán link Google Docs / Google Drive (Word, PDF, text)</p>
+        </div>
+        <input
+          type="url"
+          value={fileLink}
+          onChange={e => setFileLink(e.target.value)}
+          placeholder="https://docs.google.com/document/d/..."
+          className="w-full text-sm text-gray-800 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-violet-300 focus:border-violet-300"
+        />
+        {useFile && (
+          <p className="text-xs text-violet-500 mt-1.5">
+            Sẽ đọc nội dung từ link này để chấm — file cần mở quyền "Bất kỳ ai có đường liên kết".
+          </p>
+        )}
       </div>
 
       {/* Hành động */}
@@ -171,10 +221,10 @@ export function ContentScoringTab() {
         <button
           type="button"
           onClick={handleScore}
-          disabled={tooShort || loading}
-          title={tooShort ? `Cần ít nhất ${PAAST_MIN_LENGTH} ký tự để chấm điểm` : undefined}
+          disabled={!canScore || loading}
+          title={!canScore ? `Cần ít nhất ${PAAST_MIN_LENGTH} ký tự nội dung, hoặc dán link file để chấm điểm` : undefined}
           className={`flex items-center gap-1.5 text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors ${
-            !tooShort && !loading
+            canScore && !loading
               ? 'bg-violet-600 hover:bg-violet-700 text-white'
               : 'bg-gray-100 text-gray-400 cursor-not-allowed'
           }`}
@@ -193,7 +243,7 @@ export function ContentScoringTab() {
             <RefreshCw className="w-3.5 h-3.5" /> Chấm điểm lại
           </button>
         )}
-        {(content || result) && (
+        {(content || fileLink || result) && (
           <button
             type="button"
             onClick={handleReset}
@@ -202,19 +252,6 @@ export function ContentScoringTab() {
             <Eraser className="w-3.5 h-3.5" /> Xoá, làm lại
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setShowVoiceModal(true)}
-          disabled={!content.trim()}
-          title={!content.trim() ? 'Cần có nội dung để tạo voice' : undefined}
-          className={`flex items-center gap-1.5 text-sm font-medium px-3.5 py-2 rounded-lg border transition-colors ${
-            content.trim()
-              ? 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-              : 'bg-gray-50 border-gray-100 text-gray-300 cursor-not-allowed'
-          }`}
-        >
-          <AudioLines className="w-3.5 h-3.5" /> Tạo voice
-        </button>
       </div>
 
       {isStale && !loading && (
@@ -244,22 +281,30 @@ export function ContentScoringTab() {
               <p className="text-3xl font-extrabold text-violet-700 mt-0.5 leading-none">
                 {result.total_score}<span className="text-base font-semibold text-violet-400">/100</span>
               </p>
-              {analysis.verdict && <VerdictBadge verdict={analysis.verdict} className="mt-2" />}
+              <div className="flex items-center gap-2 flex-wrap mt-2">
+                {analysis.verdict && <VerdictBadge verdict={analysis.verdict} />}
+                {analysis.score_band && <ScoreBandBadge band={analysis.score_band} />}
+              </div>
             </div>
             <div className="flex gap-2">
-              {(['prefer', 'action', 'acknowledge', 'stick', 'trust'] as const).map(key => (
-                <div key={key} className="text-center">
-                  <div
-                    className={`w-9 h-9 rounded-lg ${LAYER_META[key].bg} border ${LAYER_META[key].border} flex items-center justify-center text-xs font-bold ${LAYER_META[key].color}`}
-                    title={`${LAYER_META[key].label}: ${analysis.layers[key].score}/20`}
-                  >
-                    {analysis.layers[key].score}
+              {(['prefer', 'action', 'acknowledge', 'stick', 'trust'] as const).map(key => {
+                const max = analysis.layers[key].max ?? LAYER_META[key].max
+                return (
+                  <div key={key} className="text-center">
+                    <div
+                      className={`w-9 h-9 rounded-lg ${LAYER_META[key].bg} border ${LAYER_META[key].border} flex items-center justify-center text-xs font-bold ${LAYER_META[key].color}`}
+                      title={`${LAYER_META[key].label}: ${analysis.layers[key].score}/${max}`}
+                    >
+                      {analysis.layers[key].score}
+                    </div>
+                    <p className="text-[10px] text-gray-400 mt-1 uppercase">{key[0]}</p>
                   </div>
-                  <p className="text-[10px] text-gray-400 mt-1 uppercase">{key[0]}</p>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
+
+          {analysis.video_realism && <VideoRealismPanel videoRealism={analysis.video_realism} />}
 
           {analysis.cta_warning?.detected && (
             <div className="bg-orange-50 border border-orange-200 rounded-xl px-4 py-3 flex gap-3">
@@ -275,43 +320,17 @@ export function ContentScoringTab() {
 
           <LayerBlock
             title={LAYER_META.prefer.label} sub={LAYER_META.prefer.sub} score={analysis.layers.prefer.score}
+            max={analysis.layers.prefer.max ?? LAYER_META.prefer.max}
             color={LAYER_META.prefer.color} bg={LAYER_META.prefer.bg} border={LAYER_META.prefer.border}
           >
-            <div className="flex flex-wrap gap-1.5">
-              {analysis.layers.prefer.insights.map(i => (
-                <span
-                  key={i.code}
-                  title={i.description || undefined}
-                  className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
-                    i.status === 'primary'
-                      ? 'bg-amber-600 border-amber-600 text-white'
-                      : i.status === 'secondary'
-                        ? 'bg-white border-amber-400 text-amber-700'
-                        : 'bg-white border-gray-200 text-gray-400'
-                  }`}
-                >
-                  {i.name_en} · {i.name_vi}
-                </span>
-              ))}
-            </div>
-            {analysis.layers.prefer.insights
-              .filter(i => i.status !== 'off' && i.evidence_sentences.length > 0)
-              .map(i => (
-                <div key={i.code} className="mt-2.5 space-y-1">
-                  <p className="text-xs font-semibold text-gray-600">{i.name_en} · {i.name_vi} — {i.description}</p>
-                  {i.evidence_sentences.map((s, idx) => (
-                    <p key={idx} className="text-xs italic text-gray-500 border-l-2 border-amber-300 bg-amber-50/50 px-2.5 py-1.5 rounded-r">
-                      &ldquo;{s}&rdquo;
-                    </p>
-                  ))}
-                </div>
-              ))}
+            <PreferInsightsBlock prefer={analysis.layers.prefer} />
           </LayerBlock>
 
           {CRITERIA_LAYERS.map(key => (
             <LayerBlock
               key={key}
               title={LAYER_META[key].label} sub={LAYER_META[key].sub} score={analysis.layers[key].score}
+              max={analysis.layers[key].max ?? LAYER_META[key].max}
               color={LAYER_META[key].color} bg={LAYER_META[key].bg} border={LAYER_META[key].border}
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -351,9 +370,14 @@ export function ContentScoringTab() {
                 <span className="text-gray-300">→</span>
                 {upgradeResult.total_score}<span className="text-sm font-semibold text-emerald-400">/100</span>
               </p>
-              {upgradedAnalysis.verdict && <VerdictBadge verdict={upgradedAnalysis.verdict} className="mt-2" />}
+              <div className="flex items-center gap-2 flex-wrap mt-2">
+                {upgradedAnalysis.verdict && <VerdictBadge verdict={upgradedAnalysis.verdict} />}
+                {upgradedAnalysis.score_band && <ScoreBandBadge band={upgradedAnalysis.score_band} />}
+              </div>
             </div>
           </div>
+
+          {upgradedAnalysis.video_realism && <VideoRealismPanel videoRealism={upgradedAnalysis.video_realism} />}
 
           {!!upgradedAnalysis.changes_added?.length && (
             <div className="bg-white border border-gray-200 rounded-xl px-4 py-3">
@@ -406,12 +430,6 @@ export function ContentScoringTab() {
           </div>
         </div>
       )}
-
-      <TtsVoiceModal
-        open={showVoiceModal}
-        content={content}
-        onClose={() => setShowVoiceModal(false)}
-      />
     </div>
   )
 }

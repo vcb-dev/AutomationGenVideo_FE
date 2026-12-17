@@ -1,6 +1,15 @@
 import { fetchWithAuth } from '@/lib/api-client';
 // Đi qua BE (proxy sang AI ở src/modules/scraper-proxy), không gọi thẳng AI nữa.
 import type { PlatformKey } from '@/lib/platform-config';
+import { buildDeleteChannelPath, buildSyncAllChannelsPath, type DeletableChannelPlatform } from '@/lib/scrape/delete-channel';
+
+/** BE trả về cả tên kênh lẫn số video đã xoá để FE báo lại mà không phải gọi thêm API. */
+export interface DeleteChannelResponse {
+  deleted: true;
+  id: number;
+  name: string;
+  videos_deleted: number;
+}
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api').replace(/\/$/, '');
 
@@ -28,17 +37,28 @@ export interface ScrapedFanpage {
   is_visible_on_ui: boolean;
   is_periodic_crawl: boolean;
   is_bookmarked: boolean;
+  bookmarked_by_name?: string | null;
+  bookmarked_at?: string | null;
   is_initial_scraped: boolean;
   scraping_status: 'idle' | 'processing' | 'completed' | 'failed';
   last_scraped_at: string | null;
   scrape_error: string | null;
   reels_count: number;
   created_at: string;
+  channel_type?: 'product' | 'content';
+  product_lines?: string[];
   // detail only
   total_views?: number;
   total_likes?: number;
   total_comments?: number;
   total_shares?: number;
+}
+
+export interface ScraperChannelTag {
+  id: number;
+  name: string;
+  slug: string;
+  color?: string;
 }
 
 export interface ScrapedReel {
@@ -139,6 +159,8 @@ export interface XiaohongshuProfile {
   is_verified: boolean;
   is_tracked: boolean;
   is_bookmarked: boolean;
+  bookmarked_by_name?: string | null;
+  bookmarked_at?: string | null;
   is_owned: boolean;
   is_initial_scraped: boolean;
   last_scraped_at: string | null;
@@ -146,6 +168,8 @@ export interface XiaohongshuProfile {
   scrape_error: string | null;
   created_at: string;
   videos_count?: number;
+  channel_type?: 'product' | 'content';
+  product_lines?: string[];
 }
 
 export interface PaginatedXhsProfiles {
@@ -193,6 +217,8 @@ export interface DouyinProfile {
   is_verified: boolean;
   followers_count: number;
   is_bookmarked: boolean;
+  bookmarked_by_name?: string | null;
+  bookmarked_at?: string | null;
   is_tracked: boolean;
   is_owned: boolean;
   is_initial_scraped: boolean;
@@ -201,6 +227,8 @@ export interface DouyinProfile {
   scrape_error: string | null;
   created_at: string;
   videos_in_db: number;
+  channel_type?: 'product' | 'content';
+  product_lines?: string[];
   total_diggs?: number;
   total_comments?: number;
   total_shares?: number;
@@ -240,6 +268,8 @@ export interface TikTokProfile {
   videos_count: number;
   is_tracked: boolean;
   is_bookmarked: boolean;
+  bookmarked_by_name?: string | null;
+  bookmarked_at?: string | null;
   is_owned: boolean;
   is_initial_scraped: boolean;
   scraping_status: 'idle' | 'processing' | 'completed' | 'failed';
@@ -247,6 +277,8 @@ export interface TikTokProfile {
   last_scraped_at: string | null;
   created_at: string;
   videos_in_db: number;
+  channel_type?: 'product' | 'content';
+  product_lines?: string[];
   // detail only
   total_plays?: number;
   total_diggs?: number;
@@ -298,6 +330,9 @@ export interface PaginatedTikTokProfileVideos {
   videos: TikTokProfileVideo[];
 }
 
+/** Khớp với TOGGLE_FIELDS bên BE (instagram-scraper.service.ts). */
+export type InstagramToggleField = 'is_bookmarked' | 'is_tracked' | 'is_owned';
+
 export interface InstagramProfile {
   id: number;
   username: string;
@@ -309,6 +344,8 @@ export interface InstagramProfile {
   posts_count: number;
   is_tracked: boolean;
   is_bookmarked: boolean;
+  bookmarked_by_name?: string | null;
+  bookmarked_at?: string | null;
   is_owned: boolean;
   is_initial_scraped: boolean;
   scraping_status: 'idle' | 'processing' | 'completed' | 'failed';
@@ -316,6 +353,8 @@ export interface InstagramProfile {
   last_scraped_at: string | null;
   created_at: string;
   reels_in_db: number;
+  channel_type?: 'product' | 'content';
+  product_lines?: string[];
   // detail only
   total_plays?: number;
   total_likes?: number;
@@ -363,6 +402,56 @@ export interface PaginatedInstagramReels {
   reels: InstagramReel[];
 }
 
+export type ThreadsToggleField = 'is_bookmarked' | 'is_tracked' | 'is_owned';
+
+export interface ThreadsProfile {
+  id: string | number;
+  threads_user_id?: string;
+  username: string;
+  name?: string;
+  url: string;
+  avatar_url?: string;
+  biography?: string;
+  followers_count: number | string;
+  is_verified: boolean;
+  is_tracked: boolean;
+  is_bookmarked: boolean;
+  is_owned: boolean;
+  scraping_status: 'idle' | 'processing' | 'completed' | 'failed';
+  scrape_error?: string | null;
+  last_scraped_at?: string | null;
+  created_at: string;
+  posts_count?: number;
+}
+
+export interface ThreadsPost {
+  id: string | number;
+  post_id: string;
+  shortcode?: string;
+  url: string;
+  text: string;
+  media_type?: string;
+  thumbnail_url?: string;
+  video_url?: string;
+  author_username?: string;
+  author_name?: string;
+  author_avatar?: string;
+  views_count: number | string;
+  likes_count: number | string;
+  replies_count: number | string;
+  reposts_count: number | string;
+  quotes_count?: number | string;
+  date_posted: string;
+  is_vietnamese?: boolean;
+  profile?: {
+    id?: string | number;
+    username: string;
+    name?: string;
+    avatar_url?: string;
+    is_tracked?: boolean;
+  };
+}
+
 export interface YoutubeProfile {
   id: number;
   channel_id: string;
@@ -380,6 +469,8 @@ export interface YoutubeProfile {
   channel_created_at: string | null;
   is_tracked: boolean;
   is_bookmarked: boolean;
+  bookmarked_by_name?: string | null;
+  bookmarked_at?: string | null;
   is_owned: boolean;
   is_initial_scraped: boolean;
   scraping_status: 'idle' | 'processing' | 'completed' | 'failed';
@@ -387,6 +478,8 @@ export interface YoutubeProfile {
   last_scraped_at: string | null;
   created_at: string;
   shorts_in_db: number;
+  channel_type?: 'product' | 'content';
+  product_lines?: string[];
   // detail only
   total_views?: number;
 }
@@ -453,12 +546,16 @@ export interface KuaishouProfile {
   videos_count: number;
   is_tracked: boolean;
   is_bookmarked: boolean;
+  bookmarked_by_name?: string | null;
+  bookmarked_at?: string | null;
   is_initial_scraped: boolean;
   scraping_status: 'idle' | 'processing' | 'completed' | 'failed';
   scrape_error: string | null;
   last_scraped_at: string | null;
   created_at: string;
   videos_in_db: number;
+  channel_type?: 'product' | 'content';
+  product_lines?: string[];
   // detail only
   total_views?: number;
 }
@@ -546,12 +643,16 @@ export interface BilibiliProfile {
   videos_count: number;
   is_tracked: boolean;
   is_bookmarked: boolean;
+  bookmarked_by_name?: string | null;
+  bookmarked_at?: string | null;
   is_initial_scraped: boolean;
   scraping_status: 'idle' | 'processing' | 'completed' | 'failed';
   scrape_error: string | null;
   last_scraped_at: string | null;
   created_at: string;
   videos_in_db: number;
+  channel_type?: 'product' | 'content';
+  product_lines?: string[];
   // detail only
   total_views?: number;
 }
@@ -684,6 +785,13 @@ export interface ExternalVideo {
   author_name: string;
   author_avatar: string;
   author_username: string;
+  /** Chỉ endpoint kênh nội bộ trả — link phát trực tiếp (hiện chỉ Facebook có, CDN hết hạn sau vài tuần). */
+  video_url?: string | null;
+  /**
+   * Chỉ có khi gọi kèm `with_classification=1`: phân loại của content gắn task đã nối với video
+   * (Facebook). null = video chưa gắn task nào / content chưa phân loại.
+   */
+  content_classification?: { id: string; name: string } | null;
 }
 
 export interface OwnedChannel {
@@ -728,6 +836,12 @@ export interface DailyStats extends PeriodStats {
 
 export interface PlatformStats extends PeriodStats {
   platform: string;
+  /**
+   * false = nền tảng có bài trong kỳ nhưng KHÔNG lấy được lượt xem (ví dụ Instagram khi token
+   * thiếu quyền insight). Khác hẳn với "có lấy được và bằng 0". BE cũ không trả cờ này nên
+   * mặc định coi là true.
+   */
+  viewsAvailable?: boolean;
   previous?: PeriodStats;
   followers: number;
   /** Active channels with posts in period. */
@@ -786,8 +900,10 @@ export interface PlatformMarketStats {
   platform: string;
   vn: number;
   global: number;
+  doda?: number;
   posts_vn: number;
   posts_global: number;
+  posts_doda?: number;
 }
 
 // Backward compatibility alias
@@ -849,6 +965,8 @@ export interface InternalStats {
   contentLines?: ContentLineStats[];
   hashtags?: HashtagStats[];
   alerts?: ChannelAlert[];
+  /** Tổng số cảnh báo trước khi cắt bớt cho vừa màn hình — `alerts` có thể ngắn hơn. */
+  alertTotal?: number;
   totalChannels?: number;
 
   // Backward compatibility:
@@ -860,6 +978,7 @@ export interface InternalStats {
   tuyen_noi_dung?: ContentLineStats[];
   hashtag?: HashtagStats[];
   canh_bao?: ChannelAlert[];
+  tong_canh_bao?: number;
   tong_kenh?: number;
 }
 
@@ -999,12 +1118,14 @@ export interface PaginatedExternalVideos {
   page_size: number;
   total_pages: number;
   videos: ExternalVideo[];
+  /** Chỉ có khi lọc owner_id/team_id — các kênh nội bộ nằm trong phạm vi lọc. */
+  scope_channels?: { platform: string; name: string }[];
 }
 
 export const scraperService = {
   getAllExternalVideos: async (token: string, params: {
     page?: number; page_size?: number; q?: string; sort?: string; platform?: string;
-    min_plays?: number; date_from?: string; date_to?: string;
+    min_plays?: number; date_from?: string; date_to?: string; hidden?: boolean | string;
   }): Promise<PaginatedExternalVideos> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/all-videos${buildParams(params)}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1020,6 +1141,14 @@ export const scraperService = {
     content_line?: string;
     channel?: string;
     hashtag?: string;
+    /** Chỉ video từ kênh người này cầm (ghép qua Quản lý kênh). */
+    owner_id?: string;
+    /** Chỉ video từ kênh của team này. */
+    team_id?: string;
+    /** Phân loại nội dung (id, hoặc 'none' = chưa phân loại) — chỉ video Facebook đã gắn task. */
+    classification_id?: string;
+    /** 1 → mỗi video kèm `content_classification`. */
+    with_classification?: 0 | 1;
   }): Promise<PaginatedExternalVideos> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/owned/videos${buildParams(params)}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1182,6 +1311,7 @@ export const scraperService = {
   getFanpages: async (token: string, params?: {
     page?: number; page_size?: number; search?: string;
     bookmarked?: string; periodic?: string;
+    channel_type?: string; product_line?: string;
   }): Promise<PaginatedFanpages> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/fanpages/${buildParams(params || {})}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1207,6 +1337,58 @@ export const scraperService = {
       body: JSON.stringify({ field }),
     });
     if (!res.ok) throw new Error('Toggle failed');
+    return res.json();
+  },
+
+  // Update classification (channel_type & product_lines) for any platform
+  updateChannelClassification: async (
+    token: string,
+    platform: 'facebook' | 'tiktok' | 'instagram' | 'youtube' | 'douyin' | 'xiaohongshu' | 'kuaishou' | 'bilibili',
+    id: number,
+    data: { channel_type?: string; product_lines?: string[] },
+  ): Promise<any> => {
+    const endpoint = platform === 'facebook'
+      ? `${API_URL}/scraper/fanpages/${id}/classification`
+      : `${API_URL}/scraper/${platform}/profiles/${id}/classification`;
+    const res = await fetchWithAuth(endpoint, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error(body?.error || body?.message || 'Cập nhật phân loại thất bại');
+    }
+    return res.json();
+  },
+
+  updateFanpageClassification: async (
+    token: string,
+    id: number,
+    data: { channel_type?: string; product_lines?: string[] },
+  ): Promise<any> => {
+    return scraperService.updateChannelClassification(token, 'facebook', id, data);
+  },
+
+  // List & create channel tags
+  getChannelTags: async (token: string): Promise<ScraperChannelTag[]> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/fanpages/tags`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return [];
+    return res.json();
+  },
+
+  createChannelTag: async (token: string, data: { name: string; color?: string }): Promise<ScraperChannelTag> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/fanpages/tags`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error(body?.error || body?.message || 'Không thể tạo tag mới');
+    }
     return res.json();
   },
 
@@ -1275,6 +1457,8 @@ export const scraperService = {
 
   getTiktokProfiles: async (token: string, params?: {
     page?: number; page_size?: number; search?: string; sort_by?: 'followers' | 'recent'; is_owned?: boolean;
+    tracked?: string | boolean; bookmarked?: string | boolean; periodic?: string | boolean;
+    channel_type?: string; product_line?: string;
   }): Promise<PaginatedTikTokProfiles> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/tiktok/profiles/${buildParams(params || {})}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1337,6 +1521,8 @@ export const scraperService = {
 
   getInstagramProfiles: async (token: string, params?: {
     page?: number; page_size?: number; search?: string; is_owned?: boolean;
+    tracked?: string | boolean; bookmarked?: string | boolean; periodic?: string | boolean;
+    channel_type?: string; product_line?: string; sort_by?: string;
   }): Promise<PaginatedInstagramProfiles> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/instagram/profiles/${buildParams(params || {})}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1364,7 +1550,11 @@ export const scraperService = {
     return res.json();
   },
 
-  toggleInstagramProfile: async (token: string, id: number, field: 'is_bookmarked' | 'is_tracked'): Promise<any> => {
+  /**
+   * `is_owned` = kênh của công ty (BE chỉ cho leader/admin đổi). Đây là tiêu chí duy nhất để
+   * trang Tổng quan kênh nội bộ tính profile này vào số liệu.
+   */
+  toggleInstagramProfile: async (token: string, id: number, field: InstagramToggleField): Promise<any> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/instagram/profiles/${id}/toggle/`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -1378,6 +1568,7 @@ export const scraperService = {
     page?: number; page_size?: number; q?: string;
     profile_id?: number; min_plays?: number;
     date_from?: string; date_to?: string; sort?: string;
+    is_owned?: boolean | string;
   }): Promise<PaginatedInstagramReels> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/instagram/reels/${buildParams(params || {})}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1411,6 +1602,8 @@ export const scraperService = {
 
   getYoutubeProfiles: async (token: string, params?: {
     page?: number; page_size?: number; search?: string; sort_by?: string; is_owned?: boolean;
+    tracked?: string | boolean; bookmarked?: string | boolean; periodic?: string | boolean;
+    channel_type?: string; product_line?: string;
   }): Promise<PaginatedYoutubeProfiles> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/youtube/profiles/${buildParams(params || {})}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1514,6 +1707,8 @@ export const scraperService = {
 
   getKuaishouProfiles: async (token: string, params?: {
     page?: number; page_size?: number; search?: string; sort_by?: string;
+    tracked?: string | boolean; bookmarked?: string | boolean; periodic?: string | boolean;
+    channel_type?: string; product_line?: string;
   }): Promise<PaginatedKuaishouProfiles> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/kuaishou/profiles/${buildParams(params || {})}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1607,6 +1802,8 @@ export const scraperService = {
 
   getBilibiliProfiles: async (token: string, params?: {
     page?: number; page_size?: number; search?: string; sort_by?: string;
+    tracked?: string | boolean; bookmarked?: string | boolean; periodic?: string | boolean;
+    channel_type?: string; product_line?: string;
   }): Promise<PaginatedBilibiliProfiles> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/bilibili/profiles/${buildParams(params || {})}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1646,12 +1843,12 @@ export const scraperService = {
 
   // ─── FACEBOOK ─────────────────────────────────────────
 
-  // Trigger scrape reels (auto 300/10)
-  triggerScrapeReels: async (token: string, fanpageId: number): Promise<{ message: string; is_scraping?: boolean }> => {
-    const res = await fetchWithAuth(`${API_URL}/scraper/fanpages/scrape-reels/`, {
+  // Trigger scrape reels
+  triggerScrapeReels: async (token: string, fanpageId: number, numOfPosts?: number): Promise<{ message: string; is_scraping?: boolean }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/fanpages/scrape-reels`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fanpage_id: fanpageId }),
+      body: JSON.stringify({ fanpage_id: fanpageId, num_of_posts: numOfPosts }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
@@ -1660,15 +1857,64 @@ export const scraperService = {
     return res.json();
   },
 
-  fanpageScrapeByUrl: async (token: string, url: string): Promise<{ message: string; is_scraping?: boolean; already_exists?: boolean; fanpage_id: number }> => {
-    const res = await fetchWithAuth(`${API_URL}/scraper/fanpages/scrape-by-url/`, {
+  fanpageScrapeByUrl: async (
+    token: string,
+    url: string,
+    numOfPosts?: number,
+    classification?: { channel_type?: string; product_lines?: string[] },
+  ): Promise<{ message: string; is_scraping?: boolean; already_exists?: boolean; fanpage_id: number }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/fanpages/scrape-by-url`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({
+        url,
+        num_of_posts: numOfPosts,
+        channel_type: classification?.channel_type,
+        product_lines: classification?.product_lines,
+      }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
       throw new Error(body?.error || 'Không thể cào fanpage');
+    }
+    return res.json();
+  },
+
+  bulkAddFanpages: async (
+    token: string,
+    urls: string[],
+    classification?: { channel_type?: string; product_lines?: string[] },
+  ): Promise<{
+    total_received: number;
+    added_count: number;
+    skipped_count: number;
+    added_pages: { id: number; name: string; handle: string; page_url: string }[];
+    skipped_urls: { url: string; reason: string }[];
+  }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/fanpages/bulk-add`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        urls,
+        channel_type: classification?.channel_type,
+        product_lines: classification?.product_lines,
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error(body?.error || body?.message || 'Không thể thêm hàng loạt fanpage');
+    }
+    return res.json();
+  },
+
+  periodicRefreshFacebook: async (token: string): Promise<{ success: boolean; message: string }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/fanpages/periodic-refresh`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new Error(body?.error || body?.message || 'Không thể kích hoạt quét định kỳ');
     }
     return res.json();
   },
@@ -1717,13 +1963,15 @@ export const scraperService = {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      throw new Error(body?.error || 'Không thể cào profile Douyin');
+      throw new Error(body?.error || body?.message || 'Không thể cào profile Douyin');
     }
     return res.json();
   },
 
   getDouyinProfiles: async (token: string, params?: {
     page?: number; page_size?: number; search?: string; sort_by?: 'followers' | 'recent'; is_owned?: boolean;
+    tracked?: string | boolean; bookmarked?: string | boolean; periodic?: string | boolean;
+    channel_type?: string; product_line?: string;
   }): Promise<PaginatedDouyinProfiles> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/douyin/profiles/${buildParams(params || {})}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1811,14 +2059,15 @@ export const scraperService = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || 'Thêm profile thất bại');
+      throw new Error(err.error || err.message || 'Thêm profile thất bại');
     }
     return res.json();
   },
 
   getXhsProfiles: async (token: string, params: {
-    q?: string; page?: number; page_size?: number;
-    bookmarked?: boolean; tracked?: boolean; is_owned?: boolean;
+    q?: string; search?: string; page?: number; page_size?: number;
+    bookmarked?: boolean | string; tracked?: boolean | string; periodic?: boolean | string; is_owned?: boolean;
+    channel_type?: string; product_line?: string;
   } = {}): Promise<PaginatedXhsProfiles> => {
     const res = await fetchWithAuth(`${API_URL}/scraper/xiaohongshu/profiles/${buildParams(params)}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -1860,6 +2109,354 @@ export const scraperService = {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return { lookalikes: [] };
+    return res.json();
+  },
+
+  /**
+   * Đồng bộ kênh Instagram nội bộ từ các tài khoản đã kết nối ở trang đăng bài MXH.
+   * Đây là đường duy nhất bật `is_owned` hàng loạt — cron chạy 07:15 mỗi sáng, nút bấm này
+   * để chạy ngay khi vừa kết nối thêm tài khoản.
+   */
+  syncOwnedInstagram: async (
+    token: string,
+  ): Promise<{ status?: string; message?: string; accounts?: number; createdProfiles?: number; updatedProfiles?: number; syncedMedia?: number; failed?: number }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/instagram/owned/sync`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Đồng bộ kênh Instagram thất bại');
+    return res.json();
+  },
+
+  getInstagramSyncStatus: async (token: string): Promise<{ is_syncing: boolean; progress: { current: number; total: number }; started_at?: string; last_result?: any }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/instagram/owned/sync/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return { is_syncing: false, progress: { current: 0, total: 0 } };
+    return res.json();
+  },
+
+  getOwnedThreadsProfiles: async (token: string): Promise<any[]> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/owned/profiles`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return [];
+    return res.json();
+  },
+
+  syncOwnedThreads: async (token: string): Promise<{ status?: string; message?: string; accounts?: number; createdProfiles?: number; updatedProfiles?: number; syncedPosts?: number; failed?: number }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/owned/sync`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Đồng bộ kênh Threads thất bại');
+    return res.json();
+  },
+
+  getThreadsSyncStatus: async (token: string): Promise<{ is_syncing: boolean; progress: { current: number; total: number }; started_at?: string; last_result?: any }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/owned/sync/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return { is_syncing: false, progress: { current: 0, total: 0 } };
+    return res.json();
+  },
+
+  toggleThreadsOwned: async (token: string, username: string, is_owned: boolean): Promise<any> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/owned/toggle-owned`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, is_owned }),
+    });
+    if (!res.ok) throw new Error('Cập nhật trạng thái thất bại');
+    return res.json();
+  },
+
+  /**
+   * Xoá cứng một kênh khám phá bên ngoài. BE xoá kèm toàn bộ video/lịch sử chỉ số của
+   * kênh, không hoàn tác được — luôn gọi qua hộp xác nhận (buildDeleteChannelConfirm).
+   * Chỉ ADMIN/LEADER được phép, vai trò khác sẽ nhận 403.
+   */
+  /**
+   * Đồng bộ lại toàn bộ kênh của một nền tảng (hoặc 'all' cho tất cả). BE chạy nền và trả về ngay.
+   * Hỗ trợ chọn phạm vi (scope: tracked | bookmarked | all) và hình thức (mode: count | days).
+   */
+  syncAllExternalChannels: async (
+    token: string,
+    platform: DeletableChannelPlatform | 'all',
+    options?: {
+      scope?: 'tracked' | 'bookmarked' | 'all';
+      mode?: 'count' | 'days';
+      count?: number;
+      days?: number;
+      is_owned?: boolean;
+    },
+  ): Promise<{ status: string; message: string; already_running?: boolean }> => {
+    if (platform === 'all') {
+      const platforms: DeletableChannelPlatform[] = [
+        'tiktok',
+        'facebook',
+        'instagram',
+        'youtube',
+        'douyin',
+        'xiaohongshu',
+        'kuaishou',
+        'bilibili',
+      ];
+      const results = await Promise.allSettled(
+        platforms.map((p) =>
+          fetchWithAuth(`${API_URL}${buildSyncAllChannelsPath(p)}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: options ? JSON.stringify(options) : undefined,
+          }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`Failed ${p}`))))
+        )
+      );
+      const successCount = results.filter((r) => r.status === 'fulfilled').length;
+      return {
+        status: 'ok',
+        message: `Đã kích hoạt cào dữ liệu cho ${successCount}/${platforms.length} nền tảng trong nền!`,
+      };
+    }
+
+    const res = await fetchWithAuth(`${API_URL}${buildSyncAllChannelsPath(platform)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: options ? JSON.stringify(options) : undefined,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || err.message || 'Không gửi được yêu cầu đồng bộ');
+    }
+    return res.json();
+  },
+
+  deleteExternalChannel: async (
+    token: string,
+    platform: DeletableChannelPlatform,
+    id: number,
+  ): Promise<DeleteChannelResponse> => {
+    const res = await fetchWithAuth(`${API_URL}${buildDeleteChannelPath(platform, id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || err.message || 'Xoá kênh thất bại');
+    }
+    return res.json();
+  },
+
+  deleteScrapedVideo: async (token: string, platform: string, videoId: string): Promise<{ success: boolean; message: string }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/stream/${encodeURIComponent(platform)}/${encodeURIComponent(videoId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Xoá video thất bại');
+    }
+    return res.json();
+  },
+
+  // Threads Scraper (Khám phá kênh ngoài)
+  scrapeThreadsProfile: async (
+    token: string,
+    username: string,
+    target_count?: number,
+    options?: { mode?: 'count' | 'days'; days?: number },
+  ): Promise<any> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/profiles/scrape`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        username,
+        target_count,
+        mode: options?.mode || 'count',
+        days: options?.days,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Cào kênh Threads thất bại');
+    }
+    return res.json();
+  },
+
+  getThreadsProfiles: async (
+    token: string,
+    params?: { search?: string; is_tracked?: boolean; is_bookmarked?: boolean; page?: number; limit?: number },
+  ): Promise<{ items: ThreadsProfile[]; total: number; page: number; limit: number; total_pages: number }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/profiles${buildParams(params || {})}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Không thể tải danh sách kênh Threads');
+    return res.json();
+  },
+
+  getThreadsProfileDetail: async (token: string, id: string | number): Promise<ThreadsProfile> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/profiles/${id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Không thể tải thông tin kênh Threads');
+    return res.json();
+  },
+
+  getThreadsPosts: async (
+    token: string,
+    params?: { search?: string; media_type?: string; sort_by?: string; page?: number; limit?: number },
+  ): Promise<{ items: ThreadsPost[]; total: number; page: number; limit: number; total_pages: number }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/posts${buildParams(params || {})}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Không thể tải kho bài viết và video Threads');
+    return res.json();
+  },
+
+  getThreadsProfilePosts: async (
+    token: string,
+    profileId: string | number,
+    params?: { search?: string; media_type?: string; sort_by?: string; page?: number; limit?: number },
+  ): Promise<{ items: ThreadsPost[]; total: number; page: number; limit: number; total_pages: number }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/profiles/${profileId}/posts${buildParams(params || {})}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Không thể tải bài viết Threads');
+    return res.json();
+  },
+
+  toggleThreadsProfile: async (token: string, id: string | number, field: ThreadsToggleField, value: boolean): Promise<any> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/profiles/${id}/toggle`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ field, value }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Không thể cập nhật trạng thái kênh');
+    }
+    return res.json();
+  },
+
+  deleteThreadsProfile: async (token: string, id: string | number): Promise<{ deleted: boolean; id: number; name: string; videos_deleted: number }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/profiles/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Xoá kênh Threads thất bại');
+    }
+    return res.json();
+  },
+
+  searchThreadsHotPosts: async (
+    token: string,
+    query: string,
+    count: number = 50,
+    options?: { mode?: 'count' | 'days'; days?: number },
+  ): Promise<{ query: string; posts: ThreadsPost[] }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/search/top`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        query,
+        count,
+        mode: options?.mode || 'count',
+        days: options?.days,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Tìm kiếm nội dung Threads thất bại');
+    }
+    return res.json();
+  },
+
+  ingestThreadsHotPosts: async (
+    token: string,
+    posts: ThreadsPost[],
+  ): Promise<{ saved_count: number }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/posts/ingest-hot`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ posts }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Lưu bài viết Threads thất bại');
+    }
+    return res.json();
+  },
+
+  batchScrapeThreadsProfiles: async (
+    token: string,
+    usernames: string[],
+    count?: number,
+    options?: { mode?: 'count' | 'days'; days?: number },
+  ): Promise<{ results: any[]; total: number; succeeded: number; failed: number }> => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/threads/profiles/batch-scrape`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        usernames,
+        count,
+        mode: options?.mode || 'count',
+        days: options?.days,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Cào danh sách kênh thất bại');
+    }
+    return res.json();
+  },
+
+  // Ẩn video không phù hợp (Soft delete / Blacklist)
+  hideVideo: async (token: string, platform: string, postId: string, reason?: string) => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/videos/hide`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ platform, post_id: postId, reason }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Không thể ẩn video');
+    }
+    return res.json();
+  },
+
+  // Khôi phục video đã ẩn
+  restoreVideo: async (token: string, platform: string, postId: string) => {
+    const res = await fetchWithAuth(`${API_URL}/scraper/videos/restore`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ platform, post_id: postId }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Không thể khôi phục video');
+    }
     return res.json();
   },
 };

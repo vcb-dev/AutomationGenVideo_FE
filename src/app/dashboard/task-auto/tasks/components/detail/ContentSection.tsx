@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   FileText, Link2, Mic, Download, X, ChevronDown, ChevronUp,
-  Sparkles, Loader2, Copy, Check, Languages, Save, Send, Clock, CheckCircle2, XCircle, PenLine, Wand2, AudioLines, Gauge,
+  Sparkles, Loader2, Copy, Check, Languages, Save, Send, Clock, CheckCircle2, XCircle, PenLine, Wand2, Gauge, ArrowLeftRight,
+  Video, ExternalLink,
 } from 'lucide-react'
 import { cn, drivePreviewUrl, cleanContentText } from '@/lib/utils'
 import { ServerSearchSelect } from '@/components/task-auto/DarkInput'
+import { isVideoLink } from '@/components/task-auto/ContentSourcePicker'
 import { ConfirmDialog } from '@/components/task-auto/ConfirmDialog'
-import { TtsVoiceModal } from '@/components/task-auto/TtsVoiceModal'
 import { PaastScoreModal } from '@/components/task-auto/PaastScoreModal'
 import type { PaastAnalysisHistory } from '@/lib/api/paast-analyzer'
 import { Section } from './Section'
@@ -75,13 +76,15 @@ function isVNMarket(market?: string | null): boolean {
 interface EditContentProps {
   contentId: string
   onChange: (id: string) => void
-  items: { value: string; label: string; sublabel?: string }[]
+  items: { value: string; label: string; sublabel?: string; meta?: React.ReactNode }[]
   searchValue: string
   onSearchChange: (v: string) => void
   loading: boolean
   currentContentTitle?: string | null
   currentContentId?: string | null
   filterSlot?: React.ReactNode
+  /** Ghi chú dưới ô chọn — vd task Auto chỉ đổi được content, SP/nguồn bị khoá */
+  hint?: React.ReactNode
 }
 
 interface ViewContentProps {
@@ -91,6 +94,8 @@ interface ViewContentProps {
   scriptText?: string | null
   fileUrl?: string | null
   voiceUrl?: string | null
+  /** Thay chữ "Chưa có tiêu đề" khi task chưa gắn content (vd task Auto chờ editor chọn content) */
+  emptyTitle?: React.ReactNode
 }
 
 interface Props {
@@ -113,13 +118,14 @@ interface Props {
   sourceTranslations?: ContentTranslation[]
   /** Báo cho parent (TaskDetailPanel) biết còn thay đổi chưa lưu — để chặn đóng panel mất dữ liệu. */
   onDirtyChange?: (dirty: boolean) => void
+  onChangeContent?: () => void
 }
 
 export function ContentSection({
   editMode, edit, view, taskId, isAssignee, canApproveReject,
   productName, productSku, productPrice, productMaterial, productPriceSegment, productLine, productMarket,
   editorMarket, sourceTranslations,
-  onDirtyChange,
+  onDirtyChange, onChangeContent,
 }: Props) {
   const [voiceOpen, setVoiceOpen] = useState(false)
   const [filePreviewOpen, setFilePreviewOpen] = useState(false)
@@ -150,11 +156,7 @@ export function ContentSection({
 
   // Chấm điểm PAAST — công cụ học hỏi/cải thiện, mọi role đều dùng được, không phải bước duyệt.
   const [showScoreModal, setShowScoreModal] = useState(false)
-  const [scoreCache, setScoreCache] = useState<{ content: string; result: PaastAnalysisHistory } | null>(null)
-
-  // Tạo voice nhanh từ content hiện tại (tái dùng TTS Minimax của Tiện ích → Clone Voice) — chỉ
-  // tạo để nghe/tải tại chỗ, không lưu lại vào task.
-  const [showVoiceModal, setShowVoiceModal] = useState(false)
+  const [scoreCache, setScoreCache] = useState<{ key: string; result: PaastAnalysisHistory } | null>(null)
 
   // "Sinh lại" ghi đè toàn bộ ô content — hỏi lại nếu đang có sửa tay chưa lưu để tránh mất trắng.
   const [showRegenConfirm, setShowRegenConfirm] = useState(false)
@@ -166,6 +168,7 @@ export function ContentSection({
 
   const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const translationTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const rejectReasonRef = useRef<HTMLTextAreaElement | null>(null)
   // true khi người dùng đã tự gõ tay — chặn không cho pre-fill mặc định ghi đè lên bản đang gõ dở.
   const userTouchedRef = useRef(false)
 
@@ -191,6 +194,7 @@ export function ContentSection({
   // Co giãn textarea theo nội dung — chạy lại cả khi gõ tay lẫn khi content được nạp/sinh AI/dịch.
   useEffect(() => { autoResize(contentTextareaRef.current) }, [editedContent, rewriteMode])
   useEffect(() => { autoResize(translationTextareaRef.current) }, [editedTranslationContent])
+  useEffect(() => { autoResize(rejectReasonRef.current) }, [rejectReason, showRejectInput])
 
   // So với baseline hiện có (bản đã lưu, hoặc mặc định = script gốc nếu chưa từng lưu) — không phải
   // so với '' — để tránh báo "Chưa lưu" ngay khi vừa mở task mới chưa ai đụng vào.
@@ -388,6 +392,12 @@ export function ContentSection({
   const hasContent = !!(view.contentTitle || view.scriptText || view.fileUrl)
   const hasProduct = !!productName
   const canGenerate = hasContent && hasProduct
+
+  // Chấm điểm PAAST được khi có đủ text dán thẳng, HOẶC content nằm trong file đính kèm
+  // (server tự trích text — thường là link Google Docs của content dài).
+  const hasScoreText = editedContent.trim().length >= PAAST_MIN_LENGTH
+  const canScorePaast = hasScoreText || !!view.fileUrl
+  const scoreKey = hasScoreText ? editedContent : (view.fileUrl || '')
   // Ưu tiên market gắn thẳng vào content/sản phẩm nếu là thị trường nước ngoài (content/sản phẩm
   // được gắn nhãn rõ cho thị trường đó); nếu cả hai đều trống hoặc là VN (vd. content lấy từ kho
   // tổng vốn mặc định VIETNAM) thì rơi về market của team đang xử lý task (editorMarket) — đây là
@@ -440,13 +450,27 @@ export function ContentSection({
               Hiện tại: <span className="font-medium text-slate-600">{edit.currentContentTitle}</span>
             </p>
           )}
+          {edit.hint && <p className="mt-2 text-xs text-slate-500 pl-1">{edit.hint}</p>}
         </div>
       ) : (
         <div className="p-5 space-y-4">
           <div>
-            <p className="text-base font-bold text-gray-900 leading-snug">
-              {view.contentTitle || <span className="text-gray-400 font-normal italic">Chưa có tiêu đề</span>}
-            </p>
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-base font-bold text-gray-900 leading-snug">
+                {view.contentTitle || view.emptyTitle || <span className="text-gray-400 font-normal italic">Chưa có tiêu đề</span>}
+              </p>
+              {onChangeContent && (
+                <button
+                  type="button"
+                  onClick={onChangeContent}
+                  disabled={dirty}
+                  title={dirty ? 'Lưu hoặc huỷ phần content đang sửa trước khi đổi content' : 'Chọn content trong kho hoặc viết mới cho task này'}
+                  className="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" /> {view.contentTitle ? 'Đổi content' : 'Chọn content'}
+                </button>
+              )}
+            </div>
             <div className="flex flex-wrap gap-2 mt-2">
               {view.contentMarket && (
                 <span className={cn(
@@ -541,30 +565,22 @@ export function ContentSection({
             <button
               type="button"
               onClick={() => setShowScoreModal(true)}
-              disabled={editedContent.trim().length < PAAST_MIN_LENGTH}
-              title={editedContent.trim().length < PAAST_MIN_LENGTH ? `Cần ít nhất ${PAAST_MIN_LENGTH} ký tự để chấm điểm` : undefined}
+              disabled={!canScorePaast}
+              title={
+                !canScorePaast
+                  ? `Cần ít nhất ${PAAST_MIN_LENGTH} ký tự nội dung, hoặc có file content đính kèm để chấm điểm`
+                  : !hasScoreText
+                  ? 'Chấm điểm từ file content đính kèm'
+                  : undefined
+              }
               className={cn(
                 'flex items-center gap-1.5 text-sm font-medium px-3.5 py-2 rounded-lg border transition-colors',
-                editedContent.trim().length >= PAAST_MIN_LENGTH
+                canScorePaast
                   ? 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
                   : 'bg-gray-50 border-gray-100 text-gray-300 cursor-not-allowed',
               )}
             >
               <Gauge className="w-3.5 h-3.5" /> Chấm điểm content
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowVoiceModal(true)}
-              disabled={!editedContent.trim()}
-              title={!editedContent.trim() ? 'Cần có content để tạo voice' : undefined}
-              className={cn(
-                'flex items-center gap-1.5 text-sm font-medium px-3.5 py-2 rounded-lg border transition-colors',
-                editedContent.trim()
-                  ? 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-                  : 'bg-gray-50 border-gray-100 text-gray-300 cursor-not-allowed',
-              )}
-            >
-              <AudioLines className="w-3.5 h-3.5" /> Tạo voice
             </button>
             {(foreignMarket || script?.translation) && (
               <button
@@ -645,30 +661,33 @@ export function ContentSection({
                 </div>
               )}
               {canApproveReject && showRejectInput && (
-                <div className="flex items-center gap-2 w-full pt-1">
-                  <input
-                    type="text"
+                <div className="w-full space-y-2 pt-1">
+                  <textarea
+                    ref={rejectReasonRef}
                     autoFocus
+                    rows={2}
                     value={rejectReason}
                     onChange={e => setRejectReason(e.target.value)}
                     placeholder="Lý do từ chối (tuỳ chọn)..."
-                    className="flex-1 text-sm bg-white border border-red-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-red-300"
+                    className="w-full text-sm bg-white border border-red-200 rounded-lg px-3 py-2 resize-none overflow-y-auto max-h-[200px] focus:outline-none focus:ring-2 focus:ring-red-300"
                   />
-                  <button
-                    type="button"
-                    onClick={() => handleReview('REJECTED')}
-                    disabled={!!reviewing}
-                    className="flex items-center gap-1.5 text-sm font-semibold px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white transition-colors shrink-0"
-                  >
-                    {reviewing === 'REJECTED' && <Loader2 className="w-4 h-4 animate-spin" />} Xác nhận từ chối
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setShowRejectInput(false); setRejectReason('') }}
-                    className="text-sm font-semibold px-3.5 py-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors shrink-0"
-                  >
-                    Huỷ
-                  </button>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleReview('REJECTED')}
+                      disabled={!!reviewing}
+                      className="flex items-center gap-1.5 text-sm font-semibold px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white transition-colors shrink-0"
+                    >
+                      {reviewing === 'REJECTED' && <Loader2 className="w-4 h-4 animate-spin" />} Xác nhận từ chối
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowRejectInput(false); setRejectReason('') }}
+                      className="text-sm font-semibold px-3.5 py-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors shrink-0"
+                    >
+                      Huỷ
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -813,13 +832,22 @@ export function ContentSection({
           {(view.fileUrl || view.voiceUrl) && (
             <div className="space-y-3">
               <div className="flex flex-wrap gap-2">
-                {view.fileUrl && (
+                {view.fileUrl && (isVideoLink(view.fileUrl) ? (
+                  <a
+                    href={view.fileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 px-3.5 py-2 rounded-lg transition-colors">
+                    <Video className="w-3.5 h-3.5 text-indigo-500" aria-hidden="true" /> Xem video content
+                    <ExternalLink className="w-3 h-3 text-gray-400" aria-hidden="true" />
+                  </a>
+                ) : (
                   <button
                     onClick={() => setFilePreviewOpen(true)}
                     className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 px-3.5 py-2 rounded-lg transition-colors">
                     <Link2 className="w-3.5 h-3.5 text-indigo-500" /> Xem File Content
                   </button>
-                )}
+                ))}
                 {view.voiceUrl && (
                   <>
                     <button
@@ -944,22 +972,17 @@ export function ContentSection({
       <PaastScoreModal
         open={showScoreModal}
         content={editedContent}
+        fileUrl={view.fileUrl}
         onClose={() => setShowScoreModal(false)}
-        cachedResult={scoreCache?.content === editedContent ? scoreCache.result : null}
-        onAnalyzed={result => setScoreCache({ content: editedContent, result })}
+        cachedResult={scoreCache?.key === scoreKey ? scoreCache.result : null}
+        onAnalyzed={result => setScoreCache({ key: scoreKey, result })}
         onApply={(upgradedContent, result) => {
           // Đưa bản nâng cấp vào content như 1 lần sửa tay — vẫn cần bấm "Lưu" để lưu thật sự.
           userTouchedRef.current = true
           setRewriteMode(true)
           setEditedContent(upgradedContent)
-          setScoreCache({ content: upgradedContent, result })
+          setScoreCache({ key: upgradedContent, result })
         }}
-      />
-
-      <TtsVoiceModal
-        open={showVoiceModal}
-        content={editedContent}
-        onClose={() => setShowVoiceModal(false)}
       />
 
       <ConfirmDialog

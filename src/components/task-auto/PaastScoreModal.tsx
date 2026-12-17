@@ -10,15 +10,22 @@ import {
   findPaastAnalysisByContent,
   upgradePaastAnalysis,
   type PaastAnalysisHistory,
+  type PaastScoreInput,
 } from '@/lib/api/paast-analyzer'
 import {
+  PAAST_MIN_LENGTH,
   LAYER_META, CRITERIA_LAYERS, VerdictBadge, LayerBlock, CriterionCard,
+  ScoreBandBadge, VideoRealismPanel, PreferInsightsBlock,
   renderHighlighted, stripAddTags, extractErrorMessage,
 } from './paast-score-display'
+import { useBackdropClose } from '@/hooks/useBackdropClose'
 
 interface Props {
   open: boolean
   content: string
+  /** Link file chứa nội dung (thường là Google Docs) — dùng khi `content` rỗng/quá ngắn vì
+   *  content dài được đính kèm dưới dạng file. Server tự trích text rồi chấm. */
+  fileUrl?: string | null
   onClose: () => void
   /** Kết quả đã chấm trước đó cho đúng nội dung này (do component cha cache) — nếu có thì hiển thị lại,
    *  không gọi phân tích lại. Truyền `null`/`undefined` khi content chưa từng được chấm hoặc đã bị sửa. */
@@ -30,11 +37,15 @@ interface Props {
   onApply?: (upgradedContent: string, result: PaastAnalysisHistory) => void
 }
 
-export function PaastScoreModal({ open, content, onClose, cachedResult, onAnalyzed, onApply }: Props) {
+export function PaastScoreModal({ open, content, fileUrl, onClose, cachedResult, onAnalyzed, onApply }: Props) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<PaastAnalysisHistory | null>(null)
   const [fromCache, setFromCache] = useState(false)
+
+  // Không có (đủ) text dán thẳng nhưng có file đính kèm → chấm từ file, server tự trích text.
+  const useFile = content.trim().length < PAAST_MIN_LENGTH && !!fileUrl
+  const scoreSource: PaastScoreInput = useFile ? { fileUrl: fileUrl as string } : content
 
   // Màn "nâng cấp content" — tách riêng khỏi state chấm điểm, chỉ có khi user chủ động bấm nâng cấp.
   const [view, setView] = useState<'score' | 'upgraded'>('score')
@@ -48,7 +59,7 @@ export function PaastScoreModal({ open, content, onClose, cachedResult, onAnalyz
     setError(null)
     setLoading(true)
     setFromCache(false)
-    analyzePaastContent(content)
+    analyzePaastContent(scoreSource)
       .then(r => {
         if (r.status === 'FAILED' || !r.analysis_result) {
           setError(r.error_message || 'Không chấm điểm được content này')
@@ -68,7 +79,7 @@ export function PaastScoreModal({ open, content, onClose, cachedResult, onAnalyz
     setError(null)
     setLoading(true)
     setFromCache(false)
-    findPaastAnalysisByContent(content)
+    findPaastAnalysisByContent(scoreSource)
       .then(existing => {
         if (existing && existing.analysis_result) {
           setResult(existing)
@@ -131,7 +142,9 @@ export function PaastScoreModal({ open, content, onClose, cachedResult, onAnalyz
     }
     checkExistingThenAnalyze()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, content, cachedResult])
+  }, [open, content, fileUrl, cachedResult])
+
+  const backdrop = useBackdropClose(onClose)
 
   if (!open) return null
 
@@ -140,7 +153,7 @@ export function PaastScoreModal({ open, content, onClose, cachedResult, onAnalyz
 
   return (
     <div className="fixed inset-0 z-[1005] flex items-center justify-center p-4 sm:p-6">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" {...backdrop} />
       <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
@@ -155,7 +168,9 @@ export function PaastScoreModal({ open, content, onClose, cachedResult, onAnalyz
               <p className="text-xs text-slate-400">
                 {view === 'upgraded'
                   ? 'AI đã bổ sung phần còn thiếu theo gợi ý, giữ nguyên văn phong gốc'
-                  : fromCache ? 'Đã chấm điểm trước đó — hiển thị lại kết quả cũ' : 'Prefer · Action · Acknowledge · Stick · Trust'}
+                  : fromCache ? 'Đã chấm điểm trước đó — hiển thị lại kết quả cũ'
+                  : useFile ? 'Đọc nội dung từ file đính kèm rồi chấm theo 5 lăng kính PAAST'
+                  : 'Prefer · Action · Acknowledge · Stick · Trust'}
               </p>
             </div>
           </div>
@@ -197,22 +212,30 @@ export function PaastScoreModal({ open, content, onClose, cachedResult, onAnalyz
                   <p className="text-3xl font-extrabold text-violet-700 mt-0.5 leading-none">
                     {result.total_score}<span className="text-base font-semibold text-violet-400">/100</span>
                   </p>
-                  {analysis.verdict && <VerdictBadge verdict={analysis.verdict} className="mt-2" />}
+                  <div className="flex items-center gap-2 flex-wrap mt-2">
+                    {analysis.verdict && <VerdictBadge verdict={analysis.verdict} />}
+                    {analysis.score_band && <ScoreBandBadge band={analysis.score_band} />}
+                  </div>
                 </div>
                 <div className="flex gap-2">
-                  {(['prefer', 'action', 'acknowledge', 'stick', 'trust'] as const).map(key => (
-                    <div key={key} className="text-center">
-                      <div
-                        className={`w-9 h-9 rounded-lg ${LAYER_META[key].bg} border ${LAYER_META[key].border} flex items-center justify-center text-xs font-bold ${LAYER_META[key].color}`}
-                        title={`${LAYER_META[key].label}: ${analysis.layers[key].score}/20`}
-                      >
-                        {analysis.layers[key].score}
+                  {(['prefer', 'action', 'acknowledge', 'stick', 'trust'] as const).map(key => {
+                    const max = analysis.layers[key].max ?? LAYER_META[key].max
+                    return (
+                      <div key={key} className="text-center">
+                        <div
+                          className={`w-9 h-9 rounded-lg ${LAYER_META[key].bg} border ${LAYER_META[key].border} flex items-center justify-center text-xs font-bold ${LAYER_META[key].color}`}
+                          title={`${LAYER_META[key].label}: ${analysis.layers[key].score}/${max}`}
+                        >
+                          {analysis.layers[key].score}
+                        </div>
+                        <p className="text-[10px] text-gray-400 mt-1 uppercase">{key[0]}</p>
                       </div>
-                      <p className="text-[10px] text-gray-400 mt-1 uppercase">{key[0]}</p>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
+
+              {analysis.video_realism && <VideoRealismPanel videoRealism={analysis.video_realism} />}
 
               {/* CTA warning */}
               {analysis.cta_warning?.detected && (
@@ -230,37 +253,10 @@ export function PaastScoreModal({ open, content, onClose, cachedResult, onAnalyz
               {/* Prefer — đánh giá tổng thể */}
               <LayerBlock
                 title={LAYER_META.prefer.label} sub={LAYER_META.prefer.sub} score={analysis.layers.prefer.score}
+                max={analysis.layers.prefer.max ?? LAYER_META.prefer.max}
                 color={LAYER_META.prefer.color} bg={LAYER_META.prefer.bg} border={LAYER_META.prefer.border}
               >
-                <div className="flex flex-wrap gap-1.5">
-                  {analysis.layers.prefer.insights.map(i => (
-                    <span
-                      key={i.code}
-                      title={i.description || undefined}
-                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
-                        i.status === 'primary'
-                          ? 'bg-amber-600 border-amber-600 text-white'
-                          : i.status === 'secondary'
-                            ? 'bg-white border-amber-400 text-amber-700'
-                            : 'bg-white border-gray-200 text-gray-400'
-                      }`}
-                    >
-                      {i.name_en} · {i.name_vi}
-                    </span>
-                  ))}
-                </div>
-                {analysis.layers.prefer.insights
-                  .filter(i => i.status !== 'off' && i.evidence_sentences.length > 0)
-                  .map(i => (
-                    <div key={i.code} className="mt-2.5 space-y-1">
-                      <p className="text-xs font-semibold text-gray-600">{i.name_en} · {i.name_vi} — {i.description}</p>
-                      {i.evidence_sentences.map((s, idx) => (
-                        <p key={idx} className="text-xs italic text-gray-500 border-l-2 border-amber-300 bg-amber-50/50 px-2.5 py-1.5 rounded-r">
-                          &ldquo;{s}&rdquo;
-                        </p>
-                      ))}
-                    </div>
-                  ))}
+                <PreferInsightsBlock prefer={analysis.layers.prefer} />
               </LayerBlock>
 
               {/* Action / Acknowledge / Stick / Trust — đánh giá từng tiêu chí */}
@@ -268,6 +264,7 @@ export function PaastScoreModal({ open, content, onClose, cachedResult, onAnalyz
                 <LayerBlock
                   key={key}
                   title={LAYER_META[key].label} sub={LAYER_META[key].sub} score={analysis.layers[key].score}
+                  max={analysis.layers[key].max ?? LAYER_META[key].max}
                   color={LAYER_META[key].color} bg={LAYER_META[key].bg} border={LAYER_META[key].border}
                 >
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -289,9 +286,15 @@ export function PaastScoreModal({ open, content, onClose, cachedResult, onAnalyz
                     <span className="text-gray-300">→</span>
                     {upgradeResult.total_score}<span className="text-sm font-semibold text-emerald-400">/100</span>
                   </p>
-                  {upgradedAnalysis.verdict && <VerdictBadge verdict={upgradedAnalysis.verdict} className="mt-2" />}
+                  <div className="flex items-center gap-2 flex-wrap mt-2">
+                    {upgradedAnalysis.verdict && <VerdictBadge verdict={upgradedAnalysis.verdict} />}
+                    {upgradedAnalysis.score_band && <ScoreBandBadge band={upgradedAnalysis.score_band} />}
+                  </div>
                 </div>
               </div>
+
+              {/* Video Realism Check của bản sau nâng cấp */}
+              {upgradedAnalysis.video_realism && <VideoRealismPanel videoRealism={upgradedAnalysis.video_realism} />}
 
               {/* Danh sách phần AI đã thêm */}
               {!!upgradedAnalysis.changes_added?.length && (

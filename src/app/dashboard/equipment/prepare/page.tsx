@@ -1,18 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { Asset } from '@/lib/equipment/api';
 import {
   BorrowRequest,
   assignSerials,
   fetchAssignableAssets,
-  fetchRequest,
   fetchRequests,
 } from '@/lib/equipment/request-api';
 import { ConditionDot } from '@/components/equipment/ConditionDot';
 import { StepBar } from '@/components/equipment/StepBar';
+import { WorkflowSuccessModal } from '@/components/equipment/WorkflowSuccessModal';
+import { RequireCatalogManager } from '@/components/equipment/RequireCatalogManager';
+import { apiErrorMessage } from '@/lib/equipment/api-error';
 
 const cardClass =
   'rounded-xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]';
@@ -23,7 +26,8 @@ const inputClass =
 
 const fmt = (iso: string) => new Date(iso).toLocaleString('vi-VN');
 
-export default function PreparePage() {
+function PrepareInner() {
+  const searchParams = useSearchParams();
   const [candidates, setCandidates] = useState<BorrowRequest[]>([]);
   const [request, setRequest] = useState<BorrowRequest | null>(null);
   /** lineId → danh sách máy hợp lệ; BE lọc sẵn theo khoảng của phiếu và tình trạng máy. */
@@ -31,39 +35,56 @@ export default function PreparePage() {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const busyRef = useRef(false);
+  const loadSeq = useRef(0);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
 
-  const loadRequest = useCallback(async (id: string) => {
-    const detail = await fetchRequest(id);
+  const loadRequest = useCallback(async (detail: BorrowRequest) => {
+    const seq = ++loadSeq.current;
     setRequest(detail);
     setDone(false);
+    setError('');
 
-    const perLine = await Promise.all(
-      detail.lines.map(async (line) => [line.id, await fetchAssignableAssets(line.id)] as const),
-    );
-    const map = Object.fromEntries(perLine);
-    setOptions(map);
-    // Chọn sẵn đúng số máy đầu danh sách — BE đã xếp máy nên chọn nhất lên trước.
-    setPicked(
-      Object.fromEntries(
-        detail.lines.map((line) => [
-          line.id,
-          (map[line.id] ?? []).slice(0, line.quantity).map((a) => a.id),
-        ]),
-      ),
-    );
+    try {
+      const perLine = await Promise.all(
+        detail.lines.map(async (line) => [line.id, await fetchAssignableAssets(line.id)] as const),
+      );
+      if (seq !== loadSeq.current) return;
+      const map = Object.fromEntries(perLine);
+      setOptions(map);
+      setPicked(
+        Object.fromEntries(
+          detail.lines.map((line) => [
+            line.id,
+            (map[line.id] ?? []).slice(0, line.quantity).map((a) => a.id),
+          ]),
+        ),
+      );
+    } catch (e: unknown) {
+      if (seq !== loadSeq.current) return;
+      setError(apiErrorMessage(e, 'Không đọc được danh sách máy hợp lệ của phiếu.'));
+    }
   }, []);
 
   useEffect(() => {
+    // `?request=` do màn Duyệt gắn vào khi dẫn người ký sang đây. Không có nó thì lấy phiếu
+    // đầu danh sách như trước — nhưng khi có thì phải trúng đúng phiếu vừa ký, chứ mở ra thấy
+    // một phiếu khác thì người dùng gán máy nhầm phiếu mà không hề biết.
+    const wanted = searchParams?.get('request');
     fetchRequests('APPROVED')
       .then(async (list) => {
         setCandidates(list);
-        if (list[0]) await loadRequest(list[0].id);
+        const target = (wanted && list.find((r) => r.id === wanted)) || list[0];
+        if (target) await loadRequest(target);
+        else if (wanted) {
+          // Phiếu được dẫn tới nhưng không nằm trong danh sách chờ gán: ai đó đã gán xong rồi.
+          setError('Phiếu này không còn ở bước gán máy — có thể người khác đã chuẩn bị xong.');
+        }
       })
-      .catch(() => setError('Không đọc được danh sách phiếu đã duyệt.'))
+      .catch((e: unknown) => setError(apiErrorMessage(e, 'Không đọc được danh sách phiếu đã duyệt.')))
       .finally(() => setLoading(false));
-  }, [loadRequest]);
+  }, [loadRequest, searchParams]);
 
   const setPick = (lineId: string, index: number, assetId: string) =>
     setPicked((prev) => ({
@@ -72,7 +93,8 @@ export default function PreparePage() {
     }));
 
   const submit = async () => {
-    if (!request) return;
+    if (!request || busyRef.current) return;
+    busyRef.current = true;
     setSaving(true);
     setError('');
     try {
@@ -83,10 +105,10 @@ export default function PreparePage() {
       setDone(true);
     } catch (e: unknown) {
       setError(
-        (e as { response?: { data?: { message?: string } } })?.response?.data?.message ??
-          'Không gán được serial.',
+        apiErrorMessage(e, 'Không gán được serial.'),
       );
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   };
@@ -111,14 +133,22 @@ export default function PreparePage() {
         </p>
       </header>
 
-      <StepBar
-        steps={[
-          { label: 'Đã duyệt', state: 'done' },
-          { label: 'Gán serial', state: 'current' },
-          { label: 'Kiểm tra khi giao', state: 'todo' },
-          { label: 'Bàn giao', state: 'todo' },
-        ]}
-      />
+      <StepBar current="prepare" />
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-200">
+        <div className="flex items-center gap-2">
+          <span className="text-base">⚡</span>
+          <span>
+            <strong>Luồng rút gọn:</strong> Bạn có thể gán số serial máy và thực hiện bàn giao ngay tại màn <strong>Bàn giao</strong> mà không bắt buộc phải hoàn tất bước chuẩn bị riêng biệt.
+          </span>
+        </div>
+        <Link
+          href={request ? `/dashboard/equipment/handover?request=${request.id}` : '/dashboard/equipment/handover'}
+          className="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 font-bold text-white shadow-xs hover:bg-blue-700 transition"
+        >
+          Sang Bàn giao ngay →
+        </Link>
+      </div>
 
       {loading ? (
         <p className="text-slate-500">Đang tải…</p>
@@ -133,7 +163,7 @@ export default function PreparePage() {
               {candidates.map((r) => (
                 <button
                   key={r.id}
-                  onClick={() => loadRequest(r.id)}
+                  onClick={() => loadRequest(r)}
                   className={cn(
                     'rounded-lg border px-3 py-2 text-sm font-semibold',
                     r.id === request?.id
@@ -141,7 +171,7 @@ export default function PreparePage() {
                       : 'border-slate-300 text-slate-600 dark:border-white/[0.12] dark:text-slate-300',
                   )}
                 >
-                  {r.request_code}
+                  {r.request_code} · {r.owner_name || 'Người mượn'}
                 </button>
               ))}
             </div>
@@ -161,6 +191,15 @@ export default function PreparePage() {
               <div className="p-5">
                 <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-5 dark:border-white/[0.06] dark:bg-white/[0.02]">
                   <dl className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-5">
+                    <div>
+                      <dt className={keyClass}>Người mượn</dt>
+                      <dd className={valueClass}>
+                        <span className="font-semibold">{request.owner_name || '—'}</span>
+                        {request.owner_email && (
+                          <span className="block text-[11px] text-slate-400">{request.owner_email}</span>
+                        )}
+                      </dd>
+                    </div>
                     <div>
                       <dt className={keyClass}>Bộ phận</dt>
                       <dd className={valueClass}>{request.department?.name ?? '—'}</dd>
@@ -274,18 +313,41 @@ export default function PreparePage() {
                   {error}
                 </p>
               )}
-              {done && (
-                <p className="border-t border-slate-100 p-5 text-sm text-emerald-700 dark:border-white/[0.06] dark:text-emerald-300">
-                  Đã gán serial, phiếu chuyển sang Đang chuẩn bị.{' '}
-                  <Link href="/dashboard/equipment/handover" className="font-semibold underline">
-                    Sang màn Bàn giao →
-                  </Link>
-                </p>
-              )}
             </section>
           )}
+
+          <WorkflowSuccessModal
+            open={done}
+            onClose={() => {
+              setDone(false);
+              fetchRequests('APPROVED').then((list) => {
+                setCandidates(list);
+                if (list[0]) loadRequest(list[0]);
+                else setRequest(null);
+              });
+            }}
+            title="Chuẩn bị & Gán serial thành công!"
+            message="Phiếu mượn đã được gán máy cụ thể và chuyển sang trạng thái Đang chuẩn bị."
+            nextHref={`/dashboard/equipment/handover${request ? `?request=${request.id}` : ''}`}
+            nextLabel="Sang bước Bàn giao ngay →"
+            stayLabel="Tiếp tục gán phiếu khác"
+          />
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * `useSearchParams` bắt buộc nằm trong ranh giới Suspense — Next 14 không dựng tĩnh được trang
+ * nếu thiếu, và lỗi chỉ lộ ra lúc `next build` chứ dev server vẫn chạy ngon.
+ */
+export default function PreparePage() {
+  return (
+    <RequireCatalogManager>
+      <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Đang tải…</div>}>
+        <PrepareInner />
+      </Suspense>
+    </RequireCatalogManager>
   );
 }

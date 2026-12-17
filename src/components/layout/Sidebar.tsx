@@ -31,6 +31,7 @@ import {
 import { UserRole } from '@/types/auth';
 import { useAuthStore } from '@/store/auth-store';
 import { fetchWithAuth } from '@/lib/api-client';
+import { canManageCatalog } from '@/lib/equipment/catalog-permissions';
 
 interface SidebarProps {
   menuItems?: any[];
@@ -125,6 +126,10 @@ function SidebarContent({
 
     if (path === '/dashboard/manager') {
       return 'dashboard-general';
+    }
+
+    if (path.startsWith('/dashboard/equipment')) {
+      return 'mems';
     }
 
     if (
@@ -255,13 +260,28 @@ function SidebarContent({
             items: [
               { label: 'Kho thiết bị', href: '/dashboard/equipment', icon: LayoutGrid },
               { label: 'Tạo phiếu mượn', href: '/dashboard/equipment/new-request', icon: FileText },
+              {
+                label: canManageCatalog(user?.roles, user?.team)
+                  ? 'Nhật ký mượn'
+                  : 'Phiếu mượn của tôi',
+                href: '/dashboard/equipment/borrow-history',
+                icon: BookOpen,
+              },
+              ...(canManageCatalog(user?.roles, user?.team)
+                ? [
+                    { label: 'Duyệt phiếu', href: '/dashboard/equipment/approvals', icon: CheckSquare },
+                    { label: 'Bàn giao thiết bị', href: '/dashboard/equipment/handover', icon: ClipboardList },
+                    { label: 'Nhận trả thiết bị', href: '/dashboard/equipment/returns', icon: Activity },
+                    { label: 'Kiểm tra thiết bị', href: '/dashboard/equipment/inspection', icon: ClipboardList },
+                  ]
+                : []),
             ]
           }
         ]
       }
     ];
     return items;
-  }, [user?.roles, isManagement, isManagerOrAdmin, isManagerRole, isAdminRole]);
+  }, [user?.roles, user?.team, isManagement, isManagerOrAdmin, isManagerRole, isAdminRole]);
 
   const currentPlatform = useMemo(() =>
     platforms.find(p => p.id === activePlatform),
@@ -398,9 +418,12 @@ function SidebarContent({
                   {section.items.map((item: any) => {
                     const itemUrl = item.href.split('?')[0];
                     const itemTab = new URLSearchParams(item.href.split('?')[1] || '').get('tab');
+                    const isPathMatch = itemUrl === '/dashboard'
+                      ? pathname === '/dashboard'
+                      : (pathname === itemUrl || pathname.startsWith(itemUrl + '/'));
                     const isActive = itemTab
                       ? (pathname === itemUrl && currentTab === itemTab)
-                      : (pathname === itemUrl && !currentTab);
+                      : (isPathMatch && !currentTab);
                     return (
                       <Link
                         key={item.href}

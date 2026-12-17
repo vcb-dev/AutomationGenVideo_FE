@@ -55,6 +55,19 @@ function blip(at: number, freq: number, duration: number, gain: number, type: Os
   osc.stop(at + duration);
 }
 
+/** Tiếng gảy kim / tạch nhẹ khi bánh xe lướt qua vạch ranh giới */
+export function playTickSound() {
+  if (isMuted()) return;
+  try {
+    const ac = ctx();
+    if (!ac) return;
+    blip(ac.currentTime, 520, 0.05, 0.18, 'sine');
+  } catch {
+    /* bỏ qua */
+  }
+}
+
+
 const SPIN_MUSIC_URL = '/vendor/lucky-spin/spin-music.mp3';
 const APPLAUSE_URL = '/vendor/lucky-spin/applause.mp3';
 /** Vuốt nhỏ tiếng thay vì cắt phựt khi bánh xe dừng. */
@@ -194,12 +207,15 @@ interface Piece {
   color: string;
 }
 
-/** Confetti rơi từ mép trên, tự dọn canvas khi hết. */
-export function fireConfetti(durationMs = 2600) {
+/**
+ * Confetti rơi từ mép trên, tự dọn canvas khi hết. `zIndex` mặc định 95 (trang Vòng quay); màn trình chiếu
+ * toàn màn hình (z-[9999]) phải truyền cao hơn, không thì pháo giấy bị lớp phủ nền tối che mất.
+ */
+export function fireConfetti(durationMs = 2600, zIndex = 95) {
   if (typeof document === 'undefined') return;
   try {
     const canvas = document.createElement('canvas');
-    canvas.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:95';
+    canvas.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:${zIndex}`;
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
     document.body.appendChild(canvas);

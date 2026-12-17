@@ -10,9 +10,13 @@ export interface LeaderStyleCardData {
   kpi_day_completed: number;
   kpi_day_target: number;
   traffic_month: number;
+  /** Số video AI đã duyệt trong kỳ (card team ở admin "tất cả team": cộng cả team). */
+  ai_approved?: number;
   /** Chỉ set ở leader dashboard (không set ở admin "tất cả team") — true = card content creator,
    * đổi ô "Traffic" thành 2 số Sưu tầm/Tự nghĩ và đổi label gauge trên cùng thành "Content tháng". */
   is_content_creator?: boolean;
   content_collected_month?: number;
   content_original_month?: number;
+  /** Số content đã được leader/admin/manager duyệt vào kho team trong kỳ. */
+  content_approved_month?: number;
 }

@@ -10,6 +10,7 @@ import { AssetPhotoGallery } from '@/components/equipment/AssetPhotoGallery';
 import { StatusPill } from '@/components/equipment/StatusPill';
 import { ConditionDot } from '@/components/equipment/ConditionDot';
 import { AssetBorrowHistory } from '@/components/equipment/AssetBorrowHistory';
+import { canManageCatalog } from '@/lib/equipment/catalog-permissions';
 
 const cardClass =
   'rounded-xl border border-slate-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.03]';
@@ -36,9 +37,9 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
   const code = decodeURIComponent(params.assetCode).toUpperCase();
   const [data, setData] = useState<AssetDetail | null>(null);
   const [photos, setPhotos] = useState<AssetPhoto[]>([]);
-  const roles = useAuthStore((s) => s.user?.roles ?? []);
-  // Chỉ người của kho mới sửa được ảnh; member xem thôi.
-  const canEdit = roles.some((r) => ['LEADER', 'MANAGER', 'ADMIN'].includes(r));
+  const user = useAuthStore((s) => s.user);
+  // Chỉ người của kho media / quản trị mới sửa được ảnh; member xem thôi.
+  const canEdit = canManageCatalog(user?.roles, user?.team);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -132,23 +133,27 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
                   <StatusPill status={asset.status} />
                 </dd>
               </div>
-              <div>
-                <dt className={keyClass}>Nguyên giá</dt>
-                <dd className={valueClass}>
-                  {asset.purchase_price
-                    ? `${Number(asset.purchase_price).toLocaleString('vi-VN')} đ`
-                    : '—'}
-                </dd>
-              </div>
+              {canEdit && (
+                <div>
+                  <dt className={keyClass}>Nguyên giá</dt>
+                  <dd className={valueClass}>
+                    {asset.purchase_price
+                      ? `${Number(asset.purchase_price).toLocaleString('vi-VN')} đ`
+                      : '—'}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt className={keyClass}>Vị trí</dt>
                 <dd className={valueClass}>{asset.location?.name ?? '—'}</dd>
               </div>
             </dl>
-            <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-400 dark:border-white/[0.06]">
-              Trường Trạng thái không xuất hiện trên màn sửa thông tin. Nó chỉ đổi khi có nghiệp
-              vụ kèm chứng từ: bàn giao, tiếp nhận trả, lệnh bảo trì hoặc kết luận sự cố.
-            </p>
+            {canEdit && (
+              <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-400 dark:border-white/[0.06]">
+                Đang mượn và Kiểm tra sau trả chỉ đổi qua màn Bàn giao, Nhận trả và Kiểm tra. Máy
+                Hỏng/Bảo trì sửa xong thì chuyển Chờ kiểm tra rồi kết luận ở màn Kiểm tra.
+              </p>
+            )}
           </div>
         </div>
       </section>
@@ -187,6 +192,9 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
                     />
                     <div className="text-xs font-semibold text-slate-400">
                       {fmt(event.occurred_at)}
+                      {event.actor_name && (
+                        <span className="font-normal"> · {event.actor_name}</span>
+                      )}
                     </div>
                     <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-white">
                       {event.title}
@@ -216,10 +224,12 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
                   <div>
                     <dt className={keyClass}>Phiếu đặt kế tiếp</dt>
                     <dd className={valueClass}>
-                      {next.request_line.request.request_code}
-                      <span className="block text-xs text-slate-400">
-                        {next.request_line.request.project}
-                      </span>
+                      {next.request_line.request.request_code ?? 'Đã có người đặt'}
+                      {next.request_line.request.project && (
+                        <span className="block text-xs text-slate-400">
+                          {next.request_line.request.project}
+                        </span>
+                      )}
                     </dd>
                   </div>
                   <div>
@@ -230,15 +240,14 @@ export default function AssetDetailPage({ params }: { params: { assetCode: strin
                   </div>
                 </dl>
                 <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
-                  Giữ chỗ ghi ở mức model chứ không ghim máy cụ thể. Kho còn {siblings} máy{' '}
-                  {asset.model.name} sẵn sàng nên phiếu này chưa bị ảnh hưởng nếu{' '}
-                  {asset.asset_code} về trễ.
+                  Phiếu này đã ghim đúng máy {asset.asset_code}. Máy về trễ hoặc hỏng thì kho phải
+                  gán máy khác — hiện còn {siblings} máy {asset.model.name} sẵn sàng.
                 </p>
               </>
             ) : (
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Máy này chưa có phiếu đặt nào phía trước. Kho còn {siblings} máy cùng model đang
-                sẵn sàng.
+                Máy này chưa có phiếu đặt nào phía trước. Kho còn {siblings} máy cùng model đang sẵn
+                sàng.
               </p>
             )}
           </div>
