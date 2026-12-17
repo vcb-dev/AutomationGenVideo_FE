@@ -37,3 +37,34 @@ export function providerSwitchedMessage(latestActive: unknown, shownProvider: Vo
 export function providerUsesClonePromptText(provider: VoiceProvider): boolean {
     return provider === 'minimax';
 }
+
+/**
+ * Khoá đồng bộ chống bấm đúp hành động tính phí (vd performClone trong khoảng chờ getVoiceProvider()):
+ * React state chưa kịp cập nhật trong cùng tick nên cần khoá tức thời trước lệnh await đầu tiên.
+ */
+export function createActionLock() {
+    let locked = false;
+    return {
+        isLocked: () => locked,
+        tryAcquire: () => {
+            if (locked) return false;
+            locked = true;
+            return true;
+        },
+        release: () => {
+            locked = false;
+        },
+    };
+}
+
+/**
+ * Giữ vé của request mới nhất (vd fetchVoices gọi chồng khi Admin vừa đổi nền tảng):
+ * response cũ về muộn không được ghi đè activeProvider / danh sách giọng mới.
+ */
+export function createLatestGuard() {
+    let latest = 0;
+    return {
+        next: () => ++latest,
+        isLatest: (ticket: number) => ticket === latest,
+    };
+}

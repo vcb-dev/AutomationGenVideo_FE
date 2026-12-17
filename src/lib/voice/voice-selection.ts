@@ -38,7 +38,7 @@ export function isUsableVoice(
 ): boolean {
     if (!voice) return false;
     if (voice.is_system) return false;
-    return Boolean(voice.is_cloned) && (voice.provider ?? 'minimax') === activeProvider;
+    return Boolean(voice.is_cloned) && (voice.provider || 'minimax') === activeProvider;
 }
 
 /**

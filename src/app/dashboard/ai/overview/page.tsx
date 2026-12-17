@@ -30,7 +30,7 @@ import {
     resolvePreset,
 } from '@/lib/ai-usage/usage-range';
 import { UsageByUser, rankUsage } from '@/lib/ai-usage/usage-ranking';
-import { providerCostBreakdown, type UsageByProvider } from '@/lib/ai-usage/provider-cost';
+import { providerCostBreakdown, type PricingByProvider, type UsageByProvider } from '@/lib/ai-usage/provider-cost';
 
 // Helper to get API URL
 const getApiUrl = () => {
@@ -58,6 +58,7 @@ interface TeamApi {
 
 interface UsageStats {
     pricing?: { vnd_per_1k_chars: number };
+    pricing_by_provider?: PricingByProvider;
     total: { characters: number; tts_count: number; clone_count: number; cost_vnd?: number };
     /** Tách theo nền tảng giọng (MiniMax / Cartesia) — BE cũ không có */
     by_provider?: UsageByProvider[];
@@ -112,7 +113,7 @@ export default function OverviewPage() {
     const rankedUsage = rankUsage(usageStats?.by_user ?? []);
     const usageByUserId = new Map(rankedUsage.map(u => [u.user_id, u]));
     const vndPer1kChars = usageStats?.pricing?.vnd_per_1k_chars ?? 0;
-    const costByProvider = providerCostBreakdown(usageStats?.by_provider);
+    const costByProvider = providerCostBreakdown(usageStats?.by_provider, usageStats?.pricing_by_provider);
 
     // Fetch real voices count from backend
     useEffect(() => {
@@ -330,7 +331,7 @@ export default function OverviewPage() {
                         </div>
                     </div>
 
-                    {/* Tiền đã tiêu (quy đổi từ điểm theo đơn giá gói MiniMax) */}
+                    {/* Tiền đã tiêu (quy đổi theo đơn giá từng nền tảng giọng) */}
                     <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow">
                         <div className="flex items-center justify-between">
                             <span className="text-sm font-semibold text-gray-500">Đã tiêu hết</span>
@@ -341,7 +342,7 @@ export default function OverviewPage() {
                         <div className="mt-4">
                             {!usageLoaded ? (
                                 <h3 className="text-lg font-semibold text-gray-400 italic">Đang tải...</h3>
-                            ) : vndPer1kChars > 0 ? (
+                            ) : (vndPer1kChars > 0 || costByProvider !== null) ? (
                                 <>
                                     <div className="flex items-baseline gap-1">
                                         <h3 className="text-2xl font-bold text-gray-900">{(usageStats?.total.cost_vnd ?? 0).toLocaleString('vi-VN')}đ</h3>

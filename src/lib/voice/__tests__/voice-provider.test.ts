@@ -3,8 +3,8 @@
  */
 
 import {
-    isProviderMismatchError, normalizeVoiceProvider, providerSwitchedMessage, providerUsesClonePromptText,
-    VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS,
+    createActionLock, createLatestGuard, isProviderMismatchError, normalizeVoiceProvider,
+    providerSwitchedMessage, providerUsesClonePromptText, VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS,
 } from '../voice-provider';
 
 describe('voice-provider', () => {
@@ -54,5 +54,27 @@ describe('providerUsesClonePromptText', () => {
     it('chỉ MiniMax dùng lời thoại mẫu khi clone', () => {
         expect(providerUsesClonePromptText('minimax')).toBe(true);
         expect(providerUsesClonePromptText('cartesia')).toBe(false);
+    });
+});
+
+describe('createActionLock — chặn bấm đúp clone trong lúc chờ kiểm nền tảng', () => {
+    it('chỉ cho một lượt chạy song song, nhả khoá xong mới nhận lượt tiếp', () => {
+        const lock = createActionLock();
+        expect(lock.tryAcquire()).toBe(true);
+        expect(lock.isLocked()).toBe(true);
+        expect(lock.tryAcquire()).toBe(false);
+        lock.release();
+        expect(lock.isLocked()).toBe(false);
+        expect(lock.tryAcquire()).toBe(true);
+    });
+});
+
+describe('createLatestGuard — bỏ kết quả fetchVoices cũ về muộn', () => {
+    it('chỉ chấp nhận vé của lần gọi sau cùng', () => {
+        const guard = createLatestGuard();
+        const first = guard.next();
+        const second = guard.next();
+        expect(guard.isLatest(first)).toBe(false);
+        expect(guard.isLatest(second)).toBe(true);
     });
 });

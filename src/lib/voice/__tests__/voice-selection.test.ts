@@ -32,6 +32,8 @@ describe('isUsableVoice', () => {
 
     it('coi giọng thiếu provider là Minimax — bản ghi cũ trong DB không ghi cột provider', () => {
         expect(isUsableVoice(voice({ voice_id: 'v1', provider: null }))).toBe(true);
+        expect(isUsableVoice(voice({ voice_id: 'v2', provider: '' }))).toBe(true);
+        expect(isUsableVoice({ voice_id: 'v3', name: 'Cũ', is_cloned: true, is_system: false })).toBe(true);
     });
 
     it('loại giọng hệ thống — không hiện trong danh sách thì cũng không được chọn ngầm', () => {

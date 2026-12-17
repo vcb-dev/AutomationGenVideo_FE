@@ -33,8 +33,8 @@ import {
     type VoiceProvider,
 } from '@/lib/voice/voice-selection';
 import {
-    VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS, isProviderMismatchError, normalizeVoiceProvider,
-    providerSwitchedMessage, providerUsesClonePromptText,
+    createActionLock, createLatestGuard, VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS,
+    isProviderMismatchError, normalizeVoiceProvider, providerSwitchedMessage, providerUsesClonePromptText,
 } from '@/lib/voice/voice-provider';
 import { deleteClonedVoice } from '@/lib/voice/delete-voice';
 import { buildConfirmContent, confirmProviderLabel, type VoiceAction } from '@/lib/voice/voice-action-confirm';
@@ -530,6 +530,8 @@ export default function CloneVoicePage() {
     const [deletingVoiceId, setDeletingVoiceId] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const audioRef = useRef<HTMLAudioElement | null>(null);
+    const cloneLockRef = useRef(createActionLock());
+    const voicesFetchGuardRef = useRef(createLatestGuard());
 
     const user = useAuthStore((s) => s.user);
     const isAdmin = Boolean(user?.roles?.includes(UserRole.ADMIN));
@@ -577,10 +579,12 @@ export default function CloneVoicePage() {
 
     // Fetch voices on mount
     const fetchVoices = async () => {
+        const ticket = voicesFetchGuardRef.current.next();
         try {
             const res = await fetchWithAuth(`${getApiUrl()}/ai/voice/list`);
             if (!res.ok) throw new Error('Không thể lấy danh sách giọng nói');
             const data = await res.json();
+            if (!voicesFetchGuardRef.current.isLatest(ticket)) return;
             if (data.success && data.voices) {
                 const provider = normalizeVoiceProvider(data.active_provider);
                 setActiveProvider(provider);
@@ -595,6 +599,7 @@ export default function CloneVoicePage() {
                 setSelectedVoiceId((current) => pickDefaultVoice(data.voices, current, provider));
             }
         } catch (error: any) {
+            if (!voicesFetchGuardRef.current.isLatest(ticket)) return;
             console.error('Fetch voices error:', error);
             toast.error(error.message || 'Lỗi khi tải danh sách giọng nói');
         }
@@ -706,87 +711,92 @@ export default function CloneVoicePage() {
     // BE/trình duyệt tự timeout dù cuối cùng Minimax vẫn xử lý xong.
     const performClone = async () => {
         if (!cloneFile || !cloneVoiceName.trim()) return;
-
-        // Clone tính phí ngay — Admin vừa đổi nền tảng ở phiên khác thì dừng, không clone nhầm nền tảng
-        const latest = await getVoiceProvider().catch(() => null);
-        const switched = providerSwitchedMessage(latest?.active_provider, activeProvider);
-        if (switched) {
-            if (latest) setProviderStatus(latest);
-            fetchVoices();
-            toast.error(switched);
-            return;
-        }
-
+        // Khoá ngay trước await để bấm đúp trong lúc chờ getVoiceProvider không gửi 2 job clone song song
+        if (!cloneLockRef.current.tryAcquire()) return;
         setIsCloning(true);
-        const loadingToast = toast.loading('Đang tải audio lên...');
 
         try {
-            const formData = new FormData();
-            formData.append('file', cloneFile);
-            // Trim để khớp với chỗ chặn trùng tên (cả FE lẫn AI đều so tên đã trim) —
-            // gửi nguyên khoảng trắng thừa thì tên lưu vào DB lệch với tên vừa kiểm tra.
-            formData.append('voice_name', cloneVoiceName.trim());
-            formData.append('gender', cloneGender);
-            // Cartesia bắt buộc ngôn ngữ của mẫu giọng — đoán từ tên ("HuyK TH" → th); MiniMax bỏ qua
-            formData.append('language', cloneLanguageCodeFromVoiceName(cloneVoiceName));
-            if (providerUsesClonePromptText(activeProvider) && clonePromptText.trim()) {
-                formData.append('prompt_text', clonePromptText.trim());
+            // Clone tính phí ngay — Admin vừa đổi nền tảng ở phiên khác thì dừng, không clone nhầm nền tảng
+            const latest = await getVoiceProvider().catch(() => null);
+            const switched = providerSwitchedMessage(latest?.active_provider, activeProvider);
+            if (switched) {
+                if (latest) setProviderStatus(latest);
+                fetchVoices();
+                toast.error(switched);
+                return;
             }
 
-            const startRes = await fetchWithAuth(`${getApiUrl()}/ai/voice/clone/start`, {
-                method: 'POST',
-                body: formData,
-            });
+            const loadingToast = toast.loading('Đang tải audio lên...');
 
-            if (!startRes.ok) {
-                // BE Nest trả { message }, AI service (Django) trả { error } — đọc cả hai
-                const errMessage = await startRes.json().then((d) => d.error || d.message).catch(() => null);
-                throw new Error(errMessage || 'Lỗi khi bắt đầu clone giọng nói');
+            try {
+                const formData = new FormData();
+                formData.append('file', cloneFile);
+                // Trim để khớp với chỗ chặn trùng tên (cả FE lẫn AI đều so tên đã trim) —
+                // gửi nguyên khoảng trắng thừa thì tên lưu vào DB lệch với tên vừa kiểm tra.
+                formData.append('voice_name', cloneVoiceName.trim());
+                formData.append('gender', cloneGender);
+                // Cartesia bắt buộc ngôn ngữ của mẫu giọng — đoán từ tên ("HuyK TH" → th); MiniMax bỏ qua
+                formData.append('language', cloneLanguageCodeFromVoiceName(cloneVoiceName));
+                if (providerUsesClonePromptText(activeProvider) && clonePromptText.trim()) {
+                    formData.append('prompt_text', clonePromptText.trim());
+                }
+
+                const startRes = await fetchWithAuth(`${getApiUrl()}/ai/voice/clone/start`, {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                if (!startRes.ok) {
+                    // BE Nest trả { message }, AI service (Django) trả { error } — đọc cả hai
+                    const errMessage = await startRes.json().then((d) => d.error || d.message).catch(() => null);
+                    throw new Error(errMessage || 'Lỗi khi bắt đầu clone giọng nói');
+                }
+
+                const startData = await startRes.json();
+                const jobId = startData.job_id;
+                if (!jobId) {
+                    throw new Error('Không nhận được job_id từ server');
+                }
+
+                // Poll trạng thái — mạng xấu có thể khiến job mất vài phút mới xong.
+                const POLL_INTERVAL_MS = 4000;
+                const MAX_POLL_MS = 10 * 60 * 1000; // 10 phút
+                const startedAt = Date.now();
+
+                // eslint-disable-next-line no-constant-condition
+                while (true) {
+                    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+
+                    const statusRes = await fetchWithAuth(`${getApiUrl()}/ai/voice/clone/status/${jobId}`);
+                    if (!statusRes.ok) {
+                        throw new Error('Không thể kiểm tra trạng thái clone');
+                    }
+                    const statusData = await statusRes.json();
+
+                    if (statusData.status === 'completed') {
+                        toast.success(`Đã clone giọng "${statusData.voice?.name}" thành công!`, { id: loadingToast });
+                        clearCloneFile();
+                        setCloneVoiceName('');
+                        setClonePromptText('');
+                        if (statusData.voice?.voice_id) setSelectedVoiceId(statusData.voice.voice_id);
+                        await fetchVoices();
+                        await fetchQuota();
+                        break;
+                    }
+                    if (statusData.status === 'error') {
+                        throw new Error(statusData.message || 'Clone thất bại');
+                    }
+                    if (Date.now() - startedAt > MAX_POLL_MS) {
+                        throw new Error(`Clone đang mất nhiều thời gian hơn dự kiến — mạng tới ${providerLabel} có thể đang chập chờn. Vui lòng thử lại sau.`);
+                    }
+                    toast.loading(statusData.message || 'Đang xử lý...', { id: loadingToast });
+                }
+            } catch (error: any) {
+                console.error('Clone error:', error);
+                toast.error(error.message || 'Lỗi khi clone giọng nói', { id: loadingToast });
             }
-
-            const startData = await startRes.json();
-            const jobId = startData.job_id;
-            if (!jobId) {
-                throw new Error('Không nhận được job_id từ server');
-            }
-
-            // Poll trạng thái — mạng xấu có thể khiến job mất vài phút mới xong.
-            const POLL_INTERVAL_MS = 4000;
-            const MAX_POLL_MS = 10 * 60 * 1000; // 10 phút
-            const startedAt = Date.now();
-
-            // eslint-disable-next-line no-constant-condition
-            while (true) {
-                await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
-
-                const statusRes = await fetchWithAuth(`${getApiUrl()}/ai/voice/clone/status/${jobId}`);
-                if (!statusRes.ok) {
-                    throw new Error('Không thể kiểm tra trạng thái clone');
-                }
-                const statusData = await statusRes.json();
-
-                if (statusData.status === 'completed') {
-                    toast.success(`Đã clone giọng "${statusData.voice?.name}" thành công!`, { id: loadingToast });
-                    clearCloneFile();
-                    setCloneVoiceName('');
-                    setClonePromptText('');
-                    if (statusData.voice?.voice_id) setSelectedVoiceId(statusData.voice.voice_id);
-                    await fetchVoices();
-                    await fetchQuota();
-                    break;
-                }
-                if (statusData.status === 'error') {
-                    throw new Error(statusData.message || 'Clone thất bại');
-                }
-                if (Date.now() - startedAt > MAX_POLL_MS) {
-                    throw new Error(`Clone đang mất nhiều thời gian hơn dự kiến — mạng tới ${providerLabel} có thể đang chập chờn. Vui lòng thử lại sau.`);
-                }
-                toast.loading(statusData.message || 'Đang xử lý...', { id: loadingToast });
-            }
-        } catch (error: any) {
-            console.error('Clone error:', error);
-            toast.error(error.message || 'Lỗi khi clone giọng nói', { id: loadingToast });
         } finally {
+            cloneLockRef.current.release();
             setIsCloning(false);
         }
     };
