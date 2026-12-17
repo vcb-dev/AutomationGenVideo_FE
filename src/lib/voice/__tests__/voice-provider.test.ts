@@ -2,7 +2,10 @@
  * Chức năng: nền tảng clone giọng (MiniMax / Cartesia) Admin chọn cho mọi người dùng.
  */
 
-import { isProviderMismatchError, normalizeVoiceProvider, VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS } from '../voice-provider';
+import {
+    isProviderMismatchError, normalizeVoiceProvider, providerSwitchedMessage, providerUsesClonePromptText,
+    VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS,
+} from '../voice-provider';
 
 describe('voice-provider', () => {
     it('chỉ nhận cartesia, còn lại về minimax', () => {
@@ -25,5 +28,31 @@ describe('isProviderMismatchError', () => {
         expect(isProviderMismatchError({ error: 'hết credit' })).toBe(false);
         expect(isProviderMismatchError(null)).toBe(false);
         expect(isProviderMismatchError('provider_mismatch')).toBe(false);
+    });
+});
+
+describe('providerSwitchedMessage — chặn clone khi Admin vừa đổi nền tảng ở phiên khác', () => {
+    it('server đã sang Cartesia mà trang còn hiện MiniMax → câu báo nêu nền tảng mới và phí', () => {
+        const msg = providerSwitchedMessage('cartesia', 'minimax');
+        expect(msg).toContain('Cartesia');
+        expect(msg).toContain('tính phí Cartesia');
+    });
+
+    it('cùng nền tảng, hoặc không đọc được trạng thái → không chặn', () => {
+        expect(providerSwitchedMessage('cartesia', 'cartesia')).toBeNull();
+        expect(providerSwitchedMessage(undefined, 'minimax')).toBeNull();
+        expect(providerSwitchedMessage(null, 'cartesia')).toBeNull();
+    });
+
+    it('giá trị lạ coi là MiniMax', () => {
+        expect(providerSwitchedMessage('heygen', 'minimax')).toBeNull();
+        expect(providerSwitchedMessage('heygen', 'cartesia')).toContain('MiniMax');
+    });
+});
+
+describe('providerUsesClonePromptText', () => {
+    it('chỉ MiniMax dùng lời thoại mẫu khi clone', () => {
+        expect(providerUsesClonePromptText('minimax')).toBe(true);
+        expect(providerUsesClonePromptText('cartesia')).toBe(false);
     });
 });

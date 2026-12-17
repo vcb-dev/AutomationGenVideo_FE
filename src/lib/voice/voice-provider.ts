@@ -20,3 +20,20 @@ export function isProviderMismatchError(body: unknown): boolean {
 export function normalizeVoiceProvider(value: unknown): VoiceProvider {
     return value === 'cartesia' ? 'cartesia' : 'minimax';
 }
+
+/**
+ * Trước khi clone (tính phí ngay): nền tảng Admin đang chọn trên server khác nền tảng trang đang hiển thị
+ * (Admin vừa đổi ở phiên khác) → câu báo để dừng lại; cùng nền tảng → null.
+ */
+export function providerSwitchedMessage(latestActive: unknown, shownProvider: VoiceProvider): string | null {
+    if (latestActive === undefined || latestActive === null) return null;
+    const latest = normalizeVoiceProvider(latestActive);
+    if (latest === shownProvider) return null;
+    const label = VOICE_PROVIDER_LABELS[latest];
+    return `Admin vừa chuyển nền tảng giọng sang ${label}. Trang đã tải lại — kiểm tra lại rồi bấm clone (sẽ tính phí ${label}).`;
+}
+
+/** Ô "nội dung câu nói trong file mẫu" chỉ MiniMax dùng khi clone; Cartesia bỏ qua. */
+export function providerUsesClonePromptText(provider: VoiceProvider): boolean {
+    return provider === 'minimax';
+}

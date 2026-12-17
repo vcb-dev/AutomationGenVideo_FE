@@ -32,9 +32,12 @@ import {
     type Voice,
     type VoiceProvider,
 } from '@/lib/voice/voice-selection';
-import { VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS, isProviderMismatchError, normalizeVoiceProvider } from '@/lib/voice/voice-provider';
+import {
+    VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS, isProviderMismatchError, normalizeVoiceProvider,
+    providerSwitchedMessage, providerUsesClonePromptText,
+} from '@/lib/voice/voice-provider';
 import { deleteClonedVoice } from '@/lib/voice/delete-voice';
-import { buildConfirmContent, type VoiceAction } from '@/lib/voice/voice-action-confirm';
+import { buildConfirmContent, confirmProviderLabel, type VoiceAction } from '@/lib/voice/voice-action-confirm';
 import { TTS_LANGUAGES as LANGUAGES, TTS_LANGUAGE_TO_MINIMAX as LANGUAGE_TO_MINIMAX, cloneLanguageCodeFromVoiceName, inferTtsLanguageFromVoiceName } from '@/lib/voice/tts-languages';
 import { fetchWithAuth } from '@/lib/api-client';
 import { downloadSrtFile, checkDuplicateVoice, getVoiceProvider, type DuplicateCheckResult, type VoiceProviderStatus } from '@/lib/api/voice-tts';
@@ -438,6 +441,7 @@ function VoiceContextPanel({
                         )}
                     </div>
 
+                    {providerUsesClonePromptText(activeProvider) && (
                     <div>
                         <div className="flex items-center justify-between mb-1">
                             <p className="text-[10px] text-gray-500 font-medium">Nội dung câu nói trong file mẫu (Tùy chọn)</p>
@@ -451,6 +455,7 @@ function VoiceContextPanel({
                             className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs text-gray-700 placeholder-gray-400 shadow-sm focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all duration-200 resize-none"
                         />
                     </div>
+                    )}
 
                     {cloneFile && (
                         <button
@@ -595,6 +600,12 @@ export default function CloneVoicePage() {
         }
     };
 
+    // Admin đổi nền tảng ở phiên khác → tải lại cả danh sách giọng lẫn ô chọn nền tảng
+    const refreshProviderState = () => {
+        fetchVoices();
+        getVoiceProvider().then(setProviderStatus).catch(() => {});
+    };
+
     useEffect(() => {
         fetchVoices();
         fetchQuota();
@@ -657,11 +668,11 @@ export default function CloneVoicePage() {
 
     // Mở hộp xác nhận xoá — việc xoá thật nằm ở performDelete()
     const requestDelete = (voice: Voice) => {
-        setPendingAction({ kind: 'delete', voiceName: voice.name, voiceId: voice.voice_id });
+        setPendingAction({ kind: 'delete', voiceName: voice.name, voiceId: voice.voice_id, provider: voice.provider });
     };
 
     // Xoá giọng: BE gọi MiniMax xoá trước rồi mới xoá bản ghi, nên xoá xong là mất hẳn.
-    const performDelete = async (voiceId: string, voiceName: string) => {
+    const performDelete = async (voiceId: string, voiceName: string, voiceProviderLabel = providerLabel) => {
         setDeletingVoiceId(voiceId);
         const deletingToast = toast.loading(`Đang xoá giọng "${voiceName}"...`);
 
@@ -678,7 +689,7 @@ export default function CloneVoicePage() {
 
             toast.success(
                 result.provider_deleted === false
-                    ? `Đã xoá giọng "${voiceName}" khỏi danh sách (giọng này vốn không còn trên ${providerLabel}).`
+                    ? `Đã xoá giọng "${voiceName}" khỏi danh sách (giọng này vốn không còn trên ${voiceProviderLabel}).`
                     : `Đã xoá giọng "${voiceName}".`,
                 { id: deletingToast },
             );
@@ -696,6 +707,16 @@ export default function CloneVoicePage() {
     const performClone = async () => {
         if (!cloneFile || !cloneVoiceName.trim()) return;
 
+        // Clone tính phí ngay — Admin vừa đổi nền tảng ở phiên khác thì dừng, không clone nhầm nền tảng
+        const latest = await getVoiceProvider().catch(() => null);
+        const switched = providerSwitchedMessage(latest?.active_provider, activeProvider);
+        if (switched) {
+            if (latest) setProviderStatus(latest);
+            fetchVoices();
+            toast.error(switched);
+            return;
+        }
+
         setIsCloning(true);
         const loadingToast = toast.loading('Đang tải audio lên...');
 
@@ -708,7 +729,7 @@ export default function CloneVoicePage() {
             formData.append('gender', cloneGender);
             // Cartesia bắt buộc ngôn ngữ của mẫu giọng — đoán từ tên ("HuyK TH" → th); MiniMax bỏ qua
             formData.append('language', cloneLanguageCodeFromVoiceName(cloneVoiceName));
-            if (clonePromptText.trim()) {
+            if (providerUsesClonePromptText(activeProvider) && clonePromptText.trim()) {
                 formData.append('prompt_text', clonePromptText.trim());
             }
 
@@ -825,7 +846,7 @@ export default function CloneVoicePage() {
             if (!res.ok) {
                 const errBody = await res.json().catch(() => null);
                 // Admin vừa đổi nền tảng giọng trong lúc trang đang mở → tải lại danh sách theo nền tảng mới
-                if (isProviderMismatchError(errBody)) fetchVoices();
+                if (isProviderMismatchError(errBody)) refreshProviderState();
                 throw new Error(errBody?.error || errBody?.message || 'Không thể tạo giọng nói');
             }
 
@@ -1174,13 +1195,13 @@ export default function CloneVoicePage() {
             {pendingAction && (
                 <ConfirmDialog
                     action={pendingAction}
-                    providerLabel={providerLabel}
+                    providerLabel={confirmProviderLabel(pendingAction, activeProvider)}
                     onCancel={() => setPendingAction(null)}
                     onConfirm={() => {
                         const action = pendingAction;
                         setPendingAction(null);
                         if (action.kind === 'delete') {
-                            performDelete(action.voiceId, action.voiceName);
+                            performDelete(action.voiceId, action.voiceName, confirmProviderLabel(action, activeProvider));
                         } else {
                             performClone();
                         }

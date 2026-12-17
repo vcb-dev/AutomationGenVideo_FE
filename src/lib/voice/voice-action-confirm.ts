@@ -7,9 +7,13 @@
  * gọi đúng thao tác nào, câu chữ có nêu đúng hậu quả không.
  */
 
+import type { VoiceProvider } from './voice-selection';
+import { VOICE_PROVIDER_LABELS, normalizeVoiceProvider } from './voice-provider';
+
 export type VoiceAction =
     | { kind: 'add'; voiceName: string; fileName: string; sizeBytes: number; gender: 'male' | 'female' }
-    | { kind: 'delete'; voiceName: string; voiceId: string };
+    /** provider: nền tảng của chính giọng bị xoá (giọng cũ thiếu provider = MiniMax) */
+    | { kind: 'delete'; voiceName: string; voiceId: string; provider?: string | null };
 
 export interface ConfirmContent {
     title: string;
@@ -46,4 +50,13 @@ export function buildConfirmContent(action: VoiceAction, providerLabel = 'MiniMa
         confirmLabel: 'Clone giọng',
         tone: 'normal',
     };
+}
+
+/**
+ * Nền tảng nêu trong hộp xác nhận: xoá → nền tảng của chính giọng đó (danh sách có thể vừa tải lại
+ * theo nền tảng khác khi hộp đang mở); thêm → nền tảng đang dùng.
+ */
+export function confirmProviderLabel(action: VoiceAction, activeProvider: VoiceProvider): string {
+    const provider = action.kind === 'delete' ? normalizeVoiceProvider(action.provider) : activeProvider;
+    return VOICE_PROVIDER_LABELS[provider];
 }
