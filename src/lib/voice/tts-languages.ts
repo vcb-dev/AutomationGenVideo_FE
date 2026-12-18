@@ -55,3 +55,23 @@ export function inferTtsLanguageFromVoiceName(name: string | null | undefined): 
   }
   return null
 }
+
+/** Nhãn UI → mã ISO ngôn ngữ (Cartesia cần khi clone giọng). */
+export const TTS_LANGUAGE_TO_CODE: Record<string, string> = {
+  'Tiếng Việt': 'vi',
+  'English': 'en',
+  '日本語': 'ja',
+  '한국어': 'ko',
+  '中文 (简体)': 'zh',
+  'Español': 'es',
+  'Français': 'fr',
+  'Deutsch': 'de',
+  'Português': 'pt',
+  'ภาษาไทย': 'th',
+  'Bahasa Melayu': 'ms',
+}
+
+/** Mã ngôn ngữ của giọng sắp clone, đoán từ tên ("HuyK TH" → th); không đoán được thì tiếng Việt. */
+export function cloneLanguageCodeFromVoiceName(name: string | null | undefined): string {
+  return TTS_LANGUAGE_TO_CODE[inferTtsLanguageFromVoiceName(name) ?? 'Tiếng Việt'] ?? 'vi'
+}

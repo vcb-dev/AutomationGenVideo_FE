@@ -10,6 +10,7 @@
  */
 
 import {
+    findDuplicateClonedVoice,
     isUsableVoice,
     pickDefaultVoice,
     removeVoiceFromList,
@@ -31,6 +32,8 @@ describe('isUsableVoice', () => {
 
     it('coi giọng thiếu provider là Minimax — bản ghi cũ trong DB không ghi cột provider', () => {
         expect(isUsableVoice(voice({ voice_id: 'v1', provider: null }))).toBe(true);
+        expect(isUsableVoice(voice({ voice_id: 'v2', provider: '' }))).toBe(true);
+        expect(isUsableVoice({ voice_id: 'v3', name: 'Cũ', is_cloned: true, is_system: false })).toBe(true);
     });
 
     it('loại giọng hệ thống — không hiện trong danh sách thì cũng không được chọn ngầm', () => {
@@ -77,5 +80,53 @@ describe('removeVoiceFromList', () => {
     it('chỉ bỏ đúng giọng có voice_id trùng, giữ nguyên thứ tự các giọng còn lại', () => {
         const list = [voice({ voice_id: 'a' }), voice({ voice_id: 'b' }), voice({ voice_id: 'c' })];
         expect(removeVoiceFromList(list, 'b').map((v) => v.voice_id)).toEqual(['a', 'c']);
+    });
+});
+
+describe('isUsableVoice theo nền tảng Admin chọn', () => {
+    it('đang dùng Cartesia thì chỉ nhận giọng Cartesia', () => {
+        expect(isUsableVoice(voice({ voice_id: 'c1', provider: 'cartesia' }), 'cartesia')).toBe(true);
+        expect(isUsableVoice(voice({ voice_id: 'm1', provider: 'minimax' }), 'cartesia')).toBe(false);
+        // Bản ghi cũ không có provider = MiniMax → ẩn khi đang dùng Cartesia
+        expect(isUsableVoice(voice({ voice_id: 'm2', provider: null }), 'cartesia')).toBe(false);
+    });
+
+    it('mặc định vẫn là MiniMax (giữ hành vi cũ)', () => {
+        expect(isUsableVoice(voice({ voice_id: 'c1', provider: 'cartesia' }))).toBe(false);
+        expect(isUsableVoice(voice({ voice_id: 'm1' }))).toBe(true);
+    });
+
+    it('giọng hệ thống Cartesia vẫn bị loại', () => {
+        expect(isUsableVoice(voice({ voice_id: 'c1', provider: 'cartesia', is_system: true }), 'cartesia')).toBe(false);
+    });
+
+    it('pickDefaultVoice bỏ giọng MiniMax đang chọn khi Admin chuyển sang Cartesia', () => {
+        const list = [voice({ voice_id: 'm1' }), voice({ voice_id: 'c1', provider: 'cartesia' })];
+        expect(pickDefaultVoice(list, 'm1', 'cartesia')).toBe('c1');
+        expect(pickDefaultVoice(list, 'c1', 'minimax')).toBe('m1');
+    });
+});
+
+describe('findDuplicateClonedVoice — trùng tên chỉ xét trong nền tảng đang dùng', () => {
+    const list = [
+        voice({ voice_id: 'm1', name: 'HuyK TH', provider: undefined }),  // bản ghi cũ không có provider = MiniMax
+        voice({ voice_id: 'm2', name: 'Anh Tú', provider: '' }),            // provider rỗng cũng là MiniMax
+        voice({ voice_id: 'c1', name: 'Chị Lan', provider: 'cartesia' }),
+    ];
+
+    it('trùng tên với giọng MiniMax đang ẩn thì vẫn cho clone trên Cartesia', () => {
+        expect(findDuplicateClonedVoice(list, 'HuyK TH', 'cartesia')).toBeUndefined();
+    });
+
+    it('trùng trong cùng nền tảng thì chặn (không phân biệt hoa thường, khoảng trắng)', () => {
+        expect(findDuplicateClonedVoice(list, '  huyk th ', 'minimax')?.voice_id).toBe('m1');
+        expect(findDuplicateClonedVoice(list, 'chị lan', 'cartesia')?.voice_id).toBe('c1');
+        expect(findDuplicateClonedVoice(list, 'anh tú', 'minimax')?.voice_id).toBe('m2');
+        expect(findDuplicateClonedVoice(list, 'anh tú', 'cartesia')).toBeUndefined();
+    });
+
+    it('giọng chưa clone hoặc tên rỗng không tính', () => {
+        expect(findDuplicateClonedVoice([voice({ voice_id: 'x', name: 'A', is_cloned: false })], 'A')).toBeUndefined();
+        expect(findDuplicateClonedVoice(list, '   ')).toBeUndefined();
     });
 });

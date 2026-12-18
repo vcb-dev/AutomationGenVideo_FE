@@ -6,7 +6,7 @@
  * để lần sau ai rút gọn câu chữ là biết ngay.
  */
 
-import { buildConfirmContent } from '../voice-action-confirm';
+import { buildConfirmContent, confirmProviderLabel } from '../voice-action-confirm';
 
 describe('buildConfirmContent — thêm giọng mới', () => {
     const action = {
@@ -65,5 +65,30 @@ describe('buildConfirmContent — xoá giọng', () => {
         const { tone, confirmLabel } = buildConfirmContent(action);
         expect(tone).toBe('danger');
         expect(confirmLabel).toBe('Xoá giọng');
+    });
+});
+
+describe('buildConfirmContent — theo nền tảng Admin chọn', () => {
+    it('Cartesia: nói đúng nền tảng tính phí và bị xoá, không nhắc MiniMax', () => {
+        const add = buildConfirmContent({ kind: 'add', voiceName: 'HuyK TH', fileName: 'a.mp3', sizeBytes: 1024, gender: 'male' }, 'Cartesia');
+        const del = buildConfirmContent({ kind: 'delete', voiceName: 'HuyK TH', voiceId: 'c1' }, 'Cartesia');
+        expect(add.warning).toContain('Cartesia tính phí');
+        expect(del.description).toContain('tài khoản Cartesia');
+        expect(add.warning + del.description).not.toMatch(/MiniMax/);
+    });
+});
+
+describe('confirmProviderLabel — hộp xác nhận nêu đúng nền tảng', () => {
+    it('xoá: theo nền tảng của chính giọng, không theo nền tảng đang chọn', () => {
+        expect(confirmProviderLabel({ kind: 'delete', voiceName: 'A', voiceId: 'm1', provider: 'minimax' }, 'cartesia')).toBe('MiniMax');
+        expect(confirmProviderLabel({ kind: 'delete', voiceName: 'B', voiceId: 'c1', provider: 'cartesia' }, 'minimax')).toBe('Cartesia');
+        // Giọng cũ thiếu provider = MiniMax
+        expect(confirmProviderLabel({ kind: 'delete', voiceName: 'C', voiceId: 'x', provider: null }, 'cartesia')).toBe('MiniMax');
+    });
+
+    it('thêm: theo nền tảng đang dùng', () => {
+        const add = { kind: 'add' as const, voiceName: 'A', fileName: 'a.mp3', sizeBytes: 1, gender: 'male' as const };
+        expect(confirmProviderLabel(add, 'cartesia')).toBe('Cartesia');
+        expect(confirmProviderLabel(add, 'minimax')).toBe('MiniMax');
     });
 });

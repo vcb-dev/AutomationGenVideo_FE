@@ -6,8 +6,9 @@ import {
   X, Mic, Loader2, Wand2, Download, AudioLines, ExternalLink, AlertTriangle,
 } from 'lucide-react'
 import {
-  isUsableVoice, pickDefaultVoice, type Voice,
+  isUsableVoice, pickDefaultVoice, type Voice, type VoiceProvider,
 } from '@/lib/voice/voice-selection'
+import { VOICE_PROVIDER_LABELS, isProviderMismatchError, normalizeVoiceProvider } from '@/lib/voice/voice-provider'
 import { TTS_LANGUAGES, TTS_LANGUAGE_TO_MINIMAX } from '@/lib/voice/tts-languages'
 import {
   listVoices, generateVoiceTts, buildTtsPlayUrl, buildTtsDownloadUrl, type TtsResult,
@@ -47,7 +48,9 @@ export function TtsVoiceModal({ open, content, onClose }: Props) {
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null)
   const [downloadName, setDownloadName] = useState<string | null>(null)
 
-  const usableVoices = voices.filter(isUsableVoice)
+  // Nền tảng clone giọng Admin chọn — chỉ hiện giọng của nền tảng đó (giống trang Clone Voice)
+  const [activeProvider, setActiveProvider] = useState<VoiceProvider>('minimax')
+  const usableVoices = voices.filter(v => isUsableVoice(v, activeProvider))
 
   useEffect(() => {
     if (!open) return
@@ -61,8 +64,10 @@ export function TtsVoiceModal({ open, content, onClose }: Props) {
     listVoices()
       .then(data => {
         const list = data.voices ?? []
+        const provider = normalizeVoiceProvider(data.active_provider)
+        setActiveProvider(provider)
         setVoices(list)
-        setSelectedVoiceId(current => pickDefaultVoice(list, current))
+        setSelectedVoiceId(current => pickDefaultVoice(list, current, provider))
       })
       .catch(e => setError(extractErrorMessage(e, 'Không tải được danh sách giọng đã clone')))
       .finally(() => { setLoadingVoices(false); setVoicesFetched(true) })
@@ -71,7 +76,7 @@ export function TtsVoiceModal({ open, content, onClose }: Props) {
 
   async function handleGenerate() {
     if (!text.trim()) { setError('Vui lòng nhập nội dung cần đọc'); return }
-    if (!isUsableVoice(voices.find(v => v.voice_id === selectedVoiceId))) {
+    if (!isUsableVoice(voices.find(v => v.voice_id === selectedVoiceId), activeProvider)) {
       setError('Vui lòng chọn một giọng đã clone'); return
     }
     setIsGenerating(true)
@@ -101,6 +106,8 @@ export function TtsVoiceModal({ open, content, onClose }: Props) {
       setDownloadUrl(buildTtsDownloadUrl(data, fileName))
       setDownloadName(fileName)
     } catch (e: any) {
+      // Admin đã đổi nền tảng giọng → lần mở sau tải lại danh sách theo nền tảng mới
+      if (isProviderMismatchError(e?.response?.data)) setVoicesFetched(false)
       setError(extractErrorMessage(e, 'Không thể tạo giọng nói'))
     } finally {
       setIsGenerating(false)
@@ -126,7 +133,7 @@ export function TtsVoiceModal({ open, content, onClose }: Props) {
             </div>
             <div>
               <h3 className="font-bold text-slate-900 text-base">Tạo voice từ content</h3>
-              <p className="text-xs text-slate-400">Minimax AI · dùng giọng đã clone ở Tiện ích</p>
+              <p className="text-xs text-slate-400">{VOICE_PROVIDER_LABELS[activeProvider]} AI · dùng giọng đã clone ở Tiện ích</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">

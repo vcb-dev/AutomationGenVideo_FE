@@ -28,21 +28,26 @@ import {
     isUsableVoice,
     removeVoiceFromList,
     pickDefaultVoice,
+    findDuplicateClonedVoice,
     type Voice,
+    type VoiceProvider,
 } from '@/lib/voice/voice-selection';
+import {
+    createActionLock, createLatestGuard, VOICE_PROVIDER_LABELS, VOICE_PROVIDER_RECHARGE_URLS,
+    isProviderMismatchError, normalizeVoiceProvider, providerSwitchedMessage, providerUsesClonePromptText,
+} from '@/lib/voice/voice-provider';
 import { deleteClonedVoice } from '@/lib/voice/delete-voice';
-import { buildConfirmContent, type VoiceAction } from '@/lib/voice/voice-action-confirm';
-import { TTS_LANGUAGES as LANGUAGES, TTS_LANGUAGE_TO_MINIMAX as LANGUAGE_TO_MINIMAX, inferTtsLanguageFromVoiceName } from '@/lib/voice/tts-languages';
+import { buildConfirmContent, confirmProviderLabel, type VoiceAction } from '@/lib/voice/voice-action-confirm';
+import { TTS_LANGUAGES as LANGUAGES, TTS_LANGUAGE_TO_MINIMAX as LANGUAGE_TO_MINIMAX, cloneLanguageCodeFromVoiceName, inferTtsLanguageFromVoiceName } from '@/lib/voice/tts-languages';
 import { fetchWithAuth } from '@/lib/api-client';
-import { downloadSrtFile, checkDuplicateVoice, type DuplicateCheckResult } from '@/lib/api/voice-tts';
+import { downloadSrtFile, checkDuplicateVoice, getVoiceProvider, type DuplicateCheckResult, type VoiceProviderStatus } from '@/lib/api/voice-tts';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { VoiceHistoryTab } from './components/VoiceHistoryTab';
-
-// Trang nạp tiền / gia hạn gói của MiniMax (mở tab mới, cần đăng nhập tài khoản MiniMax công ty)
-const MINIMAX_RECHARGE_URL = 'https://www.minimax.io/platform/user-center/payment/recharge';
+import { VoiceProviderSwitch } from './components/VoiceProviderSwitch';
 
 
-// Đơn giá mặc định khi BE chưa cấu hình env MINIMAX_VND_PER_1K_CHARS:
+
+// Đơn giá mặc định của MiniMax khi BE chưa cấu hình env MINIMAX_VND_PER_1K_CHARS:
 // gói 250.000đ / 500.000 ký tự → 500đ mỗi 1.000 ký tự. BE trả giá khác 0 thì dùng giá BE.
 const DEFAULT_VND_PER_1K_CHARS = 500;
 
@@ -129,14 +134,16 @@ function SelectDropdown({
 /* ── Hộp xác nhận cho thao tác tốn tiền / không hoàn tác (clone mới, xoá giọng) ── */
 function ConfirmDialog({
     action,
+    providerLabel,
     onCancel,
     onConfirm,
 }: {
     action: VoiceAction;
+    providerLabel: string;
     onCancel: () => void;
     onConfirm: () => void;
 }) {
-    const content = buildConfirmContent(action);
+    const content = buildConfirmContent(action, providerLabel);
     const isDanger = content.tone === 'danger';
 
     // Esc để huỷ — thao tác huỷ phải luôn dễ hơn thao tác xác nhận
@@ -229,6 +236,8 @@ function VoiceContextPanel({
     onRefreshVoices,
     onRequestDelete,
     deletingVoiceId,
+    activeProvider,
+    providerLabel,
 }: {
     voices: Voice[];
     selectedVoiceId: string;
@@ -248,9 +257,11 @@ function VoiceContextPanel({
     onRefreshVoices: () => void;
     onRequestDelete: (voice: Voice) => void;
     deletingVoiceId: string | null;
+    activeProvider: VoiceProvider;
+    providerLabel: string;
 }) {
     // Cùng luật với chỗ tự chọn giọng và nút Tạo giọng nói — xem isUsableVoice.
-    const clonedVoices = voices.filter(isUsableVoice);
+    const clonedVoices = voices.filter((v) => isUsableVoice(v, activeProvider));
 
     return (
         <div className="mt-4 pt-4 border-t border-gray-100 space-y-4">
@@ -430,6 +441,7 @@ function VoiceContextPanel({
                         )}
                     </div>
 
+                    {providerUsesClonePromptText(activeProvider) && (
                     <div>
                         <div className="flex items-center justify-between mb-1">
                             <p className="text-[10px] text-gray-500 font-medium">Nội dung câu nói trong file mẫu (Tùy chọn)</p>
@@ -443,6 +455,7 @@ function VoiceContextPanel({
                             className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs text-gray-700 placeholder-gray-400 shadow-sm focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all duration-200 resize-none"
                         />
                     </div>
+                    )}
 
                     {cloneFile && (
                         <button
@@ -464,7 +477,7 @@ function VoiceContextPanel({
                             ) : (
                                 <>
                                     <AudioLines className="w-4 h-4" />
-                                    Clone Giọng Minimax
+                                    Clone Giọng {providerLabel}
                                 </>
                             )}
                         </button>
@@ -501,6 +514,10 @@ export default function CloneVoicePage() {
     const [srtDownloadName, setSrtDownloadName] = useState<string | null>(null);
     // Đơn giá VND / 1000 ký tự (BE trả kèm trong /ai/voice/list; 0 = chưa cấu hình → ẩn phần tiền)
     const [vndPer1kChars, setVndPer1kChars] = useState(0);
+    // Nền tảng clone giọng Admin chọn cho mọi người (BE trả kèm /ai/voice/list)
+    const [activeProvider, setActiveProvider] = useState<VoiceProvider>('minimax');
+    const [providerStatus, setProviderStatus] = useState<VoiceProviderStatus | null>(null);
+    const providerLabel = VOICE_PROVIDER_LABELS[activeProvider];
 
     // Cloning states
     const [cloneFile, setCloneFile] = useState<File | null>(null);
@@ -513,6 +530,8 @@ export default function CloneVoicePage() {
     const [deletingVoiceId, setDeletingVoiceId] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const audioRef = useRef<HTMLAudioElement | null>(null);
+    const cloneLockRef = useRef(createActionLock());
+    const voicesFetchGuardRef = useRef(createLatestGuard());
 
     const user = useAuthStore((s) => s.user);
     const isAdmin = Boolean(user?.roles?.includes(UserRole.ADMIN));
@@ -538,9 +557,10 @@ export default function CloneVoicePage() {
     });
 
     const maxChars = 5000;
-    // MiniMax tính phí theo ký tự ("điểm âm thanh") — ước tính tiền cho đoạn text hiện tại.
-    // BE chưa cấu hình giá thì dùng giá mặc định để ô tiền luôn hiển thị.
-    const effectiveVndPer1k = vndPer1kChars > 0 ? vndPer1kChars : DEFAULT_VND_PER_1K_CHARS;
+    // Nền tảng tính phí theo ký tự — ước tính tiền cho đoạn text hiện tại.
+    // MiniMax: BE chưa cấu hình giá thì dùng giá mặc định để ô tiền luôn hiển thị.
+    // Cartesia: chưa có giá mặc định → BE chưa cấu hình thì ẩn ô tiền.
+    const effectiveVndPer1k = vndPer1kChars > 0 ? vndPer1kChars : (activeProvider === 'minimax' ? DEFAULT_VND_PER_1K_CHARS : 0);
     const estimatedCostVnd = Math.round((text.length / 1000) * effectiveVndPer1k);
 
     // Fetch daily quota
@@ -559,11 +579,15 @@ export default function CloneVoicePage() {
 
     // Fetch voices on mount
     const fetchVoices = async () => {
+        const ticket = voicesFetchGuardRef.current.next();
         try {
             const res = await fetchWithAuth(`${getApiUrl()}/ai/voice/list`);
             if (!res.ok) throw new Error('Không thể lấy danh sách giọng nói');
             const data = await res.json();
+            if (!voicesFetchGuardRef.current.isLatest(ticket)) return;
             if (data.success && data.voices) {
+                const provider = normalizeVoiceProvider(data.active_provider);
+                setActiveProvider(provider);
                 setVoices(data.voices);
                 setVndPer1kChars(Number(data.pricing?.vnd_per_1k_chars) || 0);
                 if (data.quota) {
@@ -572,17 +596,25 @@ export default function CloneVoicePage() {
                 // Cùng luật với thư mục bên phải và với nút Tạo giọng nói — xem
                 // pickDefaultVoice. Tự chọn một giọng KHÔNG hiện trong thư mục là
                 // cách cũ để người dùng đọc bằng giọng họ không hề thấy mình chọn.
-                setSelectedVoiceId((current) => pickDefaultVoice(data.voices, current));
+                setSelectedVoiceId((current) => pickDefaultVoice(data.voices, current, provider));
             }
         } catch (error: any) {
+            if (!voicesFetchGuardRef.current.isLatest(ticket)) return;
             console.error('Fetch voices error:', error);
             toast.error(error.message || 'Lỗi khi tải danh sách giọng nói');
         }
     };
 
+    // Admin đổi nền tảng ở phiên khác → tải lại cả danh sách giọng lẫn ô chọn nền tảng
+    const refreshProviderState = () => {
+        fetchVoices();
+        getVoiceProvider().then(setProviderStatus).catch(() => {});
+    };
+
     useEffect(() => {
         fetchVoices();
         fetchQuota();
+        getVoiceProvider().then(setProviderStatus).catch(() => {});
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -622,11 +654,9 @@ export default function CloneVoicePage() {
             return;
         }
 
-        // Chặn sớm clone trùng tên (server cũng chặn) — mỗi lần clone đều tính phí
-        // MiniMax và tạo voice_id mới, trùng tên gần như luôn là thao tác nhầm.
-        const dupe = voices.find(
-            (v) => v.is_cloned && (v.name || '').trim().toLowerCase() === cloneVoiceName.trim().toLowerCase(),
-        );
+        // Chặn sớm clone trùng tên trong nền tảng đang dùng (server cũng chặn) — mỗi lần clone
+        // đều tính phí và tạo voice_id mới, trùng tên gần như luôn là thao tác nhầm.
+        const dupe = findDuplicateClonedVoice(voices, cloneVoiceName, activeProvider);
         if (dupe) {
             toast.error(`Đã có giọng clone tên "${dupe.name}". Đặt tên khác hoặc xoá giọng cũ trước khi clone lại (mỗi lần clone đều tính phí).`);
             return;
@@ -643,11 +673,11 @@ export default function CloneVoicePage() {
 
     // Mở hộp xác nhận xoá — việc xoá thật nằm ở performDelete()
     const requestDelete = (voice: Voice) => {
-        setPendingAction({ kind: 'delete', voiceName: voice.name, voiceId: voice.voice_id });
+        setPendingAction({ kind: 'delete', voiceName: voice.name, voiceId: voice.voice_id, provider: voice.provider });
     };
 
     // Xoá giọng: BE gọi MiniMax xoá trước rồi mới xoá bản ghi, nên xoá xong là mất hẳn.
-    const performDelete = async (voiceId: string, voiceName: string) => {
+    const performDelete = async (voiceId: string, voiceName: string, voiceProviderLabel = providerLabel) => {
         setDeletingVoiceId(voiceId);
         const deletingToast = toast.loading(`Đang xoá giọng "${voiceName}"...`);
 
@@ -660,11 +690,11 @@ export default function CloneVoicePage() {
 
             const remaining = removeVoiceFromList(voices, voiceId);
             setVoices(remaining);
-            setSelectedVoiceId((current) => pickDefaultVoice(remaining, current));
+            setSelectedVoiceId((current) => pickDefaultVoice(remaining, current, activeProvider));
 
             toast.success(
-                result.minimax_deleted === false
-                    ? `Đã xoá giọng "${voiceName}" khỏi danh sách (giọng này vốn không còn trên MiniMax).`
+                result.provider_deleted === false
+                    ? `Đã xoá giọng "${voiceName}" khỏi danh sách (giọng này vốn không còn trên ${voiceProviderLabel}).`
                     : `Đã xoá giọng "${voiceName}".`,
                 { id: deletingToast },
             );
@@ -681,75 +711,92 @@ export default function CloneVoicePage() {
     // BE/trình duyệt tự timeout dù cuối cùng Minimax vẫn xử lý xong.
     const performClone = async () => {
         if (!cloneFile || !cloneVoiceName.trim()) return;
-
+        // Khoá ngay trước await để bấm đúp trong lúc chờ getVoiceProvider không gửi 2 job clone song song
+        if (!cloneLockRef.current.tryAcquire()) return;
         setIsCloning(true);
-        const loadingToast = toast.loading('Đang tải audio lên...');
 
         try {
-            const formData = new FormData();
-            formData.append('file', cloneFile);
-            // Trim để khớp với chỗ chặn trùng tên (cả FE lẫn AI đều so tên đã trim) —
-            // gửi nguyên khoảng trắng thừa thì tên lưu vào DB lệch với tên vừa kiểm tra.
-            formData.append('voice_name', cloneVoiceName.trim());
-            formData.append('gender', cloneGender);
-            if (clonePromptText.trim()) {
-                formData.append('prompt_text', clonePromptText.trim());
+            // Clone tính phí ngay — Admin vừa đổi nền tảng ở phiên khác thì dừng, không clone nhầm nền tảng
+            const latest = await getVoiceProvider().catch(() => null);
+            const switched = providerSwitchedMessage(latest?.active_provider, activeProvider);
+            if (switched) {
+                if (latest) setProviderStatus(latest);
+                fetchVoices();
+                toast.error(switched);
+                return;
             }
 
-            const startRes = await fetchWithAuth(`${getApiUrl()}/ai/voice/clone/start`, {
-                method: 'POST',
-                body: formData,
-            });
+            const loadingToast = toast.loading('Đang tải audio lên...');
 
-            if (!startRes.ok) {
-                // BE Nest trả { message }, AI service (Django) trả { error } — đọc cả hai
-                const errMessage = await startRes.json().then((d) => d.error || d.message).catch(() => null);
-                throw new Error(errMessage || 'Lỗi khi bắt đầu clone giọng nói');
+            try {
+                const formData = new FormData();
+                formData.append('file', cloneFile);
+                // Trim để khớp với chỗ chặn trùng tên (cả FE lẫn AI đều so tên đã trim) —
+                // gửi nguyên khoảng trắng thừa thì tên lưu vào DB lệch với tên vừa kiểm tra.
+                formData.append('voice_name', cloneVoiceName.trim());
+                formData.append('gender', cloneGender);
+                // Cartesia bắt buộc ngôn ngữ của mẫu giọng — đoán từ tên ("HuyK TH" → th); MiniMax bỏ qua
+                formData.append('language', cloneLanguageCodeFromVoiceName(cloneVoiceName));
+                if (providerUsesClonePromptText(activeProvider) && clonePromptText.trim()) {
+                    formData.append('prompt_text', clonePromptText.trim());
+                }
+
+                const startRes = await fetchWithAuth(`${getApiUrl()}/ai/voice/clone/start`, {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                if (!startRes.ok) {
+                    // BE Nest trả { message }, AI service (Django) trả { error } — đọc cả hai
+                    const errMessage = await startRes.json().then((d) => d.error || d.message).catch(() => null);
+                    throw new Error(errMessage || 'Lỗi khi bắt đầu clone giọng nói');
+                }
+
+                const startData = await startRes.json();
+                const jobId = startData.job_id;
+                if (!jobId) {
+                    throw new Error('Không nhận được job_id từ server');
+                }
+
+                // Poll trạng thái — mạng xấu có thể khiến job mất vài phút mới xong.
+                const POLL_INTERVAL_MS = 4000;
+                const MAX_POLL_MS = 10 * 60 * 1000; // 10 phút
+                const startedAt = Date.now();
+
+                // eslint-disable-next-line no-constant-condition
+                while (true) {
+                    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+
+                    const statusRes = await fetchWithAuth(`${getApiUrl()}/ai/voice/clone/status/${encodeURIComponent(String(jobId))}`);
+                    if (!statusRes.ok) {
+                        throw new Error('Không thể kiểm tra trạng thái clone');
+                    }
+                    const statusData = await statusRes.json();
+
+                    if (statusData.status === 'completed') {
+                        toast.success(`Đã clone giọng "${statusData.voice?.name}" thành công!`, { id: loadingToast });
+                        clearCloneFile();
+                        setCloneVoiceName('');
+                        setClonePromptText('');
+                        if (statusData.voice?.voice_id) setSelectedVoiceId(statusData.voice.voice_id);
+                        await fetchVoices();
+                        await fetchQuota();
+                        break;
+                    }
+                    if (statusData.status === 'error') {
+                        throw new Error(statusData.message || 'Clone thất bại');
+                    }
+                    if (Date.now() - startedAt > MAX_POLL_MS) {
+                        throw new Error(`Clone đang mất nhiều thời gian hơn dự kiến — mạng tới ${providerLabel} có thể đang chập chờn. Vui lòng thử lại sau.`);
+                    }
+                    toast.loading(statusData.message || 'Đang xử lý...', { id: loadingToast });
+                }
+            } catch (error: any) {
+                console.error('Clone error:', error);
+                toast.error(error.message || 'Lỗi khi clone giọng nói', { id: loadingToast });
             }
-
-            const startData = await startRes.json();
-            const jobId = startData.job_id;
-            if (!jobId) {
-                throw new Error('Không nhận được job_id từ server');
-            }
-
-            // Poll trạng thái — mạng xấu có thể khiến job mất vài phút mới xong.
-            const POLL_INTERVAL_MS = 4000;
-            const MAX_POLL_MS = 10 * 60 * 1000; // 10 phút
-            const startedAt = Date.now();
-
-            // eslint-disable-next-line no-constant-condition
-            while (true) {
-                await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
-
-                const statusRes = await fetchWithAuth(`${getApiUrl()}/ai/voice/clone/status/${jobId}`);
-                if (!statusRes.ok) {
-                    throw new Error('Không thể kiểm tra trạng thái clone');
-                }
-                const statusData = await statusRes.json();
-
-                if (statusData.status === 'completed') {
-                    toast.success(`Đã clone giọng "${statusData.voice?.name}" thành công!`, { id: loadingToast });
-                    clearCloneFile();
-                    setCloneVoiceName('');
-                    setClonePromptText('');
-                    if (statusData.voice?.voice_id) setSelectedVoiceId(statusData.voice.voice_id);
-                    await fetchVoices();
-                    await fetchQuota();
-                    break;
-                }
-                if (statusData.status === 'error') {
-                    throw new Error(statusData.message || 'Clone thất bại');
-                }
-                if (Date.now() - startedAt > MAX_POLL_MS) {
-                    throw new Error('Clone đang mất nhiều thời gian hơn dự kiến — mạng tới Minimax có thể đang chập chờn. Vui lòng thử lại sau.');
-                }
-                toast.loading(statusData.message || 'Đang xử lý...', { id: loadingToast });
-            }
-        } catch (error: any) {
-            console.error('Clone error:', error);
-            toast.error(error.message || 'Lỗi khi clone giọng nói', { id: loadingToast });
         } finally {
+            cloneLockRef.current.release();
             setIsCloning(false);
         }
     };
@@ -766,9 +813,9 @@ export default function CloneVoicePage() {
             return;
         }
 
-        const usable = isUsableVoice(voices.find((v) => v.voice_id === selectedVoiceId));
+        const usable = isUsableVoice(voices.find((v) => v.voice_id === selectedVoiceId), activeProvider);
         if (!usable) {
-            toast.error('Vui lòng chọn một giọng đã clone (Minimax) trong danh sách, hoặc clone giọng mới trước.');
+            toast.error(`Vui lòng chọn một giọng đã clone (${providerLabel}) trong danh sách, hoặc clone giọng mới trước.`);
             return;
         }
 
@@ -807,8 +854,10 @@ export default function CloneVoicePage() {
             });
 
             if (!res.ok) {
-                const errMessage = await res.json().then((d) => d.error || d.message).catch(() => null);
-                throw new Error(errMessage || 'Không thể tạo giọng nói');
+                const errBody = await res.json().catch(() => null);
+                // Admin vừa đổi nền tảng giọng trong lúc trang đang mở → tải lại danh sách theo nền tảng mới
+                if (isProviderMismatchError(errBody)) refreshProviderState();
+                throw new Error(errBody?.error || errBody?.message || 'Không thể tạo giọng nói');
             }
 
             const data = await res.json();
@@ -959,6 +1008,15 @@ export default function CloneVoicePage() {
                     </div>
                 </div>
 
+                {/* Nền tảng clone giọng: Admin đổi được, người khác chỉ xem */}
+                <div className="mb-4 flex justify-end">
+                    <VoiceProviderSwitch
+                        status={providerStatus}
+                        isAdmin={isAdmin}
+                        onChanged={(st) => { setProviderStatus(st); fetchVoices(); }}
+                    />
+                </div>
+
                 <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6">
 
                     {/* ── Left panel ── */}
@@ -970,19 +1028,19 @@ export default function CloneVoicePage() {
                                     <Mic className="w-5 h-5 text-violet-600" />
                                 </div>
                                 <div className="min-w-0">
-                                    <h2 className="font-semibold text-gray-800">Text to Speech (Minimax AI)</h2>
+                                    <h2 className="font-semibold text-gray-800">Text to Speech ({providerLabel} AI)</h2>
                                     <p className="text-xs text-gray-500">Nhập văn bản, chọn ngôn ngữ và tạo giọng nói tự nhiên</p>
                                 </div>
-                                {/* Hết token / hết hạn gói MiniMax → nạp tiền hoặc gia hạn ngay tại đây */}
+                                {/* Hết token / hết hạn gói của nền tảng đang dùng → nạp tiền hoặc gia hạn ngay tại đây */}
                                 <a
-                                    href={MINIMAX_RECHARGE_URL}
+                                    href={VOICE_PROVIDER_RECHARGE_URLS[activeProvider]}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    title="Mở trang nạp tiền / gia hạn gói MiniMax (cần đăng nhập tài khoản MiniMax của công ty)"
+                                    title={`Mở trang nạp tiền / gia hạn gói ${providerLabel} (cần đăng nhập tài khoản ${providerLabel} của công ty)`}
                                     className="ml-auto flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold hover:bg-amber-100 transition-colors whitespace-nowrap flex-shrink-0"
                                 >
                                     <CreditCard className="w-3.5 h-3.5" />
-                                    Nạp tiền / Gia hạn MiniMax
+                                    Nạp tiền / Gia hạn {providerLabel}
                                     <ExternalLink className="w-3 h-3 opacity-60" />
                                 </a>
                             </div>
@@ -1000,12 +1058,14 @@ export default function CloneVoicePage() {
                                         focus:outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100 transition-all duration-200"
                                 />
                                 <div className="absolute bottom-3 right-3 flex items-center gap-2 text-xs">
-                                    <span
-                                        className="px-2 py-0.5 rounded-md bg-green-50 border border-green-200 text-green-700 font-semibold cursor-help"
-                                        title={`Đơn giá ${effectiveVndPer1k.toLocaleString('vi-VN')}đ / 1.000 ký tự${vndPer1kChars > 0 ? '' : ' (giá mặc định gói 250.000đ/500.000 ký tự — chỉnh qua env MINIMAX_VND_PER_1K_CHARS của BE)'}`}
-                                    >
-                                        💰 ≈ {estimatedCostVnd.toLocaleString('vi-VN')}đ
-                                    </span>
+                                    {effectiveVndPer1k > 0 && (
+                                        <span
+                                            className="px-2 py-0.5 rounded-md bg-green-50 border border-green-200 text-green-700 font-semibold cursor-help"
+                                            title={`Đơn giá ${effectiveVndPer1k.toLocaleString('vi-VN')}đ / 1.000 ký tự${vndPer1kChars > 0 ? '' : ' (giá mặc định gói 250.000đ/500.000 ký tự — chỉnh qua env MINIMAX_VND_PER_1K_CHARS của BE)'}`}
+                                        >
+                                            💰 ≈ {estimatedCostVnd.toLocaleString('vi-VN')}đ
+                                        </span>
+                                    )}
                                     <span className="text-gray-400">{text.length} / {maxChars} ký tự</span>
                                 </div>
                             </div>
@@ -1063,7 +1123,7 @@ export default function CloneVoicePage() {
                                             </div>
                                             <div>
                                                 <p className="text-xs font-semibold text-gray-800">Giọng nói đã tạo</p>
-                                                <p className="text-[11px] text-gray-500">{downloadName ?? 'minimax_voice.mp3'}</p>
+                                                <p className="text-[11px] text-gray-500">{downloadName ?? `${activeProvider}_voice.mp3`}</p>
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-2">
@@ -1079,7 +1139,7 @@ export default function CloneVoicePage() {
                                             )}
                                             <a
                                                 href={downloadUrl ?? generatedUrl}
-                                                download={downloadName ?? 'minimax_voice.mp3'}
+                                                download={downloadName ?? `${activeProvider}_voice.mp3`}
                                                 rel="noreferrer"
                                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-100 hover:bg-violet-200 text-violet-700 text-xs font-medium transition-colors"
                                                 title="Tải âm thanh MP3"
@@ -1131,6 +1191,8 @@ export default function CloneVoicePage() {
                                 onRefreshVoices={fetchVoices}
                                 onRequestDelete={requestDelete}
                                 deletingVoiceId={deletingVoiceId}
+                                activeProvider={activeProvider}
+                                providerLabel={providerLabel}
                             />
                         </div>
                     </div>
@@ -1143,12 +1205,13 @@ export default function CloneVoicePage() {
             {pendingAction && (
                 <ConfirmDialog
                     action={pendingAction}
+                    providerLabel={confirmProviderLabel(pendingAction, activeProvider)}
                     onCancel={() => setPendingAction(null)}
                     onConfirm={() => {
                         const action = pendingAction;
                         setPendingAction(null);
                         if (action.kind === 'delete') {
-                            performDelete(action.voiceId, action.voiceName);
+                            performDelete(action.voiceId, action.voiceName, confirmProviderLabel(action, activeProvider));
                         } else {
                             performClone();
                         }
