@@ -767,7 +767,7 @@ export default function CloneVoicePage() {
                 while (true) {
                     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
 
-                    const statusRes = await fetchWithAuth(`${getApiUrl()}/ai/voice/clone/status/${jobId}`);
+                    const statusRes = await fetchWithAuth(`${getApiUrl()}/ai/voice/clone/status/${encodeURIComponent(String(jobId))}`);
                     if (!statusRes.ok) {
                         throw new Error('Không thể kiểm tra trạng thái clone');
                     }
