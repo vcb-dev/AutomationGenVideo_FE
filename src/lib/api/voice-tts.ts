@@ -1,5 +1,6 @@
 import { apiClient } from '@/lib/api-client'
 import type { Voice } from '@/lib/voice/voice-selection'
+import type { CartesiaAccountVoice, CartesiaImportResult } from '@/lib/voice/cartesia-import'
 
 export interface VoiceListResponse {
   success: boolean
@@ -23,6 +24,14 @@ export const getVoiceProvider = () =>
 /** Chỉ Admin gọi được (BE trả 403 với người khác). */
 export const updateVoiceProvider = (provider: string) =>
   apiClient.put<VoiceProviderStatus>('/ai/voice/provider', { provider }).then(r => r.data)
+
+/** Chỉ Admin: giọng trong tài khoản Cartesia (kể cả giọng tạo thẳng trên trang Cartesia). */
+export const listCartesiaAccountVoices = () =>
+  apiClient.get<{ success: boolean; voices: CartesiaAccountVoice[]; count: number }>('/ai/voice/cartesia/voices').then(r => r.data)
+
+/** Chỉ Admin: nhập giọng Cartesia có sẵn vào app — không clone lại, không trừ lượt. */
+export const importCartesiaVoices = (voiceIds: string[], gender: 'male' | 'female') =>
+  apiClient.post<CartesiaImportResult>('/ai/voice/cartesia/import', { voice_ids: voiceIds, gender }).then(r => r.data)
 
 export interface TtsPayload {
   text: string

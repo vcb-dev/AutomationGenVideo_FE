@@ -1,6 +1,6 @@
 import { fetchWithAuth } from '@/lib/api-client';
 
-export type VoiceActionType = 'ALL' | 'TTS' | 'CLONE' | 'DELETE' | 'TRANSLATE' | 'GRANT_QUOTA';
+export type VoiceActionType = 'ALL' | 'TTS' | 'CLONE' | 'DELETE' | 'TRANSLATE' | 'GRANT_QUOTA' | 'IMPORT';
 
 export type VoiceActionStatus = 'ALL' | 'SUCCESS' | 'FAILED' | 'PENDING';
 
@@ -15,7 +15,7 @@ export interface VoiceHistoryUser {
 export interface VoiceActionHistoryItem {
     id: string;
     user_id: string;
-    action_type: 'TTS' | 'CLONE' | 'DELETE' | 'TRANSLATE' | 'GRANT_QUOTA';
+    action_type: 'TTS' | 'CLONE' | 'DELETE' | 'TRANSLATE' | 'GRANT_QUOTA' | 'IMPORT';
     status: 'SUCCESS' | 'FAILED' | 'PENDING';
     voice_id?: string | null;
     voice_name?: string | null;

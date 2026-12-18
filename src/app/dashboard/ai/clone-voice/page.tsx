@@ -44,6 +44,7 @@ import { downloadSrtFile, checkDuplicateVoice, getVoiceProvider, type DuplicateC
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { VoiceHistoryTab } from './components/VoiceHistoryTab';
 import { VoiceProviderSwitch } from './components/VoiceProviderSwitch';
+import { CartesiaImportButton } from './components/CartesiaImportButton';
 
 
 
@@ -1170,6 +1171,13 @@ export default function CloneVoicePage() {
                                 <Mic className="w-4 h-4 text-gray-400" />
                                 <span className="text-sm font-semibold text-gray-700">Giọng đã clone</span>
                             </div>
+
+                            {/* Giọng tạo thẳng trên trang Cartesia không tự có trong app — Admin nhập vào */}
+                            {isAdmin && activeProvider === 'cartesia' && (
+                                <div className="mb-3">
+                                    <CartesiaImportButton onImported={fetchVoices} />
+                                </div>
+                            )}
 
                             {/* Cloned voice panel */}
                             <VoiceContextPanel
