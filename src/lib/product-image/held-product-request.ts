@@ -63,12 +63,14 @@ export function buildHeldProductFormData(input: HeldProductInput): FormData {
 
 /**
  * Cách tạo ảnh ở tab "Chị Nhạm cầm SP":
- *  - auto (mặc định, 0đ): chỉ gửi ảnh SP mới — AI tự chọn các tư thế chị Nhạm hợp với dáng SP trong thư viện tư thế
+ *  - auto (0đ): chỉ gửi ảnh SP mới — AI tự chọn các tư thế chị Nhạm hợp với dáng SP trong thư viện tư thế
  *    dựng sẵn rồi ghép, trả vài ảnh để chọn (người dùng 13/10).
  *  - swap (0đ): đổi SP trên MỘT ảnh chị Nhạm người dùng tự chọn.
- *  - gemini: tính phí mỗi lượt, có ghi chú cho AI và nút "Đạt".
+ *  - gemini (mặc định): tính phí mỗi lượt, có ghi chú cho AI và nút "Đạt".
  */
 export type HeldProductMode = 'auto' | 'swap' | 'gemini';
+
+export const DEFAULT_HELD_MODE: HeldProductMode = 'gemini';
 
 /** Route BE theo cách tạo. */
 export const HELD_PRODUCT_ENDPOINTS: Record<HeldProductMode, string> = {

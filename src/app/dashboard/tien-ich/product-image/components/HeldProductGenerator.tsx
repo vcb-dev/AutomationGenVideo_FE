@@ -10,6 +10,7 @@ import { exportFileName } from '@/lib/product-image/background-placement';
 import { formatGenerationCost, formatVnd, summarizeSession } from '@/lib/product-image/cost-view';
 import { BAG_SIZE_CLASSES, typicalWidthCm, widthCmFromName } from '@/lib/product-image/batch';
 import {
+  DEFAULT_HELD_MODE,
   HELD_PRODUCT_ENDPOINTS,
   HELD_PRODUCT_NOTE_MAX_LENGTH,
   HELD_WIDTH_CM_RANGE,
@@ -24,7 +25,7 @@ import {
   type HeldProductMode,
 } from '@/lib/product-image/held-product-request';
 import { ImageDropzone } from './ImageDropzone';
-import { FreeBadge, ModeOption } from './ModeOption';
+import { FreeBadge, ModeOption, PaidBadge } from './ModeOption';
 import { downloadUrl } from './download';
 
 interface GeneratedImage {
@@ -60,17 +61,16 @@ interface HeldAutoCandidate {
 
 /**
  * Tab "Chị Nhạm cầm SP" — các cách tạo:
- *  - Tự chọn tư thế 0đ (mặc định, người dùng 13/10: "tôi add ảnh túi vào, bạn phân tích và ghép vào tay chị Nhạm cầm
- *    sao cho hợp lý"): chỉ cần ảnh SP mới — AI chấm điểm các ảnh chị Nhạm dựng sẵn theo dáng SP rồi ghép vào vài tư thế
+ *  - Tự chọn tư thế 0đ: chỉ cần ảnh SP mới — AI chấm điểm các ảnh chị Nhạm dựng sẵn theo dáng SP rồi ghép vào vài tư thế
  *    hợp nhất; người dùng chọn ảnh ưng nhất để tải.
  *  - Đổi SP 0đ trên ảnh tự chọn (tạm ẩn): AI service tìm SP cũ + bàn tay bằng model người cầm SP tự huấn luyện, xoá SP
  *    cũ, đặt SP mới (tách nền như tab Ghép background) vào tay và dán tay lên trên.
- *  - Gemini: TỐN phí mỗi lượt — gửi ảnh chị Nhạm cầm SP cũ + ảnh SP mới cho Gemini vẽ lại. Mỗi lượt đều hỏi xác nhận
+ *  - Gemini (mặc định): TỐN phí mỗi lượt — gửi ảnh chị Nhạm cầm SP cũ + ảnh SP mới cho Gemini vẽ lại. Mỗi lượt đều hỏi xác nhận
  *    phí và hiện tiền lượt đó; bấm "Đạt" cho ảnh dùng được (mẫu số hai chỉ số của tab Chi phí).
  * Các lượt trong phiên được giữ lại để so.
  */
 export function HeldProductGenerator() {
-  const [mode, setMode] = useState<HeldProductMode>('auto');
+  const [mode, setMode] = useState<HeldProductMode>(DEFAULT_HELD_MODE);
   const [personImage, setPersonImage] = useState<File | null>(null);
   const [productImage, setProductImage] = useState<File | null>(null);
   const [productName, setProductName] = useState('');
@@ -80,7 +80,7 @@ export function HeldProductGenerator() {
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [generatingMode, setGeneratingMode] = useState<HeldProductMode>('auto');
+  const [generatingMode, setGeneratingMode] = useState<HeldProductMode>(DEFAULT_HELD_MODE);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<GeneratedImage[]>([]);
   const [selected, setSelected] = useState(0);
@@ -305,6 +305,14 @@ export function HeldProductGenerator() {
         <fieldset disabled={isGenerating} className="space-y-2">
           <h3 className="text-sm font-bold text-[#1b1b1d]">{mode === 'auto' ? '2.' : '3.'} Cách tạo</h3>
           <ModeOption
+            active={mode === 'gemini'}
+            onSelect={() => setMode('gemini')}
+            icon={<Sparkles className="w-4 h-4" />}
+            title="Gemini thay sản phẩm trên tay chị Nhạm"
+            badge={<PaidBadge />}
+            description="Chọn một ảnh chị Nhạm đang cầm túi và ảnh sản phẩm mới, Gemini thay túi trên tay. Tính phí mỗi lượt."
+          />
+          <ModeOption
             active={mode === 'auto'}
             onSelect={() => setMode('auto')}
             icon={<Hand className="w-4 h-4" />}
@@ -312,8 +320,7 @@ export function HeldProductGenerator() {
             badge={<FreeBadge />}
             description="0đ. Máy phân tích dáng sản phẩm (thân, quai) rồi chọn các ảnh chị Nhạm đang cầm túi cùng dáng, cùng cỡ nhất, xoá túi cũ và đặt sản phẩm mới vào đúng tay, đúng cỡ thật. Ra vài ảnh để chọn ảnh ưng nhất."
           />
-          {/* Đổi SP trên ảnh tự chọn (0đ) và Gemini (tính phí) tạm ẩn — người dùng 13/10: chỉ thêm ảnh túi, máy tự chọn
-              tư thế; chỉ dùng model tự huấn luyện, 0đ. */}
+          {/* Đổi SP trên ảnh tự chọn (0đ) tạm ẩn. */}
         </fieldset>
 
         <div>

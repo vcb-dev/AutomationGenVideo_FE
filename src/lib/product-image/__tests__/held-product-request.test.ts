@@ -3,6 +3,7 @@
  * khi hỏi xác nhận chi phí và dựng đúng form multipart mà BE nhận.
  */
 import {
+  DEFAULT_HELD_MODE,
   HELD_PRODUCT_FIELDS,
   HELD_PRODUCT_NOTE_MAX_LENGTH,
   PRODUCT_NAME_MAX_LENGTH,
@@ -74,4 +75,8 @@ describe('extensionForMime', () => {
     expect(extensionForMime('image/png')).toBe('png');
     expect(extensionForMime('image/webp')).toBe('webp');
   });
+});
+
+describe('DEFAULT_HELD_MODE', () => {
+  it('tab Chị Nhạm mặc định Gemini', () => expect(DEFAULT_HELD_MODE).toBe('gemini'));
 });

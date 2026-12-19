@@ -43,3 +43,10 @@ export function FreeBadge() {
     <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">0đ</span>
   );
 }
+
+/** Nhãn "Tính phí" vàng của thẻ chọn. */
+export function PaidBadge() {
+  return (
+    <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-700">Tính phí</span>
+  );
+}

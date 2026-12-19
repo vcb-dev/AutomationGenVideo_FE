@@ -82,7 +82,7 @@ import { PRODUCT_IMAGE_ACCEPT, PRODUCT_IMAGE_MAX_BYTES } from '@/lib/product-ima
 import { fitProductImageFile, shrinkForCutout } from '@/lib/product-image/shrink-image';
 import { createZip } from '@/lib/product-image/zip';
 import { BackgroundPicker, UPLOADED_BACKGROUND } from './BackgroundPicker';
-import { ModeOption } from './ModeOption';
+import { ModeOption, PaidBadge } from './ModeOption';
 import { ProductBrightnessSlider } from './ProductBrightnessSlider';
 import { analyzeBackgroundLight, averageColor, borderColor, productTarget, readCutoutPixels, renderComposite } from './composite';
 import { buildLayersInBackground } from './composite-workers';
@@ -784,26 +784,28 @@ export function BatchGenerator() {
                     aria-label={`Tên sản phẩm của ảnh ${item.file.name}`}
                     className="flex-1 min-w-0 rounded-lg border border-transparent hover:border-[#e2e0ea] focus:border-[#4441cc] px-2 py-1 text-sm focus:outline-none disabled:bg-transparent"
                   />
-                  <label className="shrink-0 flex items-center gap-0.5 text-xs text-[#9c9aa8]" title="Bề ngang đáy/thân túi thật (cm) — để túi đúng cỡ so với hộp gỗ 31cm. Tự đọc từ mã SP (vd TX018-25 → 25cm). Túi nhỏ 22–26cm, túi lớn 32–40cm.">
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      min={SIZE_CM_RANGE[0]}
-                      max={SIZE_CM_RANGE[1]}
-                      value={item.widthCm ?? ''}
-                      disabled={item.status === 'running'}
-                      onFocus={() => setSelectedId(item.id)}
-                      onChange={(e) => typeWidth(item, e.target.value)}
-                      onBlur={() => commitWidth(item.id)}
-                      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                      placeholder="?"
-                      aria-label={`Bề ngang thân túi (cm) của ảnh ${item.file.name}`}
-                      className={`w-11 rounded-lg border px-1 py-1 text-sm text-right focus:outline-none focus:border-[#4441cc] disabled:bg-transparent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
-                        usableWidthCm(item.widthCm) ? 'border-[#e2e0ea] text-[#1b1b1d]' : 'border-amber-300 bg-amber-50'
-                      }`}
-                    />
-                    cm
-                  </label>
+                  {auto && (
+                    <label className="shrink-0 flex items-center gap-0.5 text-xs text-[#9c9aa8]" title="Bề ngang đáy/thân túi thật (cm) — để túi đúng cỡ so với hộp gỗ 31cm. Tự đọc từ mã SP (vd TX018-25 → 25cm). Túi nhỏ 22–26cm, túi lớn 32–40cm.">
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={SIZE_CM_RANGE[0]}
+                        max={SIZE_CM_RANGE[1]}
+                        value={item.widthCm ?? ''}
+                        disabled={item.status === 'running'}
+                        onFocus={() => setSelectedId(item.id)}
+                        onChange={(e) => typeWidth(item, e.target.value)}
+                        onBlur={() => commitWidth(item.id)}
+                        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                        placeholder="?"
+                        aria-label={`Bề ngang thân túi (cm) của ảnh ${item.file.name}`}
+                        className={`w-11 rounded-lg border px-1 py-1 text-sm text-right focus:outline-none focus:border-[#4441cc] disabled:bg-transparent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                          usableWidthCm(item.widthCm) ? 'border-[#e2e0ea] text-[#1b1b1d]' : 'border-amber-300 bg-amber-50'
+                        }`}
+                      />
+                      cm
+                    </label>
+                  )}
                   <StatusIcon item={item} />
                   <button
                     type="button"
@@ -818,7 +820,7 @@ export function BatchGenerator() {
               ))}
             </ul>
           )}
-          {unsized.length > 0 && (
+          {auto && unsized.length > 0 && (
             <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
               <p>
                 {unsized.length} ảnh chưa rõ cỡ (tên file không có mã SP như TX018-25) — đang tạm ghép như{' '}
@@ -860,6 +862,14 @@ export function BatchGenerator() {
         <fieldset disabled={running} className="space-y-2">
           <h3 className="text-sm font-bold text-[#1b1b1d]">3. Cách tạo</h3>
           <ModeOption
+            active={mode === 'gemini'}
+            onSelect={() => setMode('gemini')}
+            icon={<Sparkles className="w-4 h-4" />}
+            title="Gemini đặt sản phẩm vào cảnh"
+            badge={<PaidBadge />}
+            description="Gemini tự tách túi và đặt vào cảnh, hợp với ảnh khó. Tính phí mỗi ảnh, có hỏi xác nhận trước khi chạy. Bấm Đạt cho ảnh dùng được."
+          />
+          <ModeOption
             active={mode === 'cutout'}
             onSelect={() => setMode('cutout')}
             icon={<Layers className="w-4 h-4" />}
@@ -871,7 +881,6 @@ export function BatchGenerator() {
             }
             description="Thả ảnh là ra ảnh, 0đ. Model tự huấn luyện nhận diện đúng túi, tự bỏ giá trưng bày và đạo cụ trong ảnh gốc; túi giữ nguyên từng điểm ảnh, bóng và ánh sáng khớp nền. Ảnh model chưa chắc có dấu cảnh báo để xem lại."
           />
-          {/* Gemini (tính phí) tạm ẩn — người dùng 13/10: chỉ dùng model tự huấn luyện, 0đ. */}
         </fieldset>
 
         {mode === 'gemini' && (
@@ -1038,7 +1047,9 @@ export function BatchGenerator() {
           ) : (
             <div className="text-center px-6">
               <ImageOff className="w-8 h-8 text-[#c7c4d7] mx-auto mb-2" />
-              <p className="text-sm text-[#9c9aa8]">Thả ảnh sản phẩm vào ô bên trái — máy tự tạo ảnh.</p>
+              <p className="text-sm text-[#9c9aa8]">
+                {auto ? 'Thả ảnh sản phẩm vào ô bên trái — máy tự tạo ảnh.' : 'Thả ảnh sản phẩm vào ô bên trái rồi bấm "Tạo ảnh bằng Gemini".'}
+              </p>
             </div>
           )}
         </div>

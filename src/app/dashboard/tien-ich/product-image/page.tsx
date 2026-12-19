@@ -17,9 +17,9 @@ import { ProductImageCostPanel } from './components/ProductImageCostPanel';
 /**
  * Tiện ích → Tạo ảnh sản phẩm. Chỉ dành cho SP MỚI chưa về hàng (media chưa chụp được); SP đã
  * về thì lấy ảnh có sẵn từ media. Các chế độ theo nhu cầu ảnh:
- *  - Ghép background (mặc định, MỘT tab tự động, nhiều ảnh): thả ảnh SP là tự ra ảnh, không chỉnh
- *    tay — tách nền 0đ (tự chạy) hoặc Gemini đặt vào cảnh (tính phí, xác nhận một lần mỗi lô).
- *  - Chị Nhạm cầm SP: Gemini thay SP trên tay — tính phí mỗi lượt.
+ *  - Ghép background (tab mặc định, nhiều ảnh): Gemini đặt vào cảnh (mặc định, tính phí, xác nhận một
+ *    lần mỗi lô) hoặc tách nền 0đ (thả ảnh là tự chạy).
+ *  - Chị Nhạm cầm SP: Gemini thay SP trên tay (mặc định, tính phí mỗi lượt) hoặc tự chọn tư thế 0đ.
  * Thêm tab Chi phí cho ADMIN/MANAGER (khớp @Roles của GET /product-image/costs).
  *
  * Mọi vai trò đều có quyền `tools:product_image:use` mặc định (BE chỉ gắn JwtAuthGuard), nên không
@@ -66,7 +66,7 @@ function ProductImagePageContent() {
               <Layers className="w-4 h-4" />
               Ghép background
               <span className="ml-1 rounded-full bg-[#4441cc]/10 border border-[#4441cc]/20 px-2 py-0.5 text-[11px] font-semibold text-[#4441cc]">
-                Tự động · nhiều ảnh
+                Nhiều ảnh
               </span>
             </span>
           </button>
@@ -74,10 +74,6 @@ function ProductImagePageContent() {
             <span className="inline-flex items-center gap-1.5">
               <Hand className="w-4 h-4" />
               Chị Nhạm cầm sản phẩm
-              {/* Mặc định đổi SP 0đ (model tự huấn luyện); Gemini vẽ lại là lựa chọn tính phí trong tab. */}
-              <span className="ml-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                Đổi SP 0đ
-              </span>
             </span>
           </button>
           {canViewCosts && (

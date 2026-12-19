@@ -112,8 +112,8 @@ describe('runWithConcurrency', () => {
 });
 
 describe('tự động hoá', () => {
-  it('mặc định là ghép nền 0đ và chỉ ghép nền mới tự chạy (Gemini tốn tiền phải xác nhận)', () => {
-    expect(DEFAULT_BATCH_MODE).toBe('cutout');
+  it('mặc định là Gemini nhưng không tự chạy (phải xác nhận tiền), chỉ ghép nền 0đ tự chạy', () => {
+    expect(DEFAULT_BATCH_MODE).toBe('gemini');
     expect(shouldAutoRun('cutout')).toBe(true);
     expect(shouldAutoRun('gemini')).toBe(false);
   });

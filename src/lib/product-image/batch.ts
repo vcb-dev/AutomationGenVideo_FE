@@ -5,7 +5,7 @@ import { PRODUCT_NAME_MAX_LENGTH } from './held-product-request';
 /** cutout (0đ): tách nền rồi tự đặt lên mặt hộp; gemini: Gemini đặt SP vào cảnh (tính phí, xác nhận mỗi lô). */
 export type BatchMode = 'cutout' | 'gemini';
 
-export const DEFAULT_BATCH_MODE: BatchMode = 'cutout';
+export const DEFAULT_BATCH_MODE: BatchMode = 'gemini';
 
 /** Ghép nền 0đ tự chạy ngay khi có ảnh mới; Gemini tốn tiền nên luôn chờ người dùng xác nhận lô. */
 export function shouldAutoRun(mode: BatchMode): boolean {
