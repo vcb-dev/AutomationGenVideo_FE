@@ -53,9 +53,16 @@ export function requeueOtherScene<T extends { status: BatchItemStatus; result: {
   return items.map((item) => (scene && item.result?.scene !== scene ? requeueCutoutResults([item])[0] : item));
 }
 
-/** Dừng giữa chừng: ảnh Gemini đã trả tiền về lại "xong" để vẫn tải được và không bị bản 0đ tự ghi đè. */
-export function keepPaidResults<T extends { status: BatchItemStatus; result: { mode: BatchMode } | null }>(items: readonly T[]): T[] {
-  return items.map((item) => (item.status === 'pending' && item.result?.mode === 'gemini' ? { ...item, status: 'done' as const } : item));
+/** Lượt tạo lại bị lỗi hoặc bị dừng: ảnh cũ còn nguyên (`previous`: id → src lúc bắt đầu) thì về lại "xong" để vẫn tải được. */
+export function restorePreviousResults<T extends { id: string; status: BatchItemStatus; result: { src: string } | null }>(
+  items: readonly T[],
+  previous: ReadonlyMap<string, string>,
+): T[] {
+  return items.map((item) =>
+    (item.status === 'pending' || item.status === 'error') && item.result && item.result.src === previous.get(item.id)
+      ? { ...item, status: 'done' as const }
+      : item,
+  );
 }
 
 /** Đặt độ sáng SP (null = theo AI): ảnh đã ghép mà đổi mức thì về hàng chờ để ghép lại, ảnh Gemini giữ nguyên. */
@@ -184,6 +191,8 @@ export function geminiBatchCostText(count: number, estimate: GeminiEstimate | nu
 export interface BatchSummaryItem {
   status: BatchItemStatus;
   result: { cost: { vnd: number | null } | null; approved: boolean } | null;
+  /** Tiền các ảnh Gemini đã bị thay — vẫn là tiền đã tiêu. */
+  replacedCosts?: readonly { vnd: number | null }[];
 }
 
 /** Đếm theo trạng thái + tiền Gemini đã biết / số lượt chưa biết tiền + số ảnh đạt. */
@@ -191,8 +200,8 @@ export function summarizeBatch(items: readonly BatchSummaryItem[]) {
   const summary = { total: items.length, pending: 0, running: 0, done: 0, error: 0, knownVnd: 0, unknownCost: 0, approved: 0 };
   for (const item of items) {
     summary[item.status] += 1;
-    const cost = item.result?.cost;
-    if (cost) {
+    for (const cost of [item.result?.cost, ...(item.replacedCosts ?? [])]) {
+      if (!cost) continue;
       if (cost.vnd === null) summary.unknownCost += 1;
       else summary.knownVnd += cost.vnd;
     }

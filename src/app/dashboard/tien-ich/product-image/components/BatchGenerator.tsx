@@ -41,9 +41,9 @@ import {
   DEFAULT_BATCH_MODE,
   geminiBatchCostText,
   productNameFromFileName,
-  keepPaidResults,
   requeueCutoutResults,
   requeueOtherScene,
+  restorePreviousResults,
   BAG_SIZE_CLASSES,
   FALLBACK_SIZE_CLASS,
   SIZE_CM_RANGE,
@@ -146,6 +146,8 @@ interface BatchItem {
   /** Ảnh gốc không đủ làm ảnh thương mại (AI báo: túi bị cắt ở mép ảnh gốc, túi quá nhỏ) — vẫn ghép, hiện cảnh báo. */
   sourceWarnings: string[];
   result: BatchResult | null;
+  /** Tiền các ảnh Gemini đã bị thay ở ảnh này. */
+  replacedCosts: ItemCost[];
 }
 
 /** Thông tin cảnh dùng chung cho mọi SP của một lượt chạy — chuẩn bị một lần khi bắt đầu chạy. */
@@ -171,6 +173,9 @@ type ItemOutcome = 'done' | 'error' | 'canceled';
 const usableWidthCm = (cm: number | null) => (cm !== null && cm >= SIZE_CM_RANGE[0] && cm <= SIZE_CM_RANGE[1] ? cm : null);
 /** Số cm đặt cỡ khi ghép: số người dùng/mã SP cho, chưa có thì theo cỡ tạm (FALLBACK_SIZE_CLASS). */
 const placementWidthCm = (cm: number | null) => usableWidthCm(cm) ?? typicalWidthCm(FALLBACK_SIZE_CLASS);
+
+/** Ảnh sẽ ghép 0đ mà chưa rõ cỡ; ảnh Gemini không tính vì không đặt theo cm. */
+const needsWidth = (item: BatchItem) => item.status !== 'running' && item.result?.mode !== 'gemini' && usableWidthCm(item.widthCm) === null;
 
 const revokeBlob = (url: string | null | undefined) => {
   if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
@@ -304,6 +309,7 @@ export function BatchGenerator() {
         cutoutDetectedBy: null,
         sourceWarnings: [],
         result: null,
+        replacedCosts: [],
       });
     }
     if (shrinkToast) toast.dismiss(shrinkToast);
@@ -349,7 +355,7 @@ export function BatchGenerator() {
   /** Đặt một cỡ (túi nhỏ/lớn) cho mọi ảnh chưa rõ cm — ảnh đã ghép thì ghép lại nếu cỡ khác cỡ tạm đang dùng. */
   const setUnknownSize = (size: BagSizeClass) => {
     const widthCm = typicalWidthCm(size);
-    const targets = items.filter((i) => i.status !== 'running' && usableWidthCm(i.widthCm) === null);
+    const targets = items.filter(needsWidth);
     for (const item of targets) commitWidth(item.id, widthCm);
   };
 
@@ -581,7 +587,13 @@ export function BatchGenerator() {
       // Đổi độ sáng trong lúc ảnh đang ghép: giữ ảnh vừa ra rồi ghép lại theo mức mới.
       const stale = !!latest && latest.brightness !== item.brightness;
       if (stale) rerunIdsRef.current.add(id);
-      patchItem(id, { status: stale ? 'pending' : 'done', error: null, result });
+      const replaced = latest?.result?.mode === 'gemini' ? latest.result.cost : null;
+      patchItem(id, {
+        status: stale ? 'pending' : 'done',
+        error: null,
+        result,
+        ...(latest && replaced ? { replacedCosts: [...latest.replacedCosts, replaced] } : {}),
+      });
       return 'done';
     } catch (err) {
       if (isCanceledRequest(err) || controller.signal.aborted) {
@@ -602,6 +614,7 @@ export function BatchGenerator() {
     if (!keepPaused) setAutoPaused(false);
     stopRef.current = false;
     setRunning(true);
+    const previous = new Map(itemsRef.current.flatMap((i) => (ids.includes(i.id) && i.status === 'done' && i.result ? [[i.id, i.result.src] as const] : [])));
     try {
       let ctx: RunContext;
       try {
@@ -629,7 +642,7 @@ export function BatchGenerator() {
       if (counts.error) toast.error(`Xong ${counts.done} ảnh, ${counts.error} ảnh lỗi — bấm vào ảnh lỗi để xem lý do và thử lại.`);
       else if (counts.done && !stopRef.current && ctx.mode === 'gemini') toast.success(`Đã tạo xong ${counts.done} ảnh.`);
     } finally {
-      setItems((prev) => keepPaidResults(prev));
+      setItems((prev) => restorePreviousResults(prev, previous));
       runningRef.current = false;
       setRunning(false);
     }
@@ -637,14 +650,14 @@ export function BatchGenerator() {
 
   // Tách nền: có ảnh chờ là tự chạy — không nút nào phải bấm.
   useEffect(() => {
-    if (!shouldAutoRun(mode) || running || runningRef.current || blockReason) return;
+    if (!shouldAutoRun(mode) || running || runningRef.current || blockReason || confirm) return;
     const pending = items.filter((i) => i.status === 'pending').map((i) => i.id);
     const targets = autoPaused ? pending.filter((id) => rerunIdsRef.current.has(id)) : pending;
     rerunIdsRef.current.clear();
     if (targets.length) startRun(targets, autoPaused);
     // startRun đọc state mới nhất qua ref/closure của lần vẽ này — chỉ cần chạy lại khi các giá trị dưới đổi.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, mode, running, autoPaused, blockReason]);
+  }, [items, mode, running, autoPaused, blockReason, confirm]);
 
   /** `keepPaused`: thử lại ảnh lỗi khi đang dừng thì chỉ chạy đúng các ảnh đó. */
   const requestRun = async (ids: string[], keepPaused = false) => {
@@ -729,7 +742,7 @@ export function BatchGenerator() {
   const summary = summarizeBatch(items);
   const unfiltered = items.filter((i) => i.status === 'done' && i.result?.mode === 'cutout' && i.cutoutWarning);
   const weakSources = items.filter((i) => i.status === 'done' && i.result?.mode === 'cutout' && i.sourceWarnings.length > 0);
-  const unsized = items.filter((i) => i.status !== 'running' && i.result?.mode !== 'gemini' && usableWidthCm(i.widthCm) === null);
+  const unsized = items.filter(needsWidth);
   const pendingIds = items.filter((i) => i.status === 'pending').map((i) => i.id);
   const errorIds = items.filter((i) => i.status === 'error').map((i) => i.id);
   const paidDoneIds = items.filter((i) => i.status === 'done' && i.result?.mode === 'gemini').map((i) => i.id);
@@ -1198,10 +1211,13 @@ export function BatchGenerator() {
           </div>
         )}
 
-        {selected?.status === 'error' && selected.error && (
+        {selected?.error && (selected.status === 'error' || selected.status === 'done') && (
           <div className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{selected.error}</span>
+            <span>
+              {selected.status === 'done' && 'Lượt vừa rồi lỗi, vẫn giữ ảnh cũ: '}
+              {selected.error}
+            </span>
           </div>
         )}
 
@@ -1256,6 +1272,9 @@ function StatusIcon({ item }: { item: BatchItem }) {
     case 'running':
       return <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[#4441cc]" aria-label="Đang tạo" />;
     case 'done':
+      if (item.error) {
+        return <AlertCircle className="w-4 h-4 shrink-0 text-amber-500" aria-label={`Lượt vừa rồi lỗi, vẫn giữ ảnh cũ: ${item.error}`} />;
+      }
       if (item.result?.mode === 'cutout' && item.cutoutWarning) {
         return <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-label={`Có thể còn dính giá đỡ/đạo cụ: ${item.cutoutWarning}`} />;
       }

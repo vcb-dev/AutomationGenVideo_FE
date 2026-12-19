@@ -307,7 +307,7 @@ export function HeldProductGenerator() {
           </div>
         )}
 
-        <fieldset disabled={isGenerating} className="space-y-2">
+        <fieldset disabled={isGenerating || confirmOpen} className="space-y-2">
           <h3 className="text-sm font-bold text-[#1b1b1d]">{mode === 'auto' ? '2.' : '3.'} Cách tạo</h3>
           <ModeOption
             active={mode === 'gemini'}

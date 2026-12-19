@@ -15,9 +15,9 @@ import {
   GeminiEstimate,
   geminiBatchCostText,
   productNameFromFileName,
-  keepPaidResults,
   requeueCutoutResults,
   requeueOtherScene,
+  restorePreviousResults,
   runWithConcurrency,
   shouldAutoRun,
   slugifyFileName,
@@ -154,13 +154,18 @@ describe('đổi qua lại giữa Gemini và 0đ', () => {
     expect(requeueOtherScene([done('cutout', 'dọc')], null)[0].status).toBe('done');
   });
 
-  it('dừng giữa chừng: ảnh Gemini về lại xong, ảnh 0đ và ảnh chưa tạo vẫn chờ', () => {
-    const items = [
-      { status: 'pending' as const, result: { mode: 'gemini' as const } },
-      { status: 'pending' as const, result: { mode: 'cutout' as const } },
-      { status: 'pending' as const, result: null },
-    ];
-    expect(keepPaidResults(items).map((i) => i.status)).toEqual(['done', 'pending', 'pending']);
+  it('lượt tạo lại bị dừng hoặc lỗi: còn ảnh cũ thì về lại xong, ảnh mới hoặc chưa có ảnh thì giữ trạng thái', () => {
+    const item = (id: string, status: 'pending' | 'error', src: string | null) => ({ id, status, result: src ? { src } : null });
+    const items = [item('a', 'pending', 'cũ'), item('b', 'error', 'cũ'), item('c', 'pending', 'mới'), item('d', 'error', null), item('e', 'error', 'cũ')];
+    const previous = new Map([['a', 'cũ'], ['b', 'cũ'], ['c', 'cũ']]);
+    expect(restorePreviousResults(items, previous).map((i) => i.status)).toEqual(['done', 'done', 'pending', 'error', 'error']);
+  });
+
+  it('thay ảnh Gemini thì tiền đã tiêu vẫn nằm trong tổng', () => {
+    const summary = summarizeBatch([
+      { status: 'done', result: { cost: { vnd: 0 }, approved: false }, replacedCosts: [{ vnd: 1800 }, { vnd: null }] },
+    ]);
+    expect(summary).toMatchObject({ knownVnd: 1800, unknownCost: 1, done: 1 });
   });
 });
 
