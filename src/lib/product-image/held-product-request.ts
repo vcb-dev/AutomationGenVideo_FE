@@ -20,8 +20,7 @@ export const HELD_PRODUCT_FIELDS = {
 } as const;
 
 /**
- * Bề ngang thật thân túi (cm) bắt buộc ở chế độ tự chọn tư thế — AI lấy bàn tay chị Nhạm làm thước để ghép túi đúng cỡ
- * (người dùng 15/10: "kích thước túi cần nhập mới biết được"). Khớp HELD_WIDTH_CM_MIN/MAX bên BE (dto/held-auto.dto.ts)
+ * Bề ngang thật thân túi (cm), bắt buộc khi ghép vào tay chị Nhạm. Khớp HELD_WIDTH_CM_MIN/MAX bên BE (dto/held-swap.dto.ts)
  * và SIZE_CM_RANGE của tab Ghép background.
  */
 export const HELD_WIDTH_CM_RANGE = [6, 60] as const;
@@ -64,12 +63,14 @@ export function buildHeldProductFormData(input: HeldProductInput): FormData {
 
 /**
  * Cách tạo ảnh ở tab "Chị Nhạm cầm SP":
- *  - auto (mặc định, 0đ): chỉ gửi ảnh SP mới — AI tự chọn các tư thế chị Nhạm hợp với dáng SP trong thư viện tư thế
+ *  - auto (0đ): chỉ gửi ảnh SP mới — AI tự chọn các tư thế chị Nhạm hợp với dáng SP trong thư viện tư thế
  *    dựng sẵn rồi ghép, trả vài ảnh để chọn (người dùng 13/10).
  *  - swap (0đ): đổi SP trên MỘT ảnh chị Nhạm người dùng tự chọn.
- *  - gemini: tính phí mỗi lượt, có ghi chú cho AI và nút "Đạt".
+ *  - gemini (mặc định): tính phí mỗi lượt, có ghi chú cho AI và nút "Đạt".
  */
 export type HeldProductMode = 'auto' | 'swap' | 'gemini';
+
+export const DEFAULT_HELD_MODE: HeldProductMode = 'gemini';
 
 /** Route BE theo cách tạo. */
 export const HELD_PRODUCT_ENDPOINTS: Record<HeldProductMode, string> = {
@@ -78,19 +79,30 @@ export const HELD_PRODUCT_ENDPOINTS: Record<HeldProductMode, string> = {
   gemini: '/product-image/held-product',
 };
 
-/** Đổi SP 0đ chỉ cần 2 ảnh + tên SP (không có ghi chú — model đặt SP theo cỡ thân SP cũ, không đọc chữ). */
-export function validateHeldSwapInput(input: Omit<HeldProductInput, 'note'>): string | null {
-  return validateHeldProductInput({ ...input, note: '' });
+/** Bề ngang thân túi (cm) bắt buộc khi ghép vào tay chị Nhạm (tự chọn tư thế, đổi SP 0đ). */
+function widthCmProblem(widthCm: number | null): string | null {
+  const [min, max] = HELD_WIDTH_CM_RANGE;
+  if (widthCm === null || !Number.isFinite(widthCm)) return 'Nhập bề ngang túi (cm) — số đo thật của thân túi.';
+  if (widthCm < min || widthCm > max) return `Bề ngang túi phải từ ${min} đến ${max}cm.`;
+  return null;
 }
 
-/** Form multipart gửi POST /product-image/held-swap — đúng 3 field DTO khai báo (forbidNonWhitelisted). */
-export function buildHeldSwapFormData(input: Omit<HeldProductInput, 'note'>): FormData {
+export type HeldSwapInput = Omit<HeldProductInput, 'note'> & { widthCm: number | null };
+
+/** Đổi SP 0đ cần 2 ảnh + tên SP + bề ngang túi (không có ghi chú — model không đọc chữ). */
+export function validateHeldSwapInput(input: HeldSwapInput): string | null {
+  return validateHeldProductInput({ ...input, note: '' }) ?? widthCmProblem(input.widthCm);
+}
+
+/** Form multipart gửi POST /product-image/held-swap — đúng 4 field DTO khai báo (forbidNonWhitelisted). */
+export function buildHeldSwapFormData(input: HeldSwapInput): FormData {
   const error = validateHeldSwapInput(input);
   if (error) throw new Error(error);
   const form = new FormData();
   form.append(HELD_PRODUCT_FIELDS.person, input.personImage as File);
   form.append(HELD_PRODUCT_FIELDS.product, input.productImage as File);
   form.append(HELD_PRODUCT_FIELDS.productName, input.productName.trim());
+  form.append(HELD_PRODUCT_FIELDS.widthCm, String(input.widthCm));
   return form;
 }
 
@@ -99,11 +111,8 @@ export type HeldAutoInput = Pick<HeldProductInput, 'productImage' | 'productName
 
 export function validateHeldAutoInput(input: HeldAutoInput): string | null {
   if (!input.productImage) return 'Chưa chọn ảnh sản phẩm mới.';
-  const [min, max] = HELD_WIDTH_CM_RANGE;
-  if (input.widthCm === null || !Number.isFinite(input.widthCm)) {
-    return 'Nhập bề ngang túi (cm) — cần để ghép túi đúng cỡ vào tay chị Nhạm.';
-  }
-  if (input.widthCm < min || input.widthCm > max) return `Bề ngang túi phải từ ${min} đến ${max}cm.`;
+  const sizeProblem = widthCmProblem(input.widthCm);
+  if (sizeProblem) return sizeProblem;
   const productName = input.productName.trim();
   if (!productName) return 'Nhập tên sản phẩm — dùng để thống kê chi phí theo từng sản phẩm.';
   if (productName.length > PRODUCT_NAME_MAX_LENGTH) return `Tên sản phẩm tối đa ${PRODUCT_NAME_MAX_LENGTH} ký tự.`;

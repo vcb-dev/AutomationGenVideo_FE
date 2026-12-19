@@ -1,6 +1,6 @@
 /**
- * Chức năng: Tạo ảnh sản phẩm — tab Tạo tự động: ghép nền 0đ là mặc định và tự chạy (Gemini phải
- * xác nhận lô, câu xác nhận có tiền ước tính và không bịa giá), đổi nền thì ảnh ghép nền tự ghép lại,
+ * Chức năng: Tạo ảnh sản phẩm — tab Tạo tự động: Gemini là mặc định và phải xác nhận lô (câu xác nhận có
+ * tiền ước tính và không bịa giá), ghép nền 0đ tự chạy, đổi nền thì ảnh ghép nền tự ghép lại,
  * tên SP mặc định lấy từ tên file, tên file trong ZIP không dấu và không trùng, chạy song song đúng
  * giới hạn và dừng được giữa chừng mà lỗi một ảnh không làm dừng cả lô, tóm tắt lô, ghi rõ ảnh tách nền do
  * model tự huấn luyện (0đ) nhận diện.
@@ -16,6 +16,8 @@ import {
   geminiBatchCostText,
   productNameFromFileName,
   requeueCutoutResults,
+  requeueOtherScene,
+  restorePreviousResults,
   runWithConcurrency,
   shouldAutoRun,
   slugifyFileName,
@@ -112,8 +114,8 @@ describe('runWithConcurrency', () => {
 });
 
 describe('tự động hoá', () => {
-  it('mặc định là ghép nền 0đ và chỉ ghép nền mới tự chạy (Gemini tốn tiền phải xác nhận)', () => {
-    expect(DEFAULT_BATCH_MODE).toBe('cutout');
+  it('mặc định là Gemini nhưng không tự chạy (phải xác nhận tiền), chỉ ghép nền 0đ tự chạy', () => {
+    expect(DEFAULT_BATCH_MODE).toBe('gemini');
     expect(shouldAutoRun('cutout')).toBe(true);
     expect(shouldAutoRun('gemini')).toBe(false);
   });
@@ -131,6 +133,39 @@ describe('tự động hoá', () => {
       ['c', 'error'],
       ['d', 'pending'],
     ]);
+  });
+});
+
+describe('đổi qua lại giữa Gemini và 0đ', () => {
+  const done = (mode: 'cutout' | 'gemini', scene: string | File | null) => ({ status: 'done' as const, result: { mode, scene } });
+
+  it('về 0đ: chỉ ghép lại ảnh 0đ đang nằm trên nền khác nền đang chọn', () => {
+    const items = [done('cutout', 'dọc'), done('cutout', 'ngang'), done('gemini', null)];
+    expect(requeueOtherScene(items, 'ngang').map((i) => i.status)).toEqual(['pending', 'done', 'done']);
+  });
+
+  it('hai file nền tự tải lên khác nhau là hai nền khác nhau', () => {
+    const first = new File(['a'], 'nen.jpg');
+    expect(requeueOtherScene([done('cutout', first)], new File(['a'], 'nen.jpg'))[0].status).toBe('pending');
+    expect(requeueOtherScene([done('cutout', first)], first)[0].status).toBe('done');
+  });
+
+  it('chưa chọn nền thì không xếp hàng ghép lại', () => {
+    expect(requeueOtherScene([done('cutout', 'dọc')], null)[0].status).toBe('done');
+  });
+
+  it('lượt tạo lại bị dừng hoặc lỗi: còn ảnh cũ thì về lại xong, ảnh mới hoặc chưa có ảnh thì giữ trạng thái', () => {
+    const item = (id: string, status: 'pending' | 'error', src: string | null) => ({ id, status, result: src ? { src } : null });
+    const items = [item('a', 'pending', 'cũ'), item('b', 'error', 'cũ'), item('c', 'pending', 'mới'), item('d', 'error', null), item('e', 'error', 'cũ')];
+    const previous = new Map([['a', 'cũ'], ['b', 'cũ'], ['c', 'cũ']]);
+    expect(restorePreviousResults(items, previous).map((i) => i.status)).toEqual(['done', 'done', 'pending', 'error', 'error']);
+  });
+
+  it('thay ảnh Gemini thì tiền đã tiêu vẫn nằm trong tổng', () => {
+    const summary = summarizeBatch([
+      { status: 'done', result: { cost: { vnd: 0 }, approved: false }, replacedCosts: [{ vnd: 1800 }, { vnd: null }] },
+    ]);
+    expect(summary).toMatchObject({ knownVnd: 1800, unknownCost: 1, done: 1 });
   });
 });
 
