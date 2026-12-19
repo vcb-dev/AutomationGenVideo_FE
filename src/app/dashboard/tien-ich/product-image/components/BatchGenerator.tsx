@@ -270,8 +270,9 @@ export function BatchGenerator() {
   const patchItem = (id: string, patch: Partial<BatchItem>) =>
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
 
-  const patchResult = (id: string, patch: Partial<BatchResult>) =>
-    setItems((prev) => prev.map((item) => (item.id === id && item.result ? { ...item, result: { ...item.result, ...patch } } : item)));
+  /** Chỉ sửa đúng ảnh của lượt đó — ảnh có thể đã được thay trong lúc chờ lưu. */
+  const patchGeneration = (generationId: string, patch: Partial<BatchResult>) =>
+    setItems((prev) => prev.map((item) => (item.result?.generationId === generationId ? { ...item, result: { ...item.result, ...patch } } : item)));
 
   const addFiles = async (files: FileList | null) => {
     // Chép ra mảng ngay: input bị xoá value sau khi gọi hàm này, còn ở dưới phải chờ nén ảnh.
@@ -708,12 +709,12 @@ export function BatchGenerator() {
     const result = item.result;
     if (!result?.generationId || result.approving) return;
     const next = !result.approved;
-    patchResult(item.id, { approving: true });
+    patchGeneration(result.generationId, { approving: true });
     try {
       const res = await apiClient.patch(`/product-image/generations/${result.generationId}`, { approved: next });
-      patchResult(item.id, { approved: Boolean(res.data?.approved), approving: false });
+      patchGeneration(result.generationId, { approved: Boolean(res.data?.approved), approving: false });
     } catch (err) {
-      patchResult(item.id, { approving: false });
+      patchGeneration(result.generationId, { approving: false });
       toast.error(apiErrorMessage(err, 'Không lưu được đánh dấu "Đạt", vui lòng thử lại.'));
     }
   };
@@ -744,7 +745,7 @@ export function BatchGenerator() {
   const weakSources = items.filter((i) => i.status === 'done' && i.result?.mode === 'cutout' && i.sourceWarnings.length > 0);
   const unsized = items.filter(needsWidth);
   const pendingIds = items.filter((i) => i.status === 'pending').map((i) => i.id);
-  const errorIds = items.filter((i) => i.status === 'error').map((i) => i.id);
+  const errorIds = items.filter((i) => i.status === 'error' || (i.status === 'done' && i.error)).map((i) => i.id);
   const paidDoneIds = items.filter((i) => i.status === 'done' && i.result?.mode === 'gemini').map((i) => i.id);
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const confirmCount = confirm?.ids.length ?? 0;
