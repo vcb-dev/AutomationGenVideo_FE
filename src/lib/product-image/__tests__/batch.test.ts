@@ -1,6 +1,6 @@
 /**
- * Chức năng: Tạo ảnh sản phẩm — tab Tạo tự động: ghép nền 0đ là mặc định và tự chạy (Gemini phải
- * xác nhận lô, câu xác nhận có tiền ước tính và không bịa giá), đổi nền thì ảnh ghép nền tự ghép lại,
+ * Chức năng: Tạo ảnh sản phẩm — tab Tạo tự động: Gemini là mặc định và phải xác nhận lô (câu xác nhận có
+ * tiền ước tính và không bịa giá), ghép nền 0đ tự chạy, đổi nền thì ảnh ghép nền tự ghép lại,
  * tên SP mặc định lấy từ tên file, tên file trong ZIP không dấu và không trùng, chạy song song đúng
  * giới hạn và dừng được giữa chừng mà lỗi một ảnh không làm dừng cả lô, tóm tắt lô, ghi rõ ảnh tách nền do
  * model tự huấn luyện (0đ) nhận diện.
@@ -15,7 +15,9 @@ import {
   GeminiEstimate,
   geminiBatchCostText,
   productNameFromFileName,
+  keepPaidResults,
   requeueCutoutResults,
+  requeueOtherScene,
   runWithConcurrency,
   shouldAutoRun,
   slugifyFileName,
@@ -131,6 +133,34 @@ describe('tự động hoá', () => {
       ['c', 'error'],
       ['d', 'pending'],
     ]);
+  });
+});
+
+describe('đổi qua lại giữa Gemini và 0đ', () => {
+  const done = (mode: 'cutout' | 'gemini', scene: string | File | null) => ({ status: 'done' as const, result: { mode, scene } });
+
+  it('về 0đ: chỉ ghép lại ảnh 0đ đang nằm trên nền khác nền đang chọn', () => {
+    const items = [done('cutout', 'dọc'), done('cutout', 'ngang'), done('gemini', null)];
+    expect(requeueOtherScene(items, 'ngang').map((i) => i.status)).toEqual(['pending', 'done', 'done']);
+  });
+
+  it('hai file nền tự tải lên khác nhau là hai nền khác nhau', () => {
+    const first = new File(['a'], 'nen.jpg');
+    expect(requeueOtherScene([done('cutout', first)], new File(['a'], 'nen.jpg'))[0].status).toBe('pending');
+    expect(requeueOtherScene([done('cutout', first)], first)[0].status).toBe('done');
+  });
+
+  it('chưa chọn nền thì không xếp hàng ghép lại', () => {
+    expect(requeueOtherScene([done('cutout', 'dọc')], null)[0].status).toBe('done');
+  });
+
+  it('dừng giữa chừng: ảnh Gemini về lại xong, ảnh 0đ và ảnh chưa tạo vẫn chờ', () => {
+    const items = [
+      { status: 'pending' as const, result: { mode: 'gemini' as const } },
+      { status: 'pending' as const, result: { mode: 'cutout' as const } },
+      { status: 'pending' as const, result: null },
+    ];
+    expect(keepPaidResults(items).map((i) => i.status)).toEqual(['done', 'pending', 'pending']);
   });
 });
 

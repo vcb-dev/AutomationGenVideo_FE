@@ -41,7 +41,9 @@ import {
   DEFAULT_BATCH_MODE,
   geminiBatchCostText,
   productNameFromFileName,
+  keepPaidResults,
   requeueCutoutResults,
+  requeueOtherScene,
   BAG_SIZE_CLASSES,
   FALLBACK_SIZE_CLASS,
   SIZE_CM_RANGE,
@@ -57,6 +59,7 @@ import {
   type BatchItemStatus,
   type BatchMode,
   type GeminiEstimate,
+  type SceneKey,
 } from '@/lib/product-image/batch';
 import {
   BRIGHTNESS_SAMPLE_BATCH,
@@ -115,6 +118,8 @@ interface BatchResult {
   source: BrightnessSource | null;
   /** Id nền có sẵn; null = nền tự tải lên hoặc ảnh Gemini. */
   background: string | null;
+  /** Nền đã ghép lên; null với ảnh Gemini. */
+  scene: SceneKey | null;
 }
 
 interface BatchItem {
@@ -155,6 +160,7 @@ type RunContext =
       scene: SceneLight | null;
       /** Id nền có sẵn; null = nền tự tải lên, không tự chỉnh. */
       backgroundId: string | null;
+      sceneKey: SceneKey;
       /** Thu hồi URL tạm của ảnh nền tự tải lên khi lượt chạy xong. */
       release: () => void;
     };
@@ -201,14 +207,14 @@ const errorText = (err: any, fallback: string) =>
 /**
  * Tab "Ghép background" (mặc định khi mở trang, tab DUY NHẤT của việc ghép nền) — thả nhiều ảnh SP,
  * mỗi SP ra một ảnh, không chỉnh tay gì:
- *  - Tách nền (mặc định): thả ảnh là tự chạy — rembg tách nền + model tự huấn luyện nhận diện đúng SP
+ *  - Tách nền: thả ảnh là tự chạy — rembg tách nền + model tự huấn luyện nhận diện đúng SP
  *    (bỏ giá trưng bày, đạo cụ; 0đ — không gọi Gemini), SP tự đứng lên mặt hộp của nền có
  *    sẵn (nền tự tải lên: giữa ảnh, sát đáy — UPLOADED_BACKGROUND_LAYOUT), bóng + ánh sáng mặc định
  *    (composite.ts). Đổi nền thì ảnh đã ghép tự ghép lại từ ảnh đã tách nền, không tách nền lần nữa.
- *  - Gemini (tính phí mỗi ảnh): Gemini tự tách SP, đặt lên mặt phẳng, khớp ánh sáng/phối cảnh/bóng.
+ *  - Gemini (mặc định, tính phí mỗi ảnh): Gemini tự tách SP, đặt lên mặt phẳng, khớp ánh sáng/phối cảnh/bóng.
  *    Hỏi xác nhận một lần mỗi lô, kèm tiền ước tính theo các lượt thật gần nhất.
  * Chạy BATCH_CONCURRENCY ảnh cùng lúc, mỗi ảnh một request ngắn tới BE; đang chạy vẫn thả thêm ảnh
- * được — ảnh mới vào hàng chờ, lượt sau tự chạy tiếp.
+ * được — ảnh mới vào hàng chờ, bản 0đ tự chạy tiếp, Gemini chờ bấm tạo.
  */
 export function BatchGenerator() {
   const [items, setItems] = useState<BatchItem[]>([]);
@@ -375,6 +381,14 @@ export function BatchGenerator() {
     }
   };
 
+  const changeMode = (next: BatchMode) => {
+    setMode(next);
+    if (next !== 'cutout') return;
+    const requeued = requeueOtherScene(items, scenePreset?.id ?? sceneFile);
+    requeued.forEach((item, i) => item !== items[i] && rerunIdsRef.current.add(item.id));
+    setItems(requeued);
+  };
+
   /** Lý do chưa chạy được (hiện cạnh nút chạy), null = chạy được. */
   const blockReason = (() => {
     if (!items.length) return 'Thêm ảnh sản phẩm để bắt đầu.';
@@ -448,6 +462,7 @@ export function BatchGenerator() {
         warmth: measured.warmth,
         scene: measured.scene,
         backgroundId: scenePreset?.id ?? null,
+        sceneKey: scenePreset?.id ?? (sceneFile as File),
         release,
       };
     } catch {
@@ -475,6 +490,7 @@ export function BatchGenerator() {
       suggested: null,
       source: null,
       background: null,
+      scene: null,
     };
   };
 
@@ -544,6 +560,7 @@ export function BatchGenerator() {
       suggested: layers.suggested,
       source: brightnessSource(item.brightness, layers.suggested, !!model, ctx.backgroundId),
       background: ctx.backgroundId,
+      scene: ctx.sceneKey,
     };
   };
 
@@ -612,6 +629,7 @@ export function BatchGenerator() {
       if (counts.error) toast.error(`Xong ${counts.done} ảnh, ${counts.error} ảnh lỗi — bấm vào ảnh lỗi để xem lý do và thử lại.`);
       else if (counts.done && !stopRef.current && ctx.mode === 'gemini') toast.success(`Đã tạo xong ${counts.done} ảnh.`);
     } finally {
+      setItems((prev) => keepPaidResults(prev));
       runningRef.current = false;
       setRunning(false);
     }
@@ -629,13 +647,18 @@ export function BatchGenerator() {
   }, [items, mode, running, autoPaused, blockReason]);
 
   /** `keepPaused`: thử lại ảnh lỗi khi đang dừng thì chỉ chạy đúng các ảnh đó. */
-  const requestRun = async (ids: string[], replacing: boolean, keepPaused = false) => {
+  const requestRun = async (ids: string[], keepPaused = false) => {
     if (!ids.length || running) return;
     if (blockReason) {
       toast.error(blockReason);
       return;
     }
+    const targets = items.filter((i) => ids.includes(i.id));
     if (mode !== 'gemini') {
+      if (targets.some((i) => i.result?.mode === 'gemini')) {
+        setConfirm({ ids, replacing: true, estimate: null });
+        return;
+      }
       startRun(ids, keepPaused && autoPaused);
       return;
     }
@@ -658,7 +681,7 @@ export function BatchGenerator() {
     } finally {
       setPreparingConfirm(false);
     }
-    setConfirm({ ids, replacing, estimate });
+    setConfirm({ ids, replacing: targets.some((i) => i.result), estimate });
   };
 
   const stop = () => {
@@ -706,9 +729,10 @@ export function BatchGenerator() {
   const summary = summarizeBatch(items);
   const unfiltered = items.filter((i) => i.status === 'done' && i.result?.mode === 'cutout' && i.cutoutWarning);
   const weakSources = items.filter((i) => i.status === 'done' && i.result?.mode === 'cutout' && i.sourceWarnings.length > 0);
-  const unsized = items.filter((i) => i.status !== 'running' && usableWidthCm(i.widthCm) === null);
+  const unsized = items.filter((i) => i.status !== 'running' && i.result?.mode !== 'gemini' && usableWidthCm(i.widthCm) === null);
   const pendingIds = items.filter((i) => i.status === 'pending').map((i) => i.id);
   const errorIds = items.filter((i) => i.status === 'error').map((i) => i.id);
+  const paidDoneIds = items.filter((i) => i.status === 'done' && i.result?.mode === 'gemini').map((i) => i.id);
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const confirmCount = confirm?.ids.length ?? 0;
   const auto = shouldAutoRun(mode);
@@ -859,11 +883,11 @@ export function BatchGenerator() {
           disabled={running}
         />
 
-        <fieldset disabled={running} className="space-y-2">
+        <fieldset disabled={running || preparingConfirm || !!confirm} className="space-y-2">
           <h3 className="text-sm font-bold text-[#1b1b1d]">3. Cách tạo</h3>
           <ModeOption
             active={mode === 'gemini'}
-            onSelect={() => setMode('gemini')}
+            onSelect={() => changeMode('gemini')}
             icon={<Sparkles className="w-4 h-4" />}
             title="Gemini đặt sản phẩm vào cảnh"
             badge={<PaidBadge />}
@@ -871,7 +895,7 @@ export function BatchGenerator() {
           />
           <ModeOption
             active={mode === 'cutout'}
-            onSelect={() => setMode('cutout')}
+            onSelect={() => changeMode('cutout')}
             icon={<Layers className="w-4 h-4" />}
             title="Tách nền — tự động"
             badge={
@@ -916,7 +940,7 @@ export function BatchGenerator() {
           ) : pendingIds.length > 0 && (!auto || autoPaused) ? (
             <button
               type="button"
-              onClick={() => requestRun(pendingIds, false)}
+              onClick={() => requestRun(pendingIds)}
               disabled={!!blockReason || preparingConfirm}
               className="w-full px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-[#4441cc] hover:bg-[#4441cc]/90 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
             >
@@ -928,7 +952,7 @@ export function BatchGenerator() {
             items.length > 0 && (
               <button
                 type="button"
-                onClick={() => requestRun(items.map((i) => i.id), true)}
+                onClick={() => requestRun(items.map((i) => i.id))}
                 disabled={!!blockReason || preparingConfirm}
                 className="w-full px-5 py-2.5 rounded-xl font-semibold text-sm text-[#4441cc] border border-[#c7c4d7] hover:border-[#4441cc] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
               >
@@ -937,10 +961,21 @@ export function BatchGenerator() {
               </button>
             )
           )}
+          {auto && !running && paidDoneIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => requestRun(paidDoneIds, true)}
+              disabled={!!blockReason}
+              className="w-full px-5 py-2.5 rounded-xl font-semibold text-sm text-[#4441cc] border border-[#c7c4d7] hover:border-[#4441cc] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Ghép bản 0đ cho {paidDoneIds.length} ảnh Gemini
+            </button>
+          )}
           {!running && errorIds.length > 0 && (
             <button
               type="button"
-              onClick={() => requestRun(errorIds, false, true)}
+              onClick={() => requestRun(errorIds, true)}
               disabled={!!blockReason || preparingConfirm}
               className="w-full px-5 py-2 rounded-xl font-semibold text-sm text-rose-700 border border-rose-200 hover:bg-rose-50 disabled:opacity-40 inline-flex items-center justify-center gap-2"
             >
@@ -948,7 +983,7 @@ export function BatchGenerator() {
               Thử lại {errorIds.length} ảnh lỗi
             </button>
           )}
-          {auto && !running && !pendingIds.length && items.length > 0 && !errorIds.length && (
+          {auto && !running && !pendingIds.length && items.length > 0 && !errorIds.length && !paidDoneIds.length && (
             <p className="text-xs text-emerald-700 inline-flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4" />
               Đã ghép xong cả lô. Thả thêm ảnh là máy tự ghép tiếp.
@@ -1048,13 +1083,13 @@ export function BatchGenerator() {
             <div className="text-center px-6">
               <ImageOff className="w-8 h-8 text-[#c7c4d7] mx-auto mb-2" />
               <p className="text-sm text-[#9c9aa8]">
-                {auto ? 'Thả ảnh sản phẩm vào ô bên trái — máy tự tạo ảnh.' : 'Thả ảnh sản phẩm vào ô bên trái rồi bấm "Tạo ảnh bằng Gemini".'}
+                {auto ? 'Thả ảnh sản phẩm vào ô bên trái — máy tự tạo ảnh.' : 'Thả ảnh sản phẩm vào ô bên trái rồi bấm nút tạo ảnh.'}
               </p>
             </div>
           )}
         </div>
 
-        {selected?.result?.mode === 'cutout' && (
+        {auto && selected?.result?.mode === 'cutout' && (
           <ProductBrightnessSlider
             key={selected.id}
             value={selected.brightness ?? selected.result.brightness}
@@ -1107,15 +1142,15 @@ export function BatchGenerator() {
                 </button>
               )}
               {/* Tách nền cho ra đúng một ảnh nên chỉ cần "Thử lại" khi lỗi; Gemini mỗi lượt ra ảnh khác nên có "Tạo lại". */}
-              {(selected.status === 'error' || (selected.status === 'done' && mode === 'gemini')) && (
+              {(selected.status === 'error' || (selected.status === 'done' && (!auto || selected.result?.mode === 'gemini'))) && (
                 <button
                   type="button"
-                  onClick={() => requestRun([selected.id], selected.status === 'done', true)}
+                  onClick={() => requestRun([selected.id], true)}
                   disabled={running || !!blockReason || preparingConfirm}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#e2e0ea] text-sm font-semibold text-[#464554] hover:border-[#4441cc] hover:text-[#4441cc] disabled:opacity-40"
                 >
                   <RefreshCw className="w-4 h-4" />
-                  {selected.status === 'error' ? 'Thử lại' : 'Tạo lại bằng Gemini'}
+                  {selected.status === 'error' ? 'Thử lại' : auto ? 'Ghép bản 0đ' : 'Tạo lại bằng Gemini'}
                 </button>
               )}
               {selected.result && (
@@ -1200,15 +1235,17 @@ export function BatchGenerator() {
       <ConfirmModal
         isOpen={!!confirm}
         onClose={() => setConfirm(null)}
-        onConfirm={() => confirm && startRun(confirm.ids)}
+        onConfirm={() => confirm && startRun(confirm.ids, auto && autoPaused)}
         variant="primary"
         icon={<Coins className="w-5 h-5" />}
-        title={`Tạo ${confirmCount} ảnh bằng Gemini?`}
+        title={auto ? `Ghép bản 0đ cho ${confirmCount} ảnh?` : `Tạo ${confirmCount} ảnh bằng Gemini?`}
         description={
-          geminiBatchCostText(confirmCount, confirm?.estimate ?? null) +
-          (confirm?.replacing ? ' Ảnh đã tạo trước đó sẽ được thay bằng ảnh mới.' : '')
+          auto
+            ? 'Ảnh Gemini đã trả tiền sẽ bị thay bằng bản 0đ. Muốn giữ thì tải về trước.'
+            : geminiBatchCostText(confirmCount, confirm?.estimate ?? null) +
+              (confirm?.replacing ? ' Ảnh đã tạo trước đó sẽ được thay bằng ảnh mới.' : '')
         }
-        confirmText={`Tạo ${confirmCount} ảnh`}
+        confirmText={auto ? `Ghép ${confirmCount} ảnh` : `Tạo ${confirmCount} ảnh`}
       />
     </div>
   );

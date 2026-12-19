@@ -42,6 +42,22 @@ export function requeueCutoutResults<T extends { status: BatchItemStatus; result
   );
 }
 
+/** Nền đã dùng để ghép: id nền có sẵn hoặc file tự tải lên. */
+export type SceneKey = string | File;
+
+/** Về chế độ 0đ: ảnh ghép trên nền khác nền đang chọn thì ghép lại; chưa chọn nền thì giữ nguyên. */
+export function requeueOtherScene<T extends { status: BatchItemStatus; result: { mode: BatchMode; scene: SceneKey | null } | null }>(
+  items: readonly T[],
+  scene: SceneKey | null,
+): T[] {
+  return items.map((item) => (scene && item.result?.scene !== scene ? requeueCutoutResults([item])[0] : item));
+}
+
+/** Dừng giữa chừng: ảnh Gemini đã trả tiền về lại "xong" để vẫn tải được và không bị bản 0đ tự ghi đè. */
+export function keepPaidResults<T extends { status: BatchItemStatus; result: { mode: BatchMode } | null }>(items: readonly T[]): T[] {
+  return items.map((item) => (item.status === 'pending' && item.result?.mode === 'gemini' ? { ...item, status: 'done' as const } : item));
+}
+
 /** Đặt độ sáng SP (null = theo AI): ảnh đã ghép mà đổi mức thì về hàng chờ để ghép lại, ảnh Gemini giữ nguyên. */
 export function withBrightness<T extends { brightness: number | null; status: BatchItemStatus; result: { mode: BatchMode } | null }>(
   items: readonly T[],

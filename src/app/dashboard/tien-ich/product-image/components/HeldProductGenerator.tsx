@@ -90,6 +90,11 @@ export function HeldProductGenerator() {
 
   const input = { personImage, productImage, productName, note, widthCm };
 
+  const changeMode = (next: HeldProductMode) => {
+    setMode(next);
+    setError(null);
+  };
+
   const pickProduct = (file: File | null) => {
     setProductImage(file);
     // Đổi ảnh SP thì số cm cũ không còn đúng: lấy theo mã SP trong tên file mới, không có thì để trống bắt nhập lại.
@@ -306,7 +311,7 @@ export function HeldProductGenerator() {
           <h3 className="text-sm font-bold text-[#1b1b1d]">{mode === 'auto' ? '2.' : '3.'} Cách tạo</h3>
           <ModeOption
             active={mode === 'gemini'}
-            onSelect={() => setMode('gemini')}
+            onSelect={() => changeMode('gemini')}
             icon={<Sparkles className="w-4 h-4" />}
             title="Gemini thay sản phẩm trên tay chị Nhạm"
             badge={<PaidBadge />}
@@ -314,7 +319,7 @@ export function HeldProductGenerator() {
           />
           <ModeOption
             active={mode === 'auto'}
-            onSelect={() => setMode('auto')}
+            onSelect={() => changeMode('auto')}
             icon={<Hand className="w-4 h-4" />}
             title="Ghép vào tay chị Nhạm — tự chọn tư thế"
             badge={<FreeBadge />}
