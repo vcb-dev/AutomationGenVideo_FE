@@ -25,7 +25,27 @@ export interface PendingReason {
  * máy trả về thì có người vừa cầm nó đi và có thể có bản ghi sự cố kèm theo. Gộp chung một nhãn
  * là làm mất đúng thông tin người kiểm tra cần trước khi kết luận.
  */
-export function pendingReason(status: string): PendingReason {
+export function pendingReason(
+  status: string,
+  lastReturn?: { note?: string | null; incidents?: { kind: string }[] } | null,
+  lastEvent?: { kind: string; detail?: string | null } | null,
+): PendingReason {
+  if (status === 'PENDING_INSPECTION' && lastEvent?.kind === 'CONDITION_CHANGED') {
+    return {
+      label: 'Chuyển tay sang Chờ kiểm tra',
+      hint: lastEvent.detail?.trim() || 'Kho chuyển máy sang Chờ kiểm tra ở form Sửa thiết bị.',
+      tone: 'intake',
+    };
+  }
+  const reportedLost =
+    lastReturn?.incidents?.some((incident) => incident.kind === 'LOST') || /báo mất/i.test(lastReturn?.note ?? '');
+  if (status === 'POST_RETURN_CHECK' && reportedLost) {
+    return {
+      label: 'Báo mất rồi mang về được',
+      hint: 'Máy từng bị báo mất trong lượt mượn này. Đối chiếu tình trạng, rồi vào Nhật ký mượn xử lý sự cố mất máy còn mở.',
+      tone: 'postReturn',
+    };
+  }
   if (status === 'POST_RETURN_CHECK') {
     return {
       label: 'Trả về, chờ đối chiếu',
@@ -35,7 +55,7 @@ export function pendingReason(status: string): PendingReason {
   }
   return {
     label: 'Mới nhập, chờ kiểm',
-    hint: 'Khai tình trạng không phải Tốt hoặc Đã dùng lúc nhập kho.',
+    hint: 'Khai tình trạng không phải Tốt hoặc Đã qua sử dụng lúc nhập kho.',
     tone: 'intake',
   };
 }
@@ -66,21 +86,74 @@ export const INSPECT_RESULT_OPTIONS: InspectResultOption[] = [
   },
 ];
 
+/** Tình trạng còn cho về kệ được. */
+export const SHELF_READY_CONDITIONS = ['GOOD', 'USED'];
+
+/** Nhãn tiếng Việt rõ nghĩa cho ô chọn tình trạng sau kiểm tra (không kèm mã enum tiếng Anh). */
+export const INSPECTION_CONDITION_OPTIONS: { value: string; label: string }[] = [
+  { value: 'GOOD', label: 'Tốt' },
+  { value: 'USED', label: 'Đã qua sử dụng' },
+  { value: 'NEEDS_CHECK', label: 'Cần kiểm tra' },
+  { value: 'IN_MAINTENANCE', label: 'Bảo trì' },
+  { value: 'BROKEN', label: 'Hỏng' },
+];
+
 /**
- * Tình trạng vật lý gợi ý theo kết luận.
+ * Tình trạng điền sẵn theo kết luận, người kiểm tra vẫn sửa được.
  *
- * Chỉ là GỢI Ý điền sẵn, người kiểm tra vẫn sửa được: một chiếc về kệ có thể là Tốt hoặc Đã
- * dùng, mà ép cứng thì mọi lần đối chiếu về sau đều lệch.
+ * Cho về kệ mà máy đang xấu thì để trống, bắt người kiểm tự chọn Tốt/Đã dùng: tự nâng lên là để
+ * máy hỏng lên kệ chỉ bằng một cú bấm.
  */
 export function suggestedCondition(result: InspectResult, current: string): string {
   if (result === 'BROKEN') return 'BROKEN';
   if (result === 'UNDER_MAINTENANCE') return 'IN_MAINTENANCE';
-  // Về kệ mà tình trạng đang là hỏng/cần kiểm thì phải nâng lên, nếu không máy "Sẵn sàng" lại
-  // mang tình trạng Hỏng — hai cột nói ngược nhau ngay trên cùng một dòng.
-  return ['BROKEN', 'NEEDS_CHECK', 'IN_MAINTENANCE'].includes(current) ? 'USED' : current;
+  return SHELF_READY_CONDITIONS.includes(current) ? current : '';
+}
+
+export interface ConclusionDraft {
+  result: InspectResult | null;
+  condition: string;
+  note: string;
+}
+
+/** Lý do chưa ghi được kết luận, null là ghi được. */
+export function conclusionProblem(draft: ConclusionDraft): string | null {
+  if (!draft.result) return 'Chọn kết luận cho máy này.';
+  if (!draft.condition) return 'Chọn tình trạng sau kiểm.';
+  if (draft.result === 'AVAILABLE' && !SHELF_READY_CONDITIONS.includes(draft.condition)) {
+    return 'Cho về kệ thì tình trạng phải là Tốt hoặc Đã qua sử dụng.';
+  }
+  if (requiresNote(draft.result) && !draft.note.trim()) {
+    return 'Kết luận Bảo trì phải nêu lý do, nó thành nội dung của lệnh bảo trì.';
+  }
+  return null;
+}
+
+export interface AffectedRequests {
+  affected_requests?: string[];
+  /** Phiếu đã ghim chính máy này và vừa bị gỡ ra. */
+  unpinned_requests?: string[];
+  /** Phiếu chưa ghim máy nào, nay thiếu máy vì model bớt một chiếc dùng được. */
+  shortage_requests?: string[];
+}
+
+/** Câu báo sau khi máy rời khỏi số khả dụng: phiếu bị gỡ máy và phiếu thiếu máy là hai việc khác nhau. */
+export function affectedRequestsNotice(result: AffectedRequests | undefined): string {
+  if (!result) return '';
+  const unpinned = result.unpinned_requests ?? (result.shortage_requests ? [] : (result.affected_requests ?? []));
+  const shortage = result.shortage_requests ?? [];
+  const parts: string[] = [];
+  if (unpinned.length) {
+    const target = unpinned.length > 1 ? 'các phiếu này' : 'phiếu này';
+    parts.push(`Máy đã bị gỡ khỏi phiếu ${unpinned.join(', ')} — vào màn Bàn giao gán máy khác cho ${target}.`);
+  }
+  if (shortage.length) {
+    parts.push(`Phiếu ${shortage.join(', ')} giờ thiếu máy cùng model — xem lại trước khi duyệt hoặc chuẩn bị.`);
+  }
+  return parts.length ? ` ${parts.join(' ')}` : '';
 }
 
 /** Kết luận Bảo trì bắt buộc nêu lý do: nó thành nội dung của lệnh bảo trì vừa sinh ra. */
-export function requiresNote(result: InspectResult): boolean {
+export function requiresNote(result: InspectResult | null): boolean {
   return result === 'UNDER_MAINTENANCE';
 }

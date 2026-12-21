@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import {
   StorageLocation,
   createLocation,
@@ -9,6 +10,8 @@ import {
   fetchLocations,
   updateLocation,
 } from '@/lib/equipment/api';
+import { apiErrorMessage } from '@/lib/equipment/api-error';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 import { MapPin, Plus, Trash2, Edit2, Check, X, Loader2 } from 'lucide-react';
 
 interface ManageLocationsDialogProps {
@@ -27,6 +30,18 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
   const [updating, setUpdating] = useState(false);
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
+  const busyRef = useRef(false);
+
+  const isBusy = creating || updating || deletingId !== null;
+
+  const { onBackdropClick } = useEquipmentModal({
+    open: pendingDelete === null,
+    busy: isBusy,
+    dirty: newName.trim() !== '' || editingId !== null,
+    allowBackdropClose: false,
+    onClose,
+  });
 
   const load = () => {
     setLoading(true);
@@ -34,9 +49,8 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
       .then((data) => {
         setLocations(data);
       })
-      .catch((err) => {
-        console.error(err);
-        toast.error('Lỗi khi tải danh sách vị trí kho');
+      .catch((err: unknown) => {
+        toast.error(apiErrorMessage(err, 'Lỗi khi tải danh sách vị trí kho.'));
       })
       .finally(() => setLoading(false));
   };
@@ -45,8 +59,9 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (!newName.trim() || busyRef.current) return;
 
+    busyRef.current = true;
     setCreating(true);
     try {
       await createLocation({ name: newName.trim() });
@@ -54,17 +69,18 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
       setNewName('');
       load();
       onChanged?.();
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || 'Lỗi khi tạo vị trí';
-      toast.error(msg);
+    } catch (err: unknown) {
+      toast.error(apiErrorMessage(err, 'Lỗi khi tạo vị trí kho.'));
     } finally {
+      busyRef.current = false;
       setCreating(false);
     }
   };
 
   const handleUpdate = async (id: string) => {
-    if (!editName.trim()) return;
+    if (!editName.trim() || busyRef.current) return;
 
+    busyRef.current = true;
     setUpdating(true);
     try {
       await updateLocation(id, { name: editName.trim() });
@@ -72,34 +88,40 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
       setEditingId(null);
       load();
       onChanged?.();
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || 'Lỗi khi cập nhật vị trí';
-      toast.error(msg);
+    } catch (err: unknown) {
+      toast.error(apiErrorMessage(err, 'Lỗi khi cập nhật vị trí kho.'));
     } finally {
+      busyRef.current = false;
       setUpdating(false);
     }
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!window.confirm(`Bạn có chắc muốn xóa vị trí "${name}"?`)) return;
-
+    if (busyRef.current) return;
+    busyRef.current = true;
     setDeletingId(id);
     try {
       await deleteLocation(id);
       toast.success(`Đã xóa vị trí "${name}"`);
       load();
       onChanged?.();
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || 'Không thể xóa vị trí này';
-      toast.error(msg);
+    } catch (err: unknown) {
+      toast.error(apiErrorMessage(err, 'Không thể xóa vị trí này.'));
     } finally {
+      busyRef.current = false;
       setDeletingId(null);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-white/[0.1]">
+    <div
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={onBackdropClick}
+    >
+      <div
+        className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/[0.1] dark:bg-slate-900"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-white/[0.08] bg-slate-50/50 dark:bg-white/[0.02]">
           <div className="flex items-center gap-3">
@@ -116,8 +138,11 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
             </div>
           </div>
           <button
+            type="button"
+            disabled={isBusy}
             onClick={onClose}
-            className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-white/[0.06] dark:hover:text-white transition-colors"
+            aria-label="Đóng"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50 dark:hover:bg-white/[0.06] dark:hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -125,12 +150,12 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
 
         {/* Content */}
         <div className="p-6 space-y-5">
-          {/* Add New Location Form */}
           <form onSubmit={handleCreate} className="flex gap-2">
             <input
               type="text"
               placeholder="VD: Tủ 01 - Ngăn A, Kệ Lens Studio..."
               value={newName}
+              maxLength={100}
               onChange={(e) => setNewName(e.target.value)}
               className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-white"
             />
@@ -139,12 +164,15 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
               disabled={creating || !newName.trim()}
               className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 active:scale-95 transition-all disabled:opacity-50"
             >
-              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+              {creating ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Plus className="w-4 h-4" />
+              )}
               <span>Thêm</span>
             </button>
           </form>
 
-          {/* Locations List */}
           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
             {loading ? (
               <div className="p-8 text-center text-slate-400">
@@ -170,6 +198,7 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
                         <input
                           type="text"
                           value={editName}
+                          maxLength={100}
                           onChange={(e) => setEditName(e.target.value)}
                           className="flex-1 rounded-lg border border-blue-400 px-2.5 py-1 text-sm text-slate-900 bg-white outline-none dark:bg-slate-800 dark:text-white"
                           autoFocus
@@ -178,14 +207,14 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
                           type="button"
                           onClick={() => handleUpdate(loc.id)}
                           disabled={updating || !editName.trim()}
-                          className="p-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                          className="grid h-8 w-8 place-items-center rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
                         >
                           <Check className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingId(null)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200 dark:hover:bg-white/[0.1]"
+                          className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-200 dark:hover:bg-white/[0.1]"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -211,18 +240,16 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
                               setEditingId(loc.id);
                               setEditName(loc.name);
                             }}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-white/[0.06] transition-colors"
+                            className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-white/[0.06] transition-colors"
                             title="Đổi tên vị trí"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
-                          {/* Còn máy thì khoá luôn nút và nói rõ lý do — để người dùng bấm rồi
-                              mới ăn 409 là bắt họ tự đoán vị trí nào đang vướng. */}
                           <button
                             type="button"
-                            onClick={() => handleDelete(loc.id, loc.name)}
+                            onClick={() => setPendingDelete({ id: loc.id, name: loc.name })}
                             disabled={deletingId === loc.id || count > 0}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:hover:text-slate-400 disabled:hover:bg-transparent dark:hover:bg-white/[0.06] transition-colors"
+                            className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:hover:text-slate-400 disabled:hover:bg-transparent dark:hover:bg-white/[0.06] transition-colors"
                             title={
                               count > 0
                                 ? `Còn ${count} thiết bị ở đây. Chuyển chúng sang chỗ khác rồi mới xoá được.`
@@ -240,18 +267,32 @@ export function ManageLocationsDialog({ onClose, onChanged }: ManageLocationsDia
             )}
           </div>
 
-          {/* Footer */}
           <div className="flex justify-end pt-3 border-t border-slate-100 dark:border-white/[0.08]">
             <button
               type="button"
+              disabled={isBusy}
               onClick={onClose}
-              className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.06] transition-colors"
+              className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-white/[0.06] transition-colors"
             >
               Đóng
             </button>
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) void handleDelete(pendingDelete.id, pendingDelete.name);
+          setPendingDelete(null);
+        }}
+        title="Xoá vị trí kho"
+        description={`Xoá vị trí "${pendingDelete?.name ?? ''}"?`}
+        confirmText="Xoá vị trí"
+        variant="danger"
+        isLoading={deletingId !== null}
+      />
     </div>
   );
 }

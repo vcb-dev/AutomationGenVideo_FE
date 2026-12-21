@@ -58,6 +58,9 @@ export function AdminDailyTab() {
         showDailyKpi={false}
         trafficLabel={`Tháng ${Number(day.split("-")[1])}`}
         videoCardLabel="Số video ngày"
+        dateFrom={day}
+        dateTo={day}
+        teamId={isAllTeams ? undefined : f.selectedTeamId ?? data?.team?.id}
       />
     </div>
   );

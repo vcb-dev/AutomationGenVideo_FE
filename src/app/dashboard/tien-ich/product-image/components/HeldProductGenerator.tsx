@@ -10,6 +10,7 @@ import { exportFileName } from '@/lib/product-image/background-placement';
 import { formatGenerationCost, formatVnd, summarizeSession } from '@/lib/product-image/cost-view';
 import { BAG_SIZE_CLASSES, typicalWidthCm, widthCmFromName } from '@/lib/product-image/batch';
 import {
+  DEFAULT_HELD_MODE,
   HELD_PRODUCT_ENDPOINTS,
   HELD_PRODUCT_NOTE_MAX_LENGTH,
   HELD_WIDTH_CM_RANGE,
@@ -24,7 +25,7 @@ import {
   type HeldProductMode,
 } from '@/lib/product-image/held-product-request';
 import { ImageDropzone } from './ImageDropzone';
-import { FreeBadge, ModeOption } from './ModeOption';
+import { FreeBadge, ModeOption, PaidBadge } from './ModeOption';
 import { downloadUrl } from './download';
 
 interface GeneratedImage {
@@ -38,8 +39,15 @@ interface GeneratedImage {
   cost: { usd: number | null; vnd: number | null; note: string | null };
   approved: boolean;
   approving: boolean;
-  /** Chỉ lượt đổi SP 0đ: số bàn tay model thấy, có giữ đoạn dây đeo cũ không, cảnh báo cần soát. */
-  swapInfo: { hands: number | null; strapKept: boolean; warnings: string[] } | null;
+  /** Chỉ lượt đổi SP 0đ: số bàn tay model thấy, có giữ đoạn dây đeo cũ không, cảnh báo cần soát, cỡ túi trong ảnh AI ước và cm đã nhập. */
+  swapInfo: {
+    hands: number | null;
+    strapKept: boolean;
+    warnings: string[];
+    oldWidthCm: number | null;
+    placedWidthCm: number | null;
+    widthCm: number | null;
+  } | null;
   /** Chỉ lượt tự chọn tư thế: thứ hạng tư thế (1 = hợp nhất) trong số ảnh AI trả về lượt đó. */
   pose: { rank: number; total: number } | null;
 }
@@ -53,17 +61,16 @@ interface HeldAutoCandidate {
 
 /**
  * Tab "Chị Nhạm cầm SP" — các cách tạo:
- *  - Tự chọn tư thế 0đ (mặc định, người dùng 13/10: "tôi add ảnh túi vào, bạn phân tích và ghép vào tay chị Nhạm cầm
- *    sao cho hợp lý"): chỉ cần ảnh SP mới — AI chấm điểm các ảnh chị Nhạm dựng sẵn theo dáng SP rồi ghép vào vài tư thế
+ *  - Tự chọn tư thế 0đ: chỉ cần ảnh SP mới — AI chấm điểm các ảnh chị Nhạm dựng sẵn theo dáng SP rồi ghép vào vài tư thế
  *    hợp nhất; người dùng chọn ảnh ưng nhất để tải.
  *  - Đổi SP 0đ trên ảnh tự chọn (tạm ẩn): AI service tìm SP cũ + bàn tay bằng model người cầm SP tự huấn luyện, xoá SP
  *    cũ, đặt SP mới (tách nền như tab Ghép background) vào tay và dán tay lên trên.
- *  - Gemini: TỐN phí mỗi lượt — gửi ảnh chị Nhạm cầm SP cũ + ảnh SP mới cho Gemini vẽ lại. Mỗi lượt đều hỏi xác nhận
+ *  - Gemini (mặc định): TỐN phí mỗi lượt — gửi ảnh chị Nhạm cầm SP cũ + ảnh SP mới cho Gemini vẽ lại. Mỗi lượt đều hỏi xác nhận
  *    phí và hiện tiền lượt đó; bấm "Đạt" cho ảnh dùng được (mẫu số hai chỉ số của tab Chi phí).
  * Các lượt trong phiên được giữ lại để so.
  */
 export function HeldProductGenerator() {
-  const [mode, setMode] = useState<HeldProductMode>('auto');
+  const [mode, setMode] = useState<HeldProductMode>(DEFAULT_HELD_MODE);
   const [personImage, setPersonImage] = useState<File | null>(null);
   const [productImage, setProductImage] = useState<File | null>(null);
   const [productName, setProductName] = useState('');
@@ -73,7 +80,7 @@ export function HeldProductGenerator() {
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [generatingMode, setGeneratingMode] = useState<HeldProductMode>('auto');
+  const [generatingMode, setGeneratingMode] = useState<HeldProductMode>(DEFAULT_HELD_MODE);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<GeneratedImage[]>([]);
   const [selected, setSelected] = useState(0);
@@ -82,6 +89,11 @@ export function HeldProductGenerator() {
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const input = { personImage, productImage, productName, note, widthCm };
+
+  const changeMode = (next: HeldProductMode) => {
+    setMode(next);
+    setError(null);
+  };
 
   const pickProduct = (file: File | null) => {
     setProductImage(file);
@@ -140,7 +152,7 @@ export function HeldProductGenerator() {
             cost,
             approved: false,
             approving: false,
-            swapInfo: { hands: c.info?.hands ?? null, strapKept: false, warnings: c.info?.warnings ?? [] },
+            swapInfo: { hands: c.info?.hands ?? null, strapKept: false, warnings: c.info?.warnings ?? [], oldWidthCm: null, placedWidthCm: null, widthCm: null },
             pose: { rank: index + 1, total: candidates.length },
           })),
           ...prev,
@@ -154,6 +166,9 @@ export function HeldProductGenerator() {
               hands: res.data.info?.hands ?? null,
               strapKept: Boolean(res.data.info?.strapKept),
               warnings: Array.isArray(res.data.info?.warnings) ? res.data.info.warnings : [],
+              oldWidthCm: typeof res.data.info?.oldWidthCm === 'number' ? res.data.info.oldWidthCm : null,
+              placedWidthCm: typeof res.data.info?.placedWidthCm === 'number' ? res.data.info.placedWidthCm : null,
+              widthCm,
             }
           : null;
       setResults((prev) => [
@@ -211,6 +226,48 @@ export function HeldProductGenerator() {
   const session = summarizeSession(results);
   const hasGemini = results.some((r) => r.mode === 'gemini');
 
+  const widthField = (
+    <div>
+      <label htmlFor="held-width-cm" className="text-sm font-bold text-[#1b1b1d]">
+        Bề ngang túi (cm) <span className="text-rose-600">*</span>
+      </label>
+      <p className="text-xs text-[#9c9aa8] mb-2">
+        {mode === 'swap'
+          ? 'Bề ngang thật của thân túi — túi mới vẫn theo cỡ túi chị đang cầm, máy so số cm này và cảnh báo nếu lệch nhiều.'
+          : 'Bề ngang thật của thân túi — máy đo theo khung ảnh chụp chị Nhạm để túi ra đúng cỡ so với người.'}{' '}
+        Tên file có mã SP (vd TX018-25) thì tự điền.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          id="held-width-cm"
+          type="number"
+          inputMode="decimal"
+          min={HELD_WIDTH_CM_RANGE[0]}
+          max={HELD_WIDTH_CM_RANGE[1]}
+          value={widthCm ?? ''}
+          onChange={(e) => changeWidth(e.target.value)}
+          disabled={isGenerating}
+          placeholder="vd 25"
+          className={`w-24 rounded-xl border px-3 py-2 text-sm focus:outline-none focus:border-[#4441cc] disabled:bg-[#fafafb] ${
+            widthCm === null ? 'border-amber-300 bg-amber-50' : 'border-[#e2e0ea]'
+          }`}
+        />
+        <span className="text-sm text-[#9c9aa8]">cm</span>
+        {BAG_SIZE_CLASSES.map((size) => (
+          <button
+            key={size.id}
+            type="button"
+            disabled={isGenerating}
+            onClick={() => setWidthCm(typicalWidthCm(size))}
+            className="rounded-lg border border-[#e2e0ea] px-2.5 py-1.5 text-xs font-semibold text-[#5b5970] hover:border-[#4441cc] hover:text-[#4441cc] disabled:opacity-50"
+          >
+            {size.label} · {typicalWidthCm(size)}cm
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[420px_1fr] gap-6">
       <div className="space-y-5">
@@ -224,77 +281,51 @@ export function HeldProductGenerator() {
               heightClass="h-[260px]"
               disabled={isGenerating}
             />
-            <div>
-              <label htmlFor="held-width-cm" className="text-sm font-bold text-[#1b1b1d]">
-                Bề ngang túi (cm) <span className="text-rose-600">*</span>
-              </label>
-              <p className="text-xs text-[#9c9aa8] mb-2">
-                Bề ngang thật của thân túi — máy đo theo khung ảnh chụp chị Nhạm để túi ra đúng cỡ so với người. Tên file
-                có mã SP (vd TX018-25) thì tự điền.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  id="held-width-cm"
-                  type="number"
-                  inputMode="decimal"
-                  min={HELD_WIDTH_CM_RANGE[0]}
-                  max={HELD_WIDTH_CM_RANGE[1]}
-                  value={widthCm ?? ''}
-                  onChange={(e) => changeWidth(e.target.value)}
-                  disabled={isGenerating}
-                  placeholder="vd 25"
-                  className={`w-24 rounded-xl border px-3 py-2 text-sm focus:outline-none focus:border-[#4441cc] disabled:bg-[#fafafb] ${
-                    widthCm === null ? 'border-amber-300 bg-amber-50' : 'border-[#e2e0ea]'
-                  }`}
-                />
-                <span className="text-sm text-[#9c9aa8]">cm</span>
-                {BAG_SIZE_CLASSES.map((size) => (
-                  <button
-                    key={size.id}
-                    type="button"
-                    disabled={isGenerating}
-                    onClick={() => setWidthCm(typicalWidthCm(size))}
-                    className="rounded-lg border border-[#e2e0ea] px-2.5 py-1.5 text-xs font-semibold text-[#5b5970] hover:border-[#4441cc] hover:text-[#4441cc] disabled:opacity-50"
-                  >
-                    {size.label} · {typicalWidthCm(size)}cm
-                  </button>
-                ))}
-              </div>
-            </div>
+            {widthField}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3">
-            <ImageDropzone
-              title="1. Chị Nhạm cầm SP cũ"
-              hint="Ảnh source có sẵn của media."
-              file={personImage}
-              onFile={setPersonImage}
-              heightClass="h-[240px]"
-              disabled={isGenerating}
-            />
-            <ImageDropzone
-              title="2. Sản phẩm mới"
-              hint="Ảnh NCC/catalog."
-              file={productImage}
-              onFile={setProductImage}
-              heightClass="h-[240px]"
-              disabled={isGenerating}
-            />
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <ImageDropzone
+                title="1. Chị Nhạm cầm SP cũ"
+                hint="Ảnh source có sẵn của media."
+                file={personImage}
+                onFile={setPersonImage}
+                heightClass="h-[240px]"
+                disabled={isGenerating}
+              />
+              <ImageDropzone
+                title="2. Sản phẩm mới"
+                hint="Ảnh NCC/catalog."
+                file={productImage}
+                onFile={pickProduct}
+                heightClass="h-[240px]"
+                disabled={isGenerating}
+              />
+            </div>
+            {mode === 'swap' && widthField}
           </div>
         )}
 
-        <fieldset disabled={isGenerating} className="space-y-2">
+        <fieldset disabled={isGenerating || confirmOpen} className="space-y-2">
           <h3 className="text-sm font-bold text-[#1b1b1d]">{mode === 'auto' ? '2.' : '3.'} Cách tạo</h3>
           <ModeOption
+            active={mode === 'gemini'}
+            onSelect={() => changeMode('gemini')}
+            icon={<Sparkles className="w-4 h-4" />}
+            title="Gemini thay sản phẩm trên tay chị Nhạm"
+            badge={<PaidBadge />}
+            description="Chọn một ảnh chị Nhạm đang cầm túi và ảnh sản phẩm mới, Gemini thay túi trên tay. Tính phí mỗi lượt."
+          />
+          <ModeOption
             active={mode === 'auto'}
-            onSelect={() => setMode('auto')}
+            onSelect={() => changeMode('auto')}
             icon={<Hand className="w-4 h-4" />}
             title="Ghép vào tay chị Nhạm — tự chọn tư thế"
             badge={<FreeBadge />}
             description="0đ. Máy phân tích dáng sản phẩm (thân, quai) rồi chọn các ảnh chị Nhạm đang cầm túi cùng dáng, cùng cỡ nhất, xoá túi cũ và đặt sản phẩm mới vào đúng tay, đúng cỡ thật. Ra vài ảnh để chọn ảnh ưng nhất."
           />
-          {/* Đổi SP trên ảnh tự chọn (0đ) và Gemini (tính phí) tạm ẩn — người dùng 13/10: chỉ thêm ảnh túi, máy tự chọn
-              tư thế; chỉ dùng model tự huấn luyện, 0đ. */}
+          {/* Đổi SP trên ảnh tự chọn (0đ) tạm ẩn. */}
         </fieldset>
 
         <div>
@@ -472,6 +503,8 @@ export function HeldProductGenerator() {
                 {current.pose && `Tư thế hợp thứ ${current.pose.rank}/${current.pose.total} · `}
                 Đổi sản phẩm <span className="font-semibold">0đ</span>
                 {current.swapInfo?.hands != null && ` · thấy ${current.swapInfo.hands} bàn tay`}
+                {current.swapInfo?.placedWidthCm != null &&
+                  ` · túi mới trên ảnh ~${Math.round(current.swapInfo.placedWidthCm)}cm${current.swapInfo.widthCm != null ? ` (thật ${current.swapInfo.widthCm}cm)` : ''}`}
                 {current.swapInfo?.strapKept && ' · giữ đoạn dây đeo cũ trên tay'}
               </>
             ) : (

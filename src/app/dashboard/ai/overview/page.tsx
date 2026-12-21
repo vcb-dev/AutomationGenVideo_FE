@@ -30,6 +30,7 @@ import {
     resolvePreset,
 } from '@/lib/ai-usage/usage-range';
 import { UsageByUser, rankUsage } from '@/lib/ai-usage/usage-ranking';
+import { providerCostBreakdown, type PricingByProvider, type UsageByProvider } from '@/lib/ai-usage/provider-cost';
 
 // Helper to get API URL
 const getApiUrl = () => {
@@ -57,7 +58,10 @@ interface TeamApi {
 
 interface UsageStats {
     pricing?: { vnd_per_1k_chars: number };
+    pricing_by_provider?: PricingByProvider;
     total: { characters: number; tts_count: number; clone_count: number; cost_vnd?: number };
+    /** Tách theo nền tảng giọng (MiniMax / Cartesia) — BE cũ không có */
+    by_provider?: UsageByProvider[];
     by_user: UsageByUser[];
 }
 
@@ -109,6 +113,7 @@ export default function OverviewPage() {
     const rankedUsage = rankUsage(usageStats?.by_user ?? []);
     const usageByUserId = new Map(rankedUsage.map(u => [u.user_id, u]));
     const vndPer1kChars = usageStats?.pricing?.vnd_per_1k_chars ?? 0;
+    const costByProvider = providerCostBreakdown(usageStats?.by_provider, usageStats?.pricing_by_provider);
 
     // Fetch real voices count from backend
     useEffect(() => {
@@ -320,13 +325,13 @@ export default function OverviewPage() {
                                         <h3 className="text-2xl font-bold text-gray-900">{(usageStats?.total.characters ?? 0).toLocaleString('vi-VN')}</h3>
                                         <span className="text-xs text-gray-400">điểm ({rangeLabel})</span>
                                     </div>
-                                    <p className="text-xs text-gray-400 mt-2">= số ký tự MiniMax tính phí khi tạo giọng nói</p>
+                                    <p className="text-xs text-gray-400 mt-2">= số ký tự nền tảng giọng (MiniMax / Cartesia) tính phí khi tạo giọng nói</p>
                                 </>
                             )}
                         </div>
                     </div>
 
-                    {/* Tiền đã tiêu (quy đổi từ điểm theo đơn giá gói MiniMax) */}
+                    {/* Tiền đã tiêu (quy đổi theo đơn giá từng nền tảng giọng) */}
                     <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow">
                         <div className="flex items-center justify-between">
                             <span className="text-sm font-semibold text-gray-500">Đã tiêu hết</span>
@@ -337,14 +342,14 @@ export default function OverviewPage() {
                         <div className="mt-4">
                             {!usageLoaded ? (
                                 <h3 className="text-lg font-semibold text-gray-400 italic">Đang tải...</h3>
-                            ) : vndPer1kChars > 0 ? (
+                            ) : (vndPer1kChars > 0 || costByProvider !== null) ? (
                                 <>
                                     <div className="flex items-baseline gap-1">
                                         <h3 className="text-2xl font-bold text-gray-900">{(usageStats?.total.cost_vnd ?? 0).toLocaleString('vi-VN')}đ</h3>
                                         <span className="text-xs text-gray-400">({rangeLabel})</span>
                                     </div>
                                     <p className="text-xs text-gray-400 mt-2">
-                                        Đơn giá {vndPer1kChars.toLocaleString('vi-VN')}đ / 1.000 ký tự
+                                        {costByProvider ?? `Đơn giá ${vndPer1kChars.toLocaleString('vi-VN')}đ / 1.000 ký tự`}
                                     </p>
                                 </>
                             ) : (
@@ -393,7 +398,7 @@ export default function OverviewPage() {
                                 <span className="text-xs text-gray-400">giọng (toàn hệ thống)</span>
                             </div>
                             <div className="flex items-center gap-1.5 mt-3 text-xs text-cyan-600 font-medium">
-                                <span>Thư viện MiniMax Audio</span>
+                                <span>Thư viện giọng clone</span>
                                 <ChevronRight className="w-3 h-3" />
                             </div>
                         </div>

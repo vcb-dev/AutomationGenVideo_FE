@@ -1,5 +1,6 @@
 import { HOLDING_STATUSES } from './request-status';
 import type { BorrowRequest } from './request-api';
+import { openIncidentCount } from './extension-incident-helpers';
 
 export type EquipmentQuickFilter =
   | 'ALL'
@@ -58,7 +59,8 @@ export function computeQuickFilterCounts(
   let expiringSoon = 0;
 
   for (const r of requests) {
-    if (r.incidents && r.incidents.length > 0) {
+    // Chỉ đếm sự cố chưa xử lý, khớp với cảnh báo ở từng phiếu.
+    if (openIncidentCount(r) > 0) {
       hasIncident++;
     }
     if (r.extension?.status === 'PENDING') {
@@ -90,7 +92,7 @@ export function filterRequestsByQuickFilter(
 ): BorrowRequest[] {
   switch (quickFilter) {
     case 'HAS_INCIDENT':
-      return requests.filter((r) => Array.isArray(r.incidents) && r.incidents.length > 0);
+      return requests.filter((r) => openIncidentCount(r) > 0);
     case 'PENDING_EXTENSION':
       return requests.filter((r) => r.extension?.status === 'PENDING');
     case 'OVERDUE':
@@ -123,7 +125,7 @@ export const QUICK_FILTER_OPTIONS: QuickFilterOption[] = [
   },
   {
     key: 'HAS_INCIDENT',
-    label: 'Có sự cố',
+    label: 'Sự cố chưa xử lý',
     icon: '⚠️',
     badgeCount: (c) => c.hasIncident,
     badgeStyle: 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300',

@@ -153,6 +153,7 @@ const MEMBER_COLS: { key: string; label: string; tone?: Tone }[] = [
   { key: 'in_progress', label: 'Đang làm' },
   { key: 'submitted',   label: 'Đã nộp', tone: 'violet' },
   { key: 'approved',    label: 'Đã duyệt' },
+  { key: 'ai_approved', label: 'Video AI' },
   { key: 'rejected',    label: 'Từ chối', tone: 'danger' },
 ]
 

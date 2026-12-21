@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CaretDown, Check, MagnifyingGlass, X } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
+import { foldVietnamese } from '@/lib/utils/fold-vietnamese';
 
 export interface FilterSelectOption {
   value: string | number;
@@ -76,7 +77,7 @@ export default function FilterSelect({
 
   const filteredOptions = isSearchable && searchTerm.trim()
     ? options.filter((opt) =>
-        opt.label.toLowerCase().includes(searchTerm.toLowerCase().trim())
+        foldVietnamese(opt.label).includes(foldVietnamese(searchTerm.trim()))
       )
     : options;
 
@@ -98,7 +99,10 @@ export default function FilterSelect({
         )}
       >
         {icon && <span className="shrink-0 text-slate-400">{icon}</span>}
-        <span className="truncate max-w-[180px] sm:max-w-[220px] text-left text-xs sm:text-sm">
+        <span
+          className="truncate max-w-[180px] sm:max-w-[220px] text-left text-xs sm:text-sm"
+          title={selectedOption ? String(selectedOption.label) : undefined}
+        >
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <CaretDown
@@ -131,7 +135,7 @@ export default function FilterSelect({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="w-full pl-7 pr-6 py-1 text-xs border border-slate-200 dark:border-white/[0.08] rounded-md bg-slate-50 dark:bg-slate-900/60 text-foreground placeholder:text-slate-400 outline-none focus:ring-1 focus:ring-primary"
+                className="w-full pl-7 pr-6 py-1.5 text-base sm:py-1 sm:text-xs border border-slate-200 dark:border-white/[0.08] rounded-md bg-slate-50 dark:bg-slate-900/60 text-foreground placeholder:text-slate-400 outline-none focus:ring-1 focus:ring-primary"
               />
               {searchTerm && (
                 <button
@@ -162,13 +166,15 @@ export default function FilterSelect({
                       setIsOpen(false);
                     }}
                     className={cn(
-                      'flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left select-none cursor-pointer',
+                      'flex items-center justify-between w-full px-2.5 py-2.5 sm:py-1.5 rounded-lg text-sm sm:text-xs transition-colors text-left select-none cursor-pointer',
                       isSelected
                         ? 'bg-primary/10 text-primary font-semibold dark:bg-primary/20'
                         : 'text-foreground hover:bg-slate-100 dark:hover:bg-slate-800/80'
                     )}
                   >
-                    <span className="truncate pr-2">{option.label}</span>
+                    <span className="min-w-0 break-words pr-2" title={String(option.label)}>
+                      {option.label}
+                    </span>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {option.count !== undefined && (
                         <span className="text-[10px] text-slate-400 font-normal">

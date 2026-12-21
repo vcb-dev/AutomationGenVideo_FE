@@ -1,12 +1,5 @@
 /**
- * Một tấm ảnh người dùng vừa chọn ở màn Bàn giao hoặc Nhận trả, chưa tải lên máy chủ.
- *
- * Ở chung một chỗ vì cả hai màn đều dùng. Trước đây kiểu này được `export` ngay trong màn Bàn
- * giao rồi màn Nhận trả `import` từ *page module* của nó — chạy được, nhưng nó kéo cả một trang
- * client component vào phụ thuộc của trang kia chỉ để lấy một khai báo kiểu.
- *
- * `file` bỏ trống với ảnh đã có sẵn trên máy chủ; `previewUrl` là blob cục bộ nên nhớ
- * `URL.revokeObjectURL` khi gỡ ảnh, không thì tab giữ luôn bộ nhớ của mọi tấm đã chọn.
+ * Một tấm ảnh người dùng vừa chọn ở màn tạo phiếu, bàn giao, nhận trả hoặc báo sự cố.
  */
 export interface PhotoItem {
   file?: File;
@@ -14,4 +7,8 @@ export interface PhotoItem {
   name: string;
   /** Đánh dấu ảnh tự động kế thừa từ phiếu mượn của người mượn */
   isInherited?: boolean;
+  /** ID ảnh đã tải lên thành công để không tải lại khi gửi form lần hai */
+  uploadedId?: string;
+  /** Bộ nhớ đệm ID ảnh theo từng mã thiết bị cho ảnh chụp chung nhiều máy */
+  uploadedIdsByAsset?: Record<string, string>;
 }

@@ -1,4 +1,5 @@
 import {
+  shouldHideQr,
   buildMobileBorrowUrl,
   isMobileBrowser,
   formatRequesterBadge,
@@ -82,5 +83,16 @@ describe('mobile-borrow-helpers', () => {
         }),
       ).toBe('Lê Văn C');
     });
+  });
+});
+
+describe('shouldHideQr', () => {
+  it('hides the code once the phone has scanned it', () => {
+    expect(shouldHideQr({ used: true })).toBe(true);
+  });
+
+  it('keeps showing it while unused or when the status call failed', () => {
+    expect(shouldHideQr({ used: false })).toBe(false);
+    expect(shouldHideQr(null)).toBe(false);
   });
 });

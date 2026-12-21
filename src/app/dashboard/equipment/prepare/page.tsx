@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { cn } from '@/lib/utils';
@@ -35,27 +35,36 @@ function PrepareInner() {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const busyRef = useRef(false);
+  const loadSeq = useRef(0);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
 
   const loadRequest = useCallback(async (detail: BorrowRequest) => {
+    const seq = ++loadSeq.current;
     setRequest(detail);
     setDone(false);
+    setError('');
 
-    const perLine = await Promise.all(
-      detail.lines.map(async (line) => [line.id, await fetchAssignableAssets(line.id)] as const),
-    );
-    const map = Object.fromEntries(perLine);
-    setOptions(map);
-    // Chọn sẵn đúng số máy đầu danh sách — BE đã xếp máy nên chọn nhất lên trước.
-    setPicked(
-      Object.fromEntries(
-        detail.lines.map((line) => [
-          line.id,
-          (map[line.id] ?? []).slice(0, line.quantity).map((a) => a.id),
-        ]),
-      ),
-    );
+    try {
+      const perLine = await Promise.all(
+        detail.lines.map(async (line) => [line.id, await fetchAssignableAssets(line.id)] as const),
+      );
+      if (seq !== loadSeq.current) return;
+      const map = Object.fromEntries(perLine);
+      setOptions(map);
+      setPicked(
+        Object.fromEntries(
+          detail.lines.map((line) => [
+            line.id,
+            (map[line.id] ?? []).slice(0, line.quantity).map((a) => a.id),
+          ]),
+        ),
+      );
+    } catch (e: unknown) {
+      if (seq !== loadSeq.current) return;
+      setError(apiErrorMessage(e, 'Không đọc được danh sách máy hợp lệ của phiếu.'));
+    }
   }, []);
 
   useEffect(() => {
@@ -84,7 +93,8 @@ function PrepareInner() {
     }));
 
   const submit = async () => {
-    if (!request) return;
+    if (!request || busyRef.current) return;
+    busyRef.current = true;
     setSaving(true);
     setError('');
     try {
@@ -98,6 +108,7 @@ function PrepareInner() {
         apiErrorMessage(e, 'Không gán được serial.'),
       );
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   };

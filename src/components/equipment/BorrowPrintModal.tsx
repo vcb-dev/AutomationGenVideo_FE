@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { BorrowRequest } from '@/lib/equipment/request-api';
 import { escapeHtml as esc } from '@/lib/equipment/escape-html';
+import { useEquipmentModal } from '@/lib/equipment/use-equipment-modal';
 
 export interface PrintUnitItem {
   modelName: string;
@@ -49,6 +50,12 @@ export function BorrowPrintModal({
   assignedUnits,
 }: BorrowPrintModalProps) {
   const [paperSize, setPaperSize] = useState<PaperSize>('A4');
+  const { onBackdropClick } = useEquipmentModal({
+    open: Boolean(open && request),
+    busy: false,
+    allowBackdropClose: true,
+    onClose,
+  });
 
   if (!open || !request) return null;
 
@@ -330,9 +337,15 @@ export function BorrowPrintModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-sm"
+      onClick={onBackdropClick}
+    >
       {/* KHUNG DIALOG */}
-      <div className="relative flex h-[90vh] max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl bg-white shadow-2xl overflow-hidden dark:bg-slate-900 border border-slate-200 dark:border-white/[0.1]">
+      <div
+        className="relative flex h-[90vh] max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl bg-white shadow-2xl overflow-hidden dark:bg-slate-900 border border-slate-200 dark:border-white/[0.1]"
+        onClick={(e) => e.stopPropagation()}
+      >
         
         {/* 1. THANH TIÊU ĐỀ TRÊN CÙNG (CỐ ĐỊNH) */}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-slate-50/95 px-4 py-3 sm:px-6 dark:border-white/[0.08] dark:bg-slate-800/95">
@@ -348,7 +361,7 @@ export function BorrowPrintModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* LỰA CHỌN KHỔ GIẤY XEM TRƯỚC */}
             <div className="flex items-center rounded-xl bg-slate-200/70 p-1 text-xs font-semibold dark:bg-white/[0.06]">
               {(['A4', 'A5', 'K80', 'AUTO'] as PaperSize[]).map((size) => (

@@ -1,5 +1,6 @@
 "use client";
 
+import { Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { LeaderStyleCardData } from "../shared/leader-style-card-data";
 import { LeaderGaugeRing } from "./LeaderGaugeRing";
@@ -89,6 +90,12 @@ export function LeaderMemberCard({
 
       <div className="flex flex-col items-center">
         <LeaderGaugeRing pct={headPct} size={160} current={headCurrent} target={headTarget} />
+        {!entity.is_content_creator && entity.ai_approved !== undefined && (
+          <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-fuchsia-50 px-2.5 py-1 text-xs font-semibold text-fuchsia-700">
+            <Sparkles className="h-3 w-3" aria-hidden />
+            Video AI {entity.ai_approved.toLocaleString("vi-VN")}
+          </span>
+        )}
       </div>
 
       <div className={cn("mt-4 grid gap-3 border-t border-gray-100 pt-4", footCols)}>

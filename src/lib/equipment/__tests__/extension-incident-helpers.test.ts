@@ -6,6 +6,10 @@ import {
   handedOverAssets,
   incidentKindLabel,
   isExtensionPending,
+  INCIDENT_STATUS_LABEL,
+  isIncidentClosed,
+  openIncidentCount,
+  approvalProgressText,
 } from '../extension-incident-helpers';
 import { BorrowRequest, UpcomingReturnsAlerts } from '../request-api';
 
@@ -189,5 +193,49 @@ describe('extension-incident-helpers', () => {
         } as unknown as BorrowRequest),
       ).toBe(false);
     });
+  });
+});
+
+describe('incident status helpers', () => {
+  it.each(['RESOLVED', 'WRITTEN_OFF'])('%s is closed', (status) => {
+    expect(isIncidentClosed(status)).toBe(true);
+  });
+
+  it.each(['OPEN', 'UNDER_REVIEW'])('%s is still open', (status) => {
+    expect(isIncidentClosed(status)).toBe(false);
+  });
+
+  it('labels every incident status in Vietnamese', () => {
+    expect(INCIDENT_STATUS_LABEL).toEqual({
+      OPEN: 'Mới',
+      UNDER_REVIEW: 'Đang xem xét',
+      RESOLVED: 'Đã xử lý',
+      WRITTEN_OFF: 'Cho qua',
+    });
+  });
+});
+
+describe('openIncidentCount', () => {
+  it('counts only incidents not closed yet', () => {
+    expect(openIncidentCount({ incidents: [{ status: 'OPEN' }, { status: 'RESOLVED' }, { status: 'UNDER_REVIEW' }] })).toBe(2);
+  });
+  it('no incidents means zero', () => {
+    expect(openIncidentCount({ incidents: undefined })).toBe(0);
+  });
+});
+
+describe('approvalProgressText', () => {
+  it('a personal request waiting for the admin says so', () => {
+    expect(
+      approvalProgressText({ status: 'PENDING_APPROVAL', approved_levels: 1, required_levels: 2, next_approver_role: 'ADMIN' }),
+    ).toBe('1/2 chữ ký · đang chờ Admin');
+  });
+  it('a work request waiting for the first signature', () => {
+    expect(approvalProgressText({ status: 'PENDING_APPROVAL', approved_levels: 0, required_levels: 1, next_approver_role: 'LEADER' })).toBe(
+      '0/1 chữ ký · đang chờ Leader Media',
+    );
+  });
+  it('an approved request just shows the count', () => {
+    expect(approvalProgressText({ status: 'APPROVED', approved_levels: 1, required_levels: 1 })).toBe('1/1 chữ ký');
   });
 });

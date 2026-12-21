@@ -4,10 +4,7 @@ import { BorrowRequest, IncidentKind, UpcomingReturnsAlerts } from './request-ap
  * Kiểm tra tính hợp lệ của thời gian xin gia hạn.
  * Phải là ngày giờ hợp lệ và phải sau thời gian trả hiện tại.
  */
-export function validateExtensionTime(
-  currentToIso: string,
-  newToIso: string,
-): { valid: boolean; error?: string } {
+export function validateExtensionTime(currentToIso: string, newToIso: string): { valid: boolean; error?: string } {
   if (!newToIso) {
     return { valid: false, error: 'Vui lòng chọn thời gian trả mới.' };
   }
@@ -92,15 +89,16 @@ export function isExtensionPending(request?: BorrowRequest | null): boolean {
   return request?.extension?.status === 'PENDING';
 }
 
-export type ReportableIncidentKind = Exclude<IncidentKind, 'OVERDUE'>;
+export type ReportableIncidentKind = Exclude<IncidentKind, 'OVERDUE' | 'LOST'>;
 
-/** Loại sự cố người mượn tự báo được; trả trễ do hệ thống ghi. */
+/** Loại sự cố người mượn tự báo được; trả trễ và mất máy do hệ thống/kho ghi. */
 export const REPORTABLE_INCIDENT_KINDS: ReportableIncidentKind[] = ['CONDITION_WORSENED', 'MISSING_ACCESSORY'];
 
 export const INCIDENT_KIND_LABEL: Record<IncidentKind, string> = {
   CONDITION_WORSENED: 'Hỏng / tình trạng tệ đi',
   MISSING_ACCESSORY: 'Mất / thiếu phụ kiện',
   OVERDUE: 'Trả trễ hạn',
+  LOST: 'Mất máy',
 };
 
 /** Nhãn tiếng Việt của loại sự cố; loại lạ thì trả nguyên mã. */
@@ -127,4 +125,32 @@ export function handedOverAssets(request?: BorrowRequest | null): Array<{ id: st
       r.asset ? [{ id: r.asset.id, label: `${line.model.name} · ${r.asset.asset_code}` }] : [],
     ),
   );
+}
+
+export const INCIDENT_STATUS_LABEL: Record<string, string> = {
+  OPEN: 'Mới',
+  UNDER_REVIEW: 'Đang xem xét',
+  RESOLVED: 'Đã xử lý',
+  WRITTEN_OFF: 'Cho qua',
+};
+
+export const isIncidentClosed = (status: string) => status === 'RESOLVED' || status === 'WRITTEN_OFF';
+
+/** Số sự cố chưa đóng của phiếu — sự cố đã xử lý không còn là cảnh báo. */
+export function openIncidentCount(request: { incidents?: { status: string }[] | null }): number {
+  return (request.incidents ?? []).filter((i) => !isIncidentClosed(i.status)).length;
+}
+
+/** Tiến độ chữ ký của phiếu, để người mượn biết phiếu đang chờ ai. */
+export function approvalProgressText(request: {
+  status: string;
+  approved_levels?: number;
+  required_levels?: number;
+  next_approver_role?: string | null;
+}): string {
+  const required = request.required_levels ?? 1;
+  const approved = Math.min(request.approved_levels ?? 0, required);
+  if (request.status !== 'PENDING_APPROVAL') return `${approved}/${required} chữ ký`;
+  const who = request.next_approver_role === 'ADMIN' ? 'Admin' : 'Leader Media';
+  return `${approved}/${required} chữ ký · đang chờ ${who}`;
 }

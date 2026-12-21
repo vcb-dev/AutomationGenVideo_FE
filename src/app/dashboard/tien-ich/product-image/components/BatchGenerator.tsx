@@ -42,6 +42,8 @@ import {
   geminiBatchCostText,
   productNameFromFileName,
   requeueCutoutResults,
+  requeueOtherScene,
+  restorePreviousResults,
   BAG_SIZE_CLASSES,
   FALLBACK_SIZE_CLASS,
   SIZE_CM_RANGE,
@@ -57,6 +59,7 @@ import {
   type BatchItemStatus,
   type BatchMode,
   type GeminiEstimate,
+  type SceneKey,
 } from '@/lib/product-image/batch';
 import {
   BRIGHTNESS_SAMPLE_BATCH,
@@ -82,7 +85,7 @@ import { PRODUCT_IMAGE_ACCEPT, PRODUCT_IMAGE_MAX_BYTES } from '@/lib/product-ima
 import { fitProductImageFile, shrinkForCutout } from '@/lib/product-image/shrink-image';
 import { createZip } from '@/lib/product-image/zip';
 import { BackgroundPicker, UPLOADED_BACKGROUND } from './BackgroundPicker';
-import { ModeOption } from './ModeOption';
+import { ModeOption, PaidBadge } from './ModeOption';
 import { ProductBrightnessSlider } from './ProductBrightnessSlider';
 import { analyzeBackgroundLight, averageColor, borderColor, productTarget, readCutoutPixels, renderComposite } from './composite';
 import { buildLayersInBackground } from './composite-workers';
@@ -115,6 +118,8 @@ interface BatchResult {
   source: BrightnessSource | null;
   /** Id nền có sẵn; null = nền tự tải lên hoặc ảnh Gemini. */
   background: string | null;
+  /** Nền đã ghép lên; null với ảnh Gemini. */
+  scene: SceneKey | null;
 }
 
 interface BatchItem {
@@ -141,6 +146,8 @@ interface BatchItem {
   /** Ảnh gốc không đủ làm ảnh thương mại (AI báo: túi bị cắt ở mép ảnh gốc, túi quá nhỏ) — vẫn ghép, hiện cảnh báo. */
   sourceWarnings: string[];
   result: BatchResult | null;
+  /** Tiền các ảnh Gemini đã bị thay ở ảnh này. */
+  replacedCosts: ItemCost[];
 }
 
 /** Thông tin cảnh dùng chung cho mọi SP của một lượt chạy — chuẩn bị một lần khi bắt đầu chạy. */
@@ -155,6 +162,7 @@ type RunContext =
       scene: SceneLight | null;
       /** Id nền có sẵn; null = nền tự tải lên, không tự chỉnh. */
       backgroundId: string | null;
+      sceneKey: SceneKey;
       /** Thu hồi URL tạm của ảnh nền tự tải lên khi lượt chạy xong. */
       release: () => void;
     };
@@ -165,6 +173,9 @@ type ItemOutcome = 'done' | 'error' | 'canceled';
 const usableWidthCm = (cm: number | null) => (cm !== null && cm >= SIZE_CM_RANGE[0] && cm <= SIZE_CM_RANGE[1] ? cm : null);
 /** Số cm đặt cỡ khi ghép: số người dùng/mã SP cho, chưa có thì theo cỡ tạm (FALLBACK_SIZE_CLASS). */
 const placementWidthCm = (cm: number | null) => usableWidthCm(cm) ?? typicalWidthCm(FALLBACK_SIZE_CLASS);
+
+/** Ảnh sẽ ghép 0đ mà chưa rõ cỡ; ảnh Gemini không tính vì không đặt theo cm. */
+const needsWidth = (item: BatchItem) => item.status !== 'running' && item.result?.mode !== 'gemini' && usableWidthCm(item.widthCm) === null;
 
 const revokeBlob = (url: string | null | undefined) => {
   if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
@@ -201,14 +212,14 @@ const errorText = (err: any, fallback: string) =>
 /**
  * Tab "Ghép background" (mặc định khi mở trang, tab DUY NHẤT của việc ghép nền) — thả nhiều ảnh SP,
  * mỗi SP ra một ảnh, không chỉnh tay gì:
- *  - Tách nền (mặc định): thả ảnh là tự chạy — rembg tách nền + model tự huấn luyện nhận diện đúng SP
+ *  - Tách nền: thả ảnh là tự chạy — rembg tách nền + model tự huấn luyện nhận diện đúng SP
  *    (bỏ giá trưng bày, đạo cụ; 0đ — không gọi Gemini), SP tự đứng lên mặt hộp của nền có
  *    sẵn (nền tự tải lên: giữa ảnh, sát đáy — UPLOADED_BACKGROUND_LAYOUT), bóng + ánh sáng mặc định
  *    (composite.ts). Đổi nền thì ảnh đã ghép tự ghép lại từ ảnh đã tách nền, không tách nền lần nữa.
- *  - Gemini (tính phí mỗi ảnh): Gemini tự tách SP, đặt lên mặt phẳng, khớp ánh sáng/phối cảnh/bóng.
+ *  - Gemini (mặc định, tính phí mỗi ảnh): Gemini tự tách SP, đặt lên mặt phẳng, khớp ánh sáng/phối cảnh/bóng.
  *    Hỏi xác nhận một lần mỗi lô, kèm tiền ước tính theo các lượt thật gần nhất.
  * Chạy BATCH_CONCURRENCY ảnh cùng lúc, mỗi ảnh một request ngắn tới BE; đang chạy vẫn thả thêm ảnh
- * được — ảnh mới vào hàng chờ, lượt sau tự chạy tiếp.
+ * được — ảnh mới vào hàng chờ, bản 0đ tự chạy tiếp, Gemini chờ bấm tạo.
  */
 export function BatchGenerator() {
   const [items, setItems] = useState<BatchItem[]>([]);
@@ -259,8 +270,9 @@ export function BatchGenerator() {
   const patchItem = (id: string, patch: Partial<BatchItem>) =>
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
 
-  const patchResult = (id: string, patch: Partial<BatchResult>) =>
-    setItems((prev) => prev.map((item) => (item.id === id && item.result ? { ...item, result: { ...item.result, ...patch } } : item)));
+  /** Chỉ sửa đúng ảnh của lượt đó — ảnh có thể đã được thay trong lúc chờ lưu. */
+  const patchGeneration = (generationId: string, patch: Partial<BatchResult>) =>
+    setItems((prev) => prev.map((item) => (item.result?.generationId === generationId ? { ...item, result: { ...item.result, ...patch } } : item)));
 
   const addFiles = async (files: FileList | null) => {
     // Chép ra mảng ngay: input bị xoá value sau khi gọi hàm này, còn ở dưới phải chờ nén ảnh.
@@ -298,6 +310,7 @@ export function BatchGenerator() {
         cutoutDetectedBy: null,
         sourceWarnings: [],
         result: null,
+        replacedCosts: [],
       });
     }
     if (shrinkToast) toast.dismiss(shrinkToast);
@@ -343,7 +356,7 @@ export function BatchGenerator() {
   /** Đặt một cỡ (túi nhỏ/lớn) cho mọi ảnh chưa rõ cm — ảnh đã ghép thì ghép lại nếu cỡ khác cỡ tạm đang dùng. */
   const setUnknownSize = (size: BagSizeClass) => {
     const widthCm = typicalWidthCm(size);
-    const targets = items.filter((i) => i.status !== 'running' && usableWidthCm(i.widthCm) === null);
+    const targets = items.filter(needsWidth);
     for (const item of targets) commitWidth(item.id, widthCm);
   };
 
@@ -373,6 +386,14 @@ export function BatchGenerator() {
       setItems((prev) => requeueCutoutResults(prev));
       setAutoPaused(false);
     }
+  };
+
+  const changeMode = (next: BatchMode) => {
+    setMode(next);
+    if (next !== 'cutout') return;
+    const requeued = requeueOtherScene(items, scenePreset?.id ?? sceneFile);
+    requeued.forEach((item, i) => item !== items[i] && rerunIdsRef.current.add(item.id));
+    setItems(requeued);
   };
 
   /** Lý do chưa chạy được (hiện cạnh nút chạy), null = chạy được. */
@@ -448,6 +469,7 @@ export function BatchGenerator() {
         warmth: measured.warmth,
         scene: measured.scene,
         backgroundId: scenePreset?.id ?? null,
+        sceneKey: scenePreset?.id ?? (sceneFile as File),
         release,
       };
     } catch {
@@ -475,6 +497,7 @@ export function BatchGenerator() {
       suggested: null,
       source: null,
       background: null,
+      scene: null,
     };
   };
 
@@ -544,6 +567,7 @@ export function BatchGenerator() {
       suggested: layers.suggested,
       source: brightnessSource(item.brightness, layers.suggested, !!model, ctx.backgroundId),
       background: ctx.backgroundId,
+      scene: ctx.sceneKey,
     };
   };
 
@@ -564,7 +588,13 @@ export function BatchGenerator() {
       // Đổi độ sáng trong lúc ảnh đang ghép: giữ ảnh vừa ra rồi ghép lại theo mức mới.
       const stale = !!latest && latest.brightness !== item.brightness;
       if (stale) rerunIdsRef.current.add(id);
-      patchItem(id, { status: stale ? 'pending' : 'done', error: null, result });
+      const replaced = latest?.result?.mode === 'gemini' ? latest.result.cost : null;
+      patchItem(id, {
+        status: stale ? 'pending' : 'done',
+        error: null,
+        result,
+        ...(latest && replaced ? { replacedCosts: [...latest.replacedCosts, replaced] } : {}),
+      });
       return 'done';
     } catch (err) {
       if (isCanceledRequest(err) || controller.signal.aborted) {
@@ -585,6 +615,7 @@ export function BatchGenerator() {
     if (!keepPaused) setAutoPaused(false);
     stopRef.current = false;
     setRunning(true);
+    const previous = new Map(itemsRef.current.flatMap((i) => (ids.includes(i.id) && i.status === 'done' && i.result ? [[i.id, i.result.src] as const] : [])));
     try {
       let ctx: RunContext;
       try {
@@ -612,6 +643,7 @@ export function BatchGenerator() {
       if (counts.error) toast.error(`Xong ${counts.done} ảnh, ${counts.error} ảnh lỗi — bấm vào ảnh lỗi để xem lý do và thử lại.`);
       else if (counts.done && !stopRef.current && ctx.mode === 'gemini') toast.success(`Đã tạo xong ${counts.done} ảnh.`);
     } finally {
+      setItems((prev) => restorePreviousResults(prev, previous));
       runningRef.current = false;
       setRunning(false);
     }
@@ -619,23 +651,28 @@ export function BatchGenerator() {
 
   // Tách nền: có ảnh chờ là tự chạy — không nút nào phải bấm.
   useEffect(() => {
-    if (!shouldAutoRun(mode) || running || runningRef.current || blockReason) return;
+    if (!shouldAutoRun(mode) || running || runningRef.current || blockReason || confirm) return;
     const pending = items.filter((i) => i.status === 'pending').map((i) => i.id);
     const targets = autoPaused ? pending.filter((id) => rerunIdsRef.current.has(id)) : pending;
     rerunIdsRef.current.clear();
     if (targets.length) startRun(targets, autoPaused);
     // startRun đọc state mới nhất qua ref/closure của lần vẽ này — chỉ cần chạy lại khi các giá trị dưới đổi.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, mode, running, autoPaused, blockReason]);
+  }, [items, mode, running, autoPaused, blockReason, confirm]);
 
   /** `keepPaused`: thử lại ảnh lỗi khi đang dừng thì chỉ chạy đúng các ảnh đó. */
-  const requestRun = async (ids: string[], replacing: boolean, keepPaused = false) => {
+  const requestRun = async (ids: string[], keepPaused = false) => {
     if (!ids.length || running) return;
     if (blockReason) {
       toast.error(blockReason);
       return;
     }
+    const targets = items.filter((i) => ids.includes(i.id));
     if (mode !== 'gemini') {
+      if (targets.some((i) => i.result?.mode === 'gemini')) {
+        setConfirm({ ids, replacing: true, estimate: null });
+        return;
+      }
       startRun(ids, keepPaused && autoPaused);
       return;
     }
@@ -658,7 +695,7 @@ export function BatchGenerator() {
     } finally {
       setPreparingConfirm(false);
     }
-    setConfirm({ ids, replacing, estimate });
+    setConfirm({ ids, replacing: targets.some((i) => i.result), estimate });
   };
 
   const stop = () => {
@@ -672,12 +709,12 @@ export function BatchGenerator() {
     const result = item.result;
     if (!result?.generationId || result.approving) return;
     const next = !result.approved;
-    patchResult(item.id, { approving: true });
+    patchGeneration(result.generationId, { approving: true });
     try {
       const res = await apiClient.patch(`/product-image/generations/${result.generationId}`, { approved: next });
-      patchResult(item.id, { approved: Boolean(res.data?.approved), approving: false });
+      patchGeneration(result.generationId, { approved: Boolean(res.data?.approved), approving: false });
     } catch (err) {
-      patchResult(item.id, { approving: false });
+      patchGeneration(result.generationId, { approving: false });
       toast.error(apiErrorMessage(err, 'Không lưu được đánh dấu "Đạt", vui lòng thử lại.'));
     }
   };
@@ -706,9 +743,10 @@ export function BatchGenerator() {
   const summary = summarizeBatch(items);
   const unfiltered = items.filter((i) => i.status === 'done' && i.result?.mode === 'cutout' && i.cutoutWarning);
   const weakSources = items.filter((i) => i.status === 'done' && i.result?.mode === 'cutout' && i.sourceWarnings.length > 0);
-  const unsized = items.filter((i) => i.status !== 'running' && usableWidthCm(i.widthCm) === null);
+  const unsized = items.filter(needsWidth);
   const pendingIds = items.filter((i) => i.status === 'pending').map((i) => i.id);
-  const errorIds = items.filter((i) => i.status === 'error').map((i) => i.id);
+  const errorIds = items.filter((i) => i.status === 'error' || (i.status === 'done' && i.error)).map((i) => i.id);
+  const paidDoneIds = items.filter((i) => i.status === 'done' && i.result?.mode === 'gemini').map((i) => i.id);
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const confirmCount = confirm?.ids.length ?? 0;
   const auto = shouldAutoRun(mode);
@@ -784,26 +822,28 @@ export function BatchGenerator() {
                     aria-label={`Tên sản phẩm của ảnh ${item.file.name}`}
                     className="flex-1 min-w-0 rounded-lg border border-transparent hover:border-[#e2e0ea] focus:border-[#4441cc] px-2 py-1 text-sm focus:outline-none disabled:bg-transparent"
                   />
-                  <label className="shrink-0 flex items-center gap-0.5 text-xs text-[#9c9aa8]" title="Bề ngang đáy/thân túi thật (cm) — để túi đúng cỡ so với hộp gỗ 31cm. Tự đọc từ mã SP (vd TX018-25 → 25cm). Túi nhỏ 22–26cm, túi lớn 32–40cm.">
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      min={SIZE_CM_RANGE[0]}
-                      max={SIZE_CM_RANGE[1]}
-                      value={item.widthCm ?? ''}
-                      disabled={item.status === 'running'}
-                      onFocus={() => setSelectedId(item.id)}
-                      onChange={(e) => typeWidth(item, e.target.value)}
-                      onBlur={() => commitWidth(item.id)}
-                      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                      placeholder="?"
-                      aria-label={`Bề ngang thân túi (cm) của ảnh ${item.file.name}`}
-                      className={`w-11 rounded-lg border px-1 py-1 text-sm text-right focus:outline-none focus:border-[#4441cc] disabled:bg-transparent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
-                        usableWidthCm(item.widthCm) ? 'border-[#e2e0ea] text-[#1b1b1d]' : 'border-amber-300 bg-amber-50'
-                      }`}
-                    />
-                    cm
-                  </label>
+                  {auto && (
+                    <label className="shrink-0 flex items-center gap-0.5 text-xs text-[#9c9aa8]" title="Bề ngang đáy/thân túi thật (cm) — để túi đúng cỡ so với hộp gỗ 31cm. Tự đọc từ mã SP (vd TX018-25 → 25cm). Túi nhỏ 22–26cm, túi lớn 32–40cm.">
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={SIZE_CM_RANGE[0]}
+                        max={SIZE_CM_RANGE[1]}
+                        value={item.widthCm ?? ''}
+                        disabled={item.status === 'running'}
+                        onFocus={() => setSelectedId(item.id)}
+                        onChange={(e) => typeWidth(item, e.target.value)}
+                        onBlur={() => commitWidth(item.id)}
+                        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                        placeholder="?"
+                        aria-label={`Bề ngang thân túi (cm) của ảnh ${item.file.name}`}
+                        className={`w-11 rounded-lg border px-1 py-1 text-sm text-right focus:outline-none focus:border-[#4441cc] disabled:bg-transparent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                          usableWidthCm(item.widthCm) ? 'border-[#e2e0ea] text-[#1b1b1d]' : 'border-amber-300 bg-amber-50'
+                        }`}
+                      />
+                      cm
+                    </label>
+                  )}
                   <StatusIcon item={item} />
                   <button
                     type="button"
@@ -818,7 +858,7 @@ export function BatchGenerator() {
               ))}
             </ul>
           )}
-          {unsized.length > 0 && (
+          {auto && unsized.length > 0 && (
             <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
               <p>
                 {unsized.length} ảnh chưa rõ cỡ (tên file không có mã SP như TX018-25) — đang tạm ghép như{' '}
@@ -857,11 +897,19 @@ export function BatchGenerator() {
           disabled={running}
         />
 
-        <fieldset disabled={running} className="space-y-2">
+        <fieldset disabled={running || preparingConfirm || !!confirm} className="space-y-2">
           <h3 className="text-sm font-bold text-[#1b1b1d]">3. Cách tạo</h3>
           <ModeOption
+            active={mode === 'gemini'}
+            onSelect={() => changeMode('gemini')}
+            icon={<Sparkles className="w-4 h-4" />}
+            title="Gemini đặt sản phẩm vào cảnh"
+            badge={<PaidBadge />}
+            description="Gemini tự tách túi và đặt vào cảnh, hợp với ảnh khó. Tính phí mỗi ảnh, có hỏi xác nhận trước khi chạy. Bấm Đạt cho ảnh dùng được."
+          />
+          <ModeOption
             active={mode === 'cutout'}
-            onSelect={() => setMode('cutout')}
+            onSelect={() => changeMode('cutout')}
             icon={<Layers className="w-4 h-4" />}
             title="Tách nền — tự động"
             badge={
@@ -871,7 +919,6 @@ export function BatchGenerator() {
             }
             description="Thả ảnh là ra ảnh, 0đ. Model tự huấn luyện nhận diện đúng túi, tự bỏ giá trưng bày và đạo cụ trong ảnh gốc; túi giữ nguyên từng điểm ảnh, bóng và ánh sáng khớp nền. Ảnh model chưa chắc có dấu cảnh báo để xem lại."
           />
-          {/* Gemini (tính phí) tạm ẩn — người dùng 13/10: chỉ dùng model tự huấn luyện, 0đ. */}
         </fieldset>
 
         {mode === 'gemini' && (
@@ -907,7 +954,7 @@ export function BatchGenerator() {
           ) : pendingIds.length > 0 && (!auto || autoPaused) ? (
             <button
               type="button"
-              onClick={() => requestRun(pendingIds, false)}
+              onClick={() => requestRun(pendingIds)}
               disabled={!!blockReason || preparingConfirm}
               className="w-full px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-[#4441cc] hover:bg-[#4441cc]/90 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
             >
@@ -919,7 +966,7 @@ export function BatchGenerator() {
             items.length > 0 && (
               <button
                 type="button"
-                onClick={() => requestRun(items.map((i) => i.id), true)}
+                onClick={() => requestRun(items.map((i) => i.id))}
                 disabled={!!blockReason || preparingConfirm}
                 className="w-full px-5 py-2.5 rounded-xl font-semibold text-sm text-[#4441cc] border border-[#c7c4d7] hover:border-[#4441cc] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
               >
@@ -928,10 +975,21 @@ export function BatchGenerator() {
               </button>
             )
           )}
+          {auto && !running && paidDoneIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => requestRun(paidDoneIds, true)}
+              disabled={!!blockReason}
+              className="w-full px-5 py-2.5 rounded-xl font-semibold text-sm text-[#4441cc] border border-[#c7c4d7] hover:border-[#4441cc] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Ghép bản 0đ cho {paidDoneIds.length} ảnh Gemini
+            </button>
+          )}
           {!running && errorIds.length > 0 && (
             <button
               type="button"
-              onClick={() => requestRun(errorIds, false, true)}
+              onClick={() => requestRun(errorIds, true)}
               disabled={!!blockReason || preparingConfirm}
               className="w-full px-5 py-2 rounded-xl font-semibold text-sm text-rose-700 border border-rose-200 hover:bg-rose-50 disabled:opacity-40 inline-flex items-center justify-center gap-2"
             >
@@ -939,7 +997,7 @@ export function BatchGenerator() {
               Thử lại {errorIds.length} ảnh lỗi
             </button>
           )}
-          {auto && !running && !pendingIds.length && items.length > 0 && !errorIds.length && (
+          {auto && !running && !pendingIds.length && items.length > 0 && !errorIds.length && !paidDoneIds.length && (
             <p className="text-xs text-emerald-700 inline-flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4" />
               Đã ghép xong cả lô. Thả thêm ảnh là máy tự ghép tiếp.
@@ -1038,12 +1096,14 @@ export function BatchGenerator() {
           ) : (
             <div className="text-center px-6">
               <ImageOff className="w-8 h-8 text-[#c7c4d7] mx-auto mb-2" />
-              <p className="text-sm text-[#9c9aa8]">Thả ảnh sản phẩm vào ô bên trái — máy tự tạo ảnh.</p>
+              <p className="text-sm text-[#9c9aa8]">
+                {auto ? 'Thả ảnh sản phẩm vào ô bên trái — máy tự tạo ảnh.' : 'Thả ảnh sản phẩm vào ô bên trái rồi bấm nút tạo ảnh.'}
+              </p>
             </div>
           )}
         </div>
 
-        {selected?.result?.mode === 'cutout' && (
+        {auto && selected?.result?.mode === 'cutout' && (
           <ProductBrightnessSlider
             key={selected.id}
             value={selected.brightness ?? selected.result.brightness}
@@ -1096,15 +1156,15 @@ export function BatchGenerator() {
                 </button>
               )}
               {/* Tách nền cho ra đúng một ảnh nên chỉ cần "Thử lại" khi lỗi; Gemini mỗi lượt ra ảnh khác nên có "Tạo lại". */}
-              {(selected.status === 'error' || (selected.status === 'done' && mode === 'gemini')) && (
+              {(selected.status === 'error' || (selected.status === 'done' && (!auto || selected.result?.mode === 'gemini'))) && (
                 <button
                   type="button"
-                  onClick={() => requestRun([selected.id], selected.status === 'done', true)}
+                  onClick={() => requestRun([selected.id], true)}
                   disabled={running || !!blockReason || preparingConfirm}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#e2e0ea] text-sm font-semibold text-[#464554] hover:border-[#4441cc] hover:text-[#4441cc] disabled:opacity-40"
                 >
                   <RefreshCw className="w-4 h-4" />
-                  {selected.status === 'error' ? 'Thử lại' : 'Tạo lại bằng Gemini'}
+                  {selected.status === 'error' ? 'Thử lại' : auto ? 'Ghép bản 0đ' : 'Tạo lại bằng Gemini'}
                 </button>
               )}
               {selected.result && (
@@ -1152,10 +1212,13 @@ export function BatchGenerator() {
           </div>
         )}
 
-        {selected?.status === 'error' && selected.error && (
+        {selected?.error && (selected.status === 'error' || selected.status === 'done') && (
           <div className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{selected.error}</span>
+            <span>
+              {selected.status === 'done' && 'Lượt vừa rồi lỗi, vẫn giữ ảnh cũ: '}
+              {selected.error}
+            </span>
           </div>
         )}
 
@@ -1189,15 +1252,17 @@ export function BatchGenerator() {
       <ConfirmModal
         isOpen={!!confirm}
         onClose={() => setConfirm(null)}
-        onConfirm={() => confirm && startRun(confirm.ids)}
+        onConfirm={() => confirm && startRun(confirm.ids, auto && autoPaused)}
         variant="primary"
         icon={<Coins className="w-5 h-5" />}
-        title={`Tạo ${confirmCount} ảnh bằng Gemini?`}
+        title={auto ? `Ghép bản 0đ cho ${confirmCount} ảnh?` : `Tạo ${confirmCount} ảnh bằng Gemini?`}
         description={
-          geminiBatchCostText(confirmCount, confirm?.estimate ?? null) +
-          (confirm?.replacing ? ' Ảnh đã tạo trước đó sẽ được thay bằng ảnh mới.' : '')
+          auto
+            ? 'Ảnh Gemini đã trả tiền sẽ bị thay bằng bản 0đ. Muốn giữ thì tải về trước.'
+            : geminiBatchCostText(confirmCount, confirm?.estimate ?? null) +
+              (confirm?.replacing ? ' Ảnh đã tạo trước đó sẽ được thay bằng ảnh mới.' : '')
         }
-        confirmText={`Tạo ${confirmCount} ảnh`}
+        confirmText={auto ? `Ghép ${confirmCount} ảnh` : `Tạo ${confirmCount} ảnh`}
       />
     </div>
   );
@@ -1208,6 +1273,9 @@ function StatusIcon({ item }: { item: BatchItem }) {
     case 'running':
       return <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[#4441cc]" aria-label="Đang tạo" />;
     case 'done':
+      if (item.error) {
+        return <AlertCircle className="w-4 h-4 shrink-0 text-amber-500" aria-label={`Lượt vừa rồi lỗi, vẫn giữ ảnh cũ: ${item.error}`} />;
+      }
       if (item.result?.mode === 'cutout' && item.cutoutWarning) {
         return <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" aria-label={`Có thể còn dính giá đỡ/đạo cụ: ${item.cutoutWarning}`} />;
       }

@@ -193,6 +193,13 @@ export function VoiceHistoryTab({ isAdmin = true }: VoiceHistoryTabProps) {
                         Dịch văn bản
                     </span>
                 );
+            case 'IMPORT':
+                return (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        <AudioLines className="w-3.5 h-3.5" />
+                        Nhập giọng
+                    </span>
+                );
             case 'GRANT_QUOTA':
                 return (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
@@ -308,6 +315,7 @@ export function VoiceHistoryTab({ isAdmin = true }: VoiceHistoryTabProps) {
                             <option value="DELETE">Xoá giọng đã clone</option>
                             <option value="TRANSLATE">Dịch văn bản kịch bản</option>
                             <option value="GRANT_QUOTA">Admin cấp hạn mức</option>
+                            <option value="IMPORT">Nhập giọng từ Cartesia</option>
                         </select>
                     </div>
 
@@ -529,9 +537,10 @@ export function VoiceHistoryTab({ isAdmin = true }: VoiceHistoryTabProps) {
                                                         <p className="font-medium text-gray-800">
                                                             Đã xoá giọng: <strong className="text-red-700">{item.voice_name || item.voice_id}</strong>
                                                         </p>
-                                                        {item.details?.minimax_deleted !== undefined && (
+                                                        {/* Bản ghi cũ chỉ có minimax_deleted; bản mới có provider + provider_deleted */}
+                                                        {(item.details?.provider_deleted ?? item.details?.minimax_deleted) != null && (
                                                             <p className="text-[10px] text-gray-400">
-                                                                MiniMax: {item.details.minimax_deleted ? 'Đã xoá trên server' : 'Vốn không tồn tại'}
+                                                                {item.details.provider === 'cartesia' ? 'Cartesia' : 'MiniMax'}: {(item.details.provider_deleted ?? item.details.minimax_deleted) ? 'Đã xoá trên server' : 'Vốn không tồn tại'}
                                                             </p>
                                                         )}
                                                     </div>
@@ -542,6 +551,18 @@ export function VoiceHistoryTab({ isAdmin = true }: VoiceHistoryTabProps) {
                                                         <p className="text-gray-800 truncate" title={item.input_text || ''}>
                                                             Dịch sang: <strong>{item.details?.language || 'N/A'}</strong> ({item.characters} ký tự)
                                                         </p>
+                                                    </div>
+                                                )}
+
+                                                {item.action_type === 'IMPORT' && (
+                                                    <div className="space-y-0.5">
+                                                        <p className="font-medium text-gray-800">
+                                                            Nhập từ Cartesia: <strong>{Array.isArray(item.details?.imported) ? item.details.imported.length : 0}</strong> giọng
+                                                            {item.voice_name && <span className="text-gray-500"> ({item.voice_name})</span>}
+                                                        </p>
+                                                        {Array.isArray(item.details?.skipped) && item.details.skipped.length > 0 && (
+                                                            <p className="text-[10px] text-gray-400">Bỏ qua {item.details.skipped.length} giọng (đã có hoặc trùng tên)</p>
+                                                        )}
                                                     </div>
                                                 )}
 

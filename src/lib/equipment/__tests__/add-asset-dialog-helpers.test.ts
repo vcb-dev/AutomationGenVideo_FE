@@ -1,4 +1,11 @@
-import { formatCategoryName, suggestCode, findExistingModel, generateSerialNumber } from '@/components/equipment/AddAssetDialog';
+import {
+  formatCategoryName,
+  suggestCode,
+  findExistingModel,
+  generateSerialNumber,
+  resolveCachedCreated,
+  intakeStatusHint,
+} from '@/components/equipment/AddAssetDialog';
 import { createCategory, createModel, createAsset } from '@/lib/equipment/api';
 import { apiClient } from '@/lib/api-client';
 
@@ -105,6 +112,21 @@ describe('AddAssetDialog Helpers & API flows', () => {
         intakeNote: 'Hàng mới 100%',
       });
       expect(asset.asset_code).toBe('FLY-001');
+    });
+  });
+
+  describe('resolveCachedCreated & intakeStatusHint', () => {
+    it('chỉ tái sử dụng danh mục/model đã tạo nếu tên và khoá nhận diện không đổi', () => {
+      const cached = { key: 'cat-1::sony fx3', data: { id: 'mod-fx3' } };
+      expect(resolveCachedCreated(cached, 'cat-1::sony fx3')).toEqual({ id: 'mod-fx3' });
+      expect(resolveCachedCreated(cached, 'cat-1::sony fx30')).toBeUndefined();
+      expect(resolveCachedCreated(undefined, 'cat-1::sony fx3')).toBeUndefined();
+    });
+
+    it('hiển thị đúng gợi ý trạng thái sau khi nhập kho theo tình trạng vật lý đã chọn', () => {
+      expect(intakeStatusHint('GOOD')).toContain('Sẵn sàng');
+      expect(intakeStatusHint('NEEDS_CHECK')).toContain('Chờ kiểm tra');
+      expect(intakeStatusHint('BROKEN')).toContain('Chờ kiểm tra');
     });
   });
 });

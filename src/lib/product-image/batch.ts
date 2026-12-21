@@ -5,7 +5,7 @@ import { PRODUCT_NAME_MAX_LENGTH } from './held-product-request';
 /** cutout (0đ): tách nền rồi tự đặt lên mặt hộp; gemini: Gemini đặt SP vào cảnh (tính phí, xác nhận mỗi lô). */
 export type BatchMode = 'cutout' | 'gemini';
 
-export const DEFAULT_BATCH_MODE: BatchMode = 'cutout';
+export const DEFAULT_BATCH_MODE: BatchMode = 'gemini';
 
 /** Ghép nền 0đ tự chạy ngay khi có ảnh mới; Gemini tốn tiền nên luôn chờ người dùng xác nhận lô. */
 export function shouldAutoRun(mode: BatchMode): boolean {
@@ -39,6 +39,29 @@ export function requeueCutoutResults<T extends { status: BatchItemStatus; result
 ): T[] {
   return items.map((item) =>
     item.status === 'done' && item.result?.mode === 'cutout' ? { ...item, status: 'pending' as const } : item,
+  );
+}
+
+/** Nền đã dùng để ghép: id nền có sẵn hoặc file tự tải lên. */
+export type SceneKey = string | File;
+
+/** Về chế độ 0đ: ảnh ghép trên nền khác nền đang chọn thì ghép lại; chưa chọn nền thì giữ nguyên. */
+export function requeueOtherScene<T extends { status: BatchItemStatus; result: { mode: BatchMode; scene: SceneKey | null } | null }>(
+  items: readonly T[],
+  scene: SceneKey | null,
+): T[] {
+  return items.map((item) => (scene && item.result?.scene !== scene ? requeueCutoutResults([item])[0] : item));
+}
+
+/** Lượt tạo lại bị lỗi hoặc bị dừng: ảnh cũ còn nguyên (`previous`: id → src lúc bắt đầu) thì về lại "xong" để vẫn tải được. */
+export function restorePreviousResults<T extends { id: string; status: BatchItemStatus; result: { src: string } | null }>(
+  items: readonly T[],
+  previous: ReadonlyMap<string, string>,
+): T[] {
+  return items.map((item) =>
+    (item.status === 'pending' || item.status === 'error') && item.result && item.result.src === previous.get(item.id)
+      ? { ...item, status: 'done' as const }
+      : item,
   );
 }
 
@@ -168,6 +191,8 @@ export function geminiBatchCostText(count: number, estimate: GeminiEstimate | nu
 export interface BatchSummaryItem {
   status: BatchItemStatus;
   result: { cost: { vnd: number | null } | null; approved: boolean } | null;
+  /** Tiền các ảnh Gemini đã bị thay — vẫn là tiền đã tiêu. */
+  replacedCosts?: readonly { vnd: number | null }[];
 }
 
 /** Đếm theo trạng thái + tiền Gemini đã biết / số lượt chưa biết tiền + số ảnh đạt. */
@@ -175,8 +200,8 @@ export function summarizeBatch(items: readonly BatchSummaryItem[]) {
   const summary = { total: items.length, pending: 0, running: 0, done: 0, error: 0, knownVnd: 0, unknownCost: 0, approved: 0 };
   for (const item of items) {
     summary[item.status] += 1;
-    const cost = item.result?.cost;
-    if (cost) {
+    for (const cost of [item.result?.cost, ...(item.replacedCosts ?? [])]) {
+      if (!cost) continue;
       if (cost.vnd === null) summary.unknownCost += 1;
       else summary.knownVnd += cost.vnd;
     }

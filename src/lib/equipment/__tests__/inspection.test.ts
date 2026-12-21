@@ -1,8 +1,11 @@
 import {
+  INSPECTION_CONDITION_OPTIONS,
   INSPECT_RESULT_OPTIONS,
   pendingReason,
   requiresNote,
   suggestedCondition,
+  conclusionProblem,
+  affectedRequestsNotice,
 } from '../inspection';
 
 /**
@@ -24,15 +27,30 @@ describe('pendingReason', () => {
   it('trạng thái lạ vẫn có nhãn, không để trống', () => {
     expect(pendingReason('TRANG_THAI_LA').label).toBeTruthy();
   });
+
+  it('máy kho chuyển tay sang Chờ kiểm tra không bị ghi là "Mới nhập"', () => {
+    const reason = pendingReason('PENDING_INSPECTION', null, {
+      kind: 'CONDITION_CHANGED',
+      detail: 'Đổi trạng thái: Sẵn sàng → Chờ kiểm tra · nghi lệch nét',
+    });
+    expect(reason.label).toBe('Chuyển tay sang Chờ kiểm tra');
+    expect(reason.hint).toMatch(/nghi lệch nét/);
+    expect(pendingReason('PENDING_INSPECTION', null, { kind: 'INTAKE' }).label).toBe('Mới nhập, chờ kiểm');
+  });
+
+  it('máy báo mất rồi mang về không bị ghi là "tệ đi/thiếu phụ kiện"', () => {
+    const reason = pendingReason('POST_RETURN_CHECK', { note: 'Máy đã bị báo mất trước khi nhận lại', incidents: [] });
+    expect(reason.label).toBe('Báo mất rồi mang về được');
+    expect(reason.hint).not.toMatch(/tệ đi/);
+    expect(pendingReason('POST_RETURN_CHECK', { incidents: [{ kind: 'LOST' }] }).label).toBe(
+      'Báo mất rồi mang về được',
+    );
+  });
 });
 
 describe('INSPECT_RESULT_OPTIONS', () => {
   it('đúng ba kết luận mà BE nhận', () => {
-    expect(INSPECT_RESULT_OPTIONS.map((o) => o.value)).toEqual([
-      'AVAILABLE',
-      'UNDER_MAINTENANCE',
-      'BROKEN',
-    ]);
+    expect(INSPECT_RESULT_OPTIONS.map((o) => o.value)).toEqual(['AVAILABLE', 'UNDER_MAINTENANCE', 'BROKEN']);
   });
 
   it('mỗi kết luận đều nói rõ hệ quả', () => {
@@ -50,11 +68,10 @@ describe('INSPECT_RESULT_OPTIONS', () => {
 });
 
 describe('suggestedCondition', () => {
-  it('cho về kệ mà đang mang tình trạng xấu thì nâng lên Đã dùng', () => {
-    // Nếu không, máy "Sẵn sàng" vẫn mang tình trạng "Hỏng" và mọi bộ lọc theo tình trạng đều sai.
-    expect(suggestedCondition('AVAILABLE', 'BROKEN')).toBe('USED');
-    expect(suggestedCondition('AVAILABLE', 'NEEDS_CHECK')).toBe('USED');
-    expect(suggestedCondition('AVAILABLE', 'IN_MAINTENANCE')).toBe('USED');
+  it('cho về kệ mà đang mang tình trạng xấu thì để trống, bắt người kiểm tự chọn', () => {
+    expect(suggestedCondition('AVAILABLE', 'BROKEN')).toBe('');
+    expect(suggestedCondition('AVAILABLE', 'NEEDS_CHECK')).toBe('');
+    expect(suggestedCondition('AVAILABLE', 'IN_MAINTENANCE')).toBe('');
   });
 
   it('cho về kệ mà tình trạng đã ổn thì giữ nguyên', () => {
@@ -75,5 +92,63 @@ describe('requiresNote', () => {
     expect(requiresNote('UNDER_MAINTENANCE')).toBe(true);
     expect(requiresNote('AVAILABLE')).toBe(false);
     expect(requiresNote('BROKEN')).toBe(false);
+  });
+});
+
+describe('conclusionProblem', () => {
+  it('no conclusion picked yet', () => {
+    expect(conclusionProblem({ result: null, condition: 'BROKEN', note: '' })).toMatch(/Chọn kết luận/);
+  });
+
+  it('a broken unit cannot go back on the shelf', () => {
+    expect(conclusionProblem({ result: 'AVAILABLE', condition: 'BROKEN', note: '' })).toMatch(
+      /Tốt hoặc Đã qua sử dụng/,
+    );
+    expect(conclusionProblem({ result: 'AVAILABLE', condition: '', note: '' })).toMatch(/Chọn tình trạng/);
+  });
+
+  it('back on the shelf in good condition is fine', () => {
+    expect(conclusionProblem({ result: 'AVAILABLE', condition: 'USED', note: '' })).toBeNull();
+  });
+
+  it('maintenance needs a reason', () => {
+    expect(conclusionProblem({ result: 'UNDER_MAINTENANCE', condition: 'IN_MAINTENANCE', note: ' ' })).toMatch(/lý do/);
+    expect(conclusionProblem({ result: 'BROKEN', condition: 'BROKEN', note: '' })).toBeNull();
+  });
+});
+
+describe('affectedRequestsNotice', () => {
+  it('names the requests the unit was removed from', () => {
+    expect(affectedRequestsNotice({ unpinned_requests: ['REQ-1', 'REQ-2'], shortage_requests: [] })).toMatch(
+      /gỡ khỏi phiếu REQ-1, REQ-2/,
+    );
+  });
+  it('phiếu chỉ thiếu máy không bị gọi là "bị gỡ máy"', () => {
+    const text = affectedRequestsNotice({ unpinned_requests: ['REQ-1'], shortage_requests: ['REQ-3'] });
+    expect(text).toMatch(/gỡ khỏi phiếu REQ-1 —/);
+    expect(text).toMatch(/Phiếu REQ-3 giờ thiếu máy/);
+    expect(text).not.toMatch(/gỡ khỏi phiếu REQ-1, REQ-3/);
+  });
+  it('BE cũ chỉ trả affected_requests thì vẫn báo như bị gỡ', () => {
+    expect(affectedRequestsNotice({ affected_requests: ['REQ-9'] })).toMatch(/gỡ khỏi phiếu REQ-9/);
+  });
+  it('says nothing when no request was affected', () => {
+    expect(affectedRequestsNotice({ affected_requests: [] })).toBe('');
+    expect(affectedRequestsNotice(undefined)).toBe('');
+  });
+});
+
+describe('INSPECTION_CONDITION_OPTIONS', () => {
+  it('hiển thị đủ 5 mức tình trạng tiếng Việt rõ nghĩa, không lộ mã enum tiếng Anh trong ngoặc', () => {
+    expect(INSPECTION_CONDITION_OPTIONS.map((o) => o.label)).toEqual([
+      'Tốt',
+      'Đã qua sử dụng',
+      'Cần kiểm tra',
+      'Bảo trì',
+      'Hỏng',
+    ]);
+    for (const opt of INSPECTION_CONDITION_OPTIONS) {
+      expect(opt.label).not.toMatch(/\([A-Z_]+\)/);
+    }
   });
 });

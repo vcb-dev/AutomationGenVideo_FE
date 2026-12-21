@@ -7,6 +7,7 @@ import {
   Pencil, Trash2, ExternalLink, Building2,
   ChevronDown, SlidersHorizontal, Sparkles, Users, Filter
 } from 'lucide-react';
+import { SiThreads } from 'react-icons/si';
 
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -56,6 +57,7 @@ const PLATFORMS = [
   { value: 'instagram', label: 'Instagram', icon: Instagram, iconColor: 'text-fuchsia-500', pillBg: 'bg-fuchsia-50', pillText: 'text-fuchsia-700', activeBg: 'bg-fuchsia-600 text-white' },
   { value: 'tiktok',    label: 'TikTok',    icon: Music2,    iconColor: 'text-slate-700',  pillBg: 'bg-slate-100',   pillText: 'text-slate-700',  activeBg: 'bg-slate-700 text-white'  },
   { value: 'youtube',   label: 'YouTube',   icon: Youtube,   iconColor: 'text-red-500',    pillBg: 'bg-red-50',      pillText: 'text-red-700',    activeBg: 'bg-red-600 text-white'    },
+  { value: 'threads',   label: 'Threads',   icon: SiThreads, iconColor: 'text-slate-900',  pillBg: 'bg-zinc-100',    pillText: 'text-zinc-900',   activeBg: 'bg-zinc-900 text-white'   },
 ];
 
 const STATUS_MAP: Record<string, { label: string; dot: string; bg: string; text: string }> = {

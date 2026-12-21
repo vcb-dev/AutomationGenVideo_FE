@@ -4,6 +4,8 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 
 interface LeaderProductCategoryChartProps {
   data: { category: string; count: number }[];
+  title?: string;
+  emptyText?: string;
 }
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -28,7 +30,11 @@ function pct(part: number, total: number) {
 }
 
 /** Số video (task đã duyệt) trong kỳ của cả team, gộp theo dòng sản phẩm (GMV/Traffic/Profit). */
-export function LeaderProductCategoryChart({ data }: LeaderProductCategoryChartProps) {
+export function LeaderProductCategoryChart({
+  data,
+  title = "Sản phẩm",
+  emptyText = "Chưa có video được duyệt gắn dòng sản phẩm (GMV/Traffic/Profit) trong kỳ này.",
+}: LeaderProductCategoryChartProps) {
   const total = data.reduce((s, d) => s + d.count, 0);
   const chartData = data
     .filter((d) => d.count > 0)
@@ -40,12 +46,10 @@ export function LeaderProductCategoryChart({ data }: LeaderProductCategoryChartP
 
   return (
     <div className="flex h-full flex-col rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
-      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Sản phẩm</div>
+      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">{title}</div>
       {total === 0 ? (
         <div className="flex flex-1 items-center justify-center">
-          <p className="py-8 text-center text-xs text-gray-400">
-            Chưa có video được duyệt gắn dòng sản phẩm (GMV/Traffic/Profit) trong kỳ này.
-          </p>
+          <p className="py-8 text-center text-xs text-gray-400">{emptyText}</p>
         </div>
       ) : (
         <>

@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore } from "@/store/auth-store";
-import { getDashboardPathForRoles } from "@/lib/post-login-redirect";
+import { resolvePostLoginPath } from "@/lib/post-login-redirect";
 
 import { Suspense } from "react";
 
@@ -25,7 +25,7 @@ function GoogleCallbackContent() {
                 await loadUser();
                 const { user, isAuthenticated } = useAuthStore.getState();
                 if (isAuthenticated && user) {
-                    router.push(getDashboardPathForRoles(user.roles));
+                    router.push(resolvePostLoginPath(user.roles));
                 } else {
                     router.push("/login?error=Failed to load user profile");
                 }

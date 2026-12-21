@@ -1,4 +1,9 @@
-import { buildUpdatePayload, deleteBlockReason } from '../asset-edit';
+import {
+  buildUpdatePayload,
+  composeAssetEditNote,
+  deleteBlockReason,
+  syncConditionForStatusChange,
+} from '../asset-edit';
 
 const ASSET = {
   asset_code: 'CAM-001',
@@ -64,6 +69,41 @@ describe('buildUpdatePayload', () => {
   it('serial thừa khoảng trắng hai đầu không tính là đã đổi', () => {
     // Copy serial từ Excel hay dính khoảng trắng; coi là đổi thì lần nào lưu cũng đụng BR-04.
     expect(buildUpdatePayload(ASSET, { ...FORM, serialNumber: '  SN-CU  ' })).toEqual({});
+  });
+
+  it('tách riêng % độ mới với ghi chú: chỉnh % độ mới không bao giờ xoá mất ghi chú bên dưới', () => {
+    expect(composeAssetEditNote('Thay cao su báng cầm', 95, true)).toBe(
+      'Độ mới: 95% · Thay cao su báng cầm',
+    );
+    expect(composeAssetEditNote('Thay cao su báng cầm', 99, false)).toBe('Thay cao su báng cầm');
+    expect(composeAssetEditNote('', 88, true)).toBe('Độ mới: 88%');
+
+    expect(
+      buildUpdatePayload(ASSET, {
+        ...FORM,
+        note: 'Vệ sinh cảm biến',
+        conditionPercent: 92,
+        conditionPercentTouched: true,
+      }),
+    ).toEqual({
+      note: 'Độ mới: 92% · Vệ sinh cảm biến',
+    });
+  });
+
+  it('đồng bộ tình trạng vật lý khi đổi trạng thái thủ công khớp luật BE', () => {
+    expect(syncConditionForStatusChange('BROKEN', 'GOOD')).toBe('BROKEN');
+    // Về Sẵn sàng không tự đổi tình trạng: một cú bấm không được lách luật Hỏng → Sẵn sàng.
+    expect(syncConditionForStatusChange('AVAILABLE', 'BROKEN')).toBe('BROKEN');
+    expect(syncConditionForStatusChange('AVAILABLE', 'NEEDS_CHECK')).toBe('NEEDS_CHECK');
+    expect(syncConditionForStatusChange('AVAILABLE', 'GOOD')).toBe('GOOD');
+    expect(syncConditionForStatusChange('AVAILABLE', 'USED')).toBe('USED');
+  });
+
+  it('chọn Hỏng rồi đổi ý về trạng thái khác thì tình trạng trả về như lúc mở form', () => {
+    expect(syncConditionForStatusChange('AVAILABLE', 'BROKEN', 'USED')).toBe('USED');
+    expect(syncConditionForStatusChange('UNDER_MAINTENANCE', 'BROKEN', 'GOOD')).toBe('GOOD');
+    // Máy vốn đã Hỏng thì giữ Hỏng, không tự nâng.
+    expect(syncConditionForStatusChange('PENDING_INSPECTION', 'BROKEN', 'BROKEN')).toBe('BROKEN');
   });
 });
 

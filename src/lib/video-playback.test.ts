@@ -1,4 +1,4 @@
-import { planPlayback, playbackModeOf } from './video-playback';
+import { planPlayback, playbackModeOf, postEmbedSrc } from './video-playback';
 
 const API = 'http://localhost:3000/api';
 
@@ -125,4 +125,29 @@ describe('planPlayback — dựng đúng địa chỉ phát', () => {
         expect(r.src).toContain(encodeURIComponent('a/b?c=1'));
         expect(r.src).not.toContain('stream/douyin/a/b');
     });
+});
+
+describe('postEmbedSrc — link bài đăng nộp vào task', () => {
+    it.each([
+        ['https://www.tiktok.com/@huyk/video/7707951147012738356?lang=vi', 'https://www.tiktok.com/player/v1/7707951147012738356'],
+        ['https://www.instagram.com/reels/DfgUt-NSlBw/', 'https://www.instagram.com/p/DfgUt-NSlBw/embed'],
+    ])('%s → nhúng', (url, src) => expect(postEmbedSrc(url)).toBe(src));
+
+    it.each(['https://www.youtube.com/shorts/abc-123', 'https://youtu.be/abc-123', 'https://www.youtube.com/watch?v=abc-123'])(
+        '%s → trình phát YouTube', (url) => expect(postEmbedSrc(url)).toContain('youtube.com/embed/abc-123?'));
+
+    it('Facebook Reel: truyền link gốc đã mã hoá', () => {
+        const url = 'https://www.facebook.com/reel/971485862509293';
+        expect(postEmbedSrc(url)).toContain(`href=${encodeURIComponent(url)}`);
+    });
+
+    it.each(['https://www.facebook.com/share/r/1AbCdEfGh/', 'https://vt.tiktok.com/ZSq2R6vT2/', 'https://www.instagram.com/huyk/'])(
+        '%s → null (không nhúng được)', (url) => expect(postEmbedSrc(url)).toBeNull());
+
+    it.each([
+        'https://be.example.com/api/storage/files/task-auto/team-k4/videos/a/https-www-tiktok-com-video-123.mp4',
+        'https://video.xx.fbcdn.net/v/a.mp4',
+        'https://tiktok.com.evil.example/video/123',
+        '/task-auto/tasks/1/video',
+    ])('%s → undefined (file video, dùng thẻ <video>)', (url) => expect(postEmbedSrc(url)).toBeUndefined());
 });

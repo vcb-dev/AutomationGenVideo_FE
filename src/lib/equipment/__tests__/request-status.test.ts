@@ -4,6 +4,7 @@ import {
   canCancelRequest,
   canDeleteRequest,
   requestStatusBadge,
+  returnLinkProblem,
 } from '../request-status';
 
 /**
@@ -134,5 +135,26 @@ describe('canDeleteRequest', () => {
 describe('DEFAULT_BORROW_LOG_VIEW', () => {
   it('Nhật ký mượn mở ra ở bảng phiếu, khớp nút lọc nhanh "Tất cả" đang đếm phiếu', () => {
     expect(DEFAULT_BORROW_LOG_VIEW).toBe('REQUEST');
+  });
+});
+
+describe('returnLinkProblem — link Nhận trả trỏ phiếu không mở được', () => {
+  it('phiếu chưa giao không bị báo là "đã nhận trả xong"', () => {
+    const text = returnLinkProblem({ request_code: 'REQ-1', status: 'PREPARING' });
+    expect(text).toMatch(/chưa bàn giao/);
+    expect(text).not.toMatch(/đã nhận trả xong/);
+    expect(text).toMatch(/\(đang chuẩn bị\)/);
+    expect(text).not.toMatch(/đang đang/);
+    expect(returnLinkProblem({ request_code: 'REQ-2', status: 'PENDING_APPROVAL' })).toMatch(
+      /chưa bàn giao \(chờ duyệt\)/,
+    );
+  });
+
+  it('phiếu đã đóng và phiếu không tồn tại có câu riêng', () => {
+    expect(returnLinkProblem({ request_code: 'REQ-3', status: 'CLOSED' })).toMatch(
+      /đã nhận trả xong/,
+    );
+    expect(returnLinkProblem(null)).toMatch(/Không tìm thấy phiếu/);
+    expect(returnLinkProblem({ request_code: 'REQ-4', status: 'CANCELLED' })).toMatch(/Đã huỷ/);
   });
 });

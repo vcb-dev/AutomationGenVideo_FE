@@ -3,9 +3,11 @@ import { manualStatusOptionsFor, statusDoorHints } from '../manual-status';
 const values = (status: string) => manualStatusOptionsFor(status).map((o) => o.value);
 
 describe('manualStatusOptionsFor', () => {
-  it('máy trên kệ chọn được các đích Sẵn sàng, Bảo trì, Hỏng, Mất', () => {
+  it('máy trên kệ chọn được các đích Sẵn sàng, Chờ kiểm tra, Bảo trì, Hỏng, Mất', () => {
+    // Có Chờ kiểm tra: máy Sẵn sàng mà nghi có vấn đề thì đưa thẳng đi kiểm, không phải lưu hai lần.
     expect(values('AVAILABLE')).toEqual([
       'AVAILABLE',
+      'PENDING_INSPECTION',
       'UNDER_MAINTENANCE',
       'BROKEN',
       'LOST',
@@ -24,12 +26,15 @@ describe('manualStatusOptionsFor', () => {
   });
 
   it('trạng thái đang có không bị lặp hai lần', () => {
-    expect(values('BROKEN')).toEqual(['BROKEN', 'AVAILABLE', 'UNDER_MAINTENANCE', 'LOST']);
+    expect(values('BROKEN')).toEqual(['BROKEN', 'PENDING_INSPECTION', 'UNDER_MAINTENANCE', 'LOST']);
   });
 
-  it('máy đang bảo trì vẫn hiện đúng trạng thái của nó và chọn được Sẵn sàng', () => {
+  it('máy Hỏng/Bảo trì không chọn thẳng Sẵn sàng, phải qua Chờ kiểm tra', () => {
     expect(values('UNDER_MAINTENANCE')[0]).toBe('UNDER_MAINTENANCE');
-    expect(values('UNDER_MAINTENANCE')).toContain('AVAILABLE');
+    for (const status of ['BROKEN', 'UNDER_MAINTENANCE', 'PENDING_INSPECTION']) {
+      expect(values(status)).not.toContain('AVAILABLE');
+    }
+    expect(values('UNDER_MAINTENANCE')).toContain('PENDING_INSPECTION');
   });
 
   it('mọi lựa chọn đều có nhãn tiếng Việt, không lòi enum thô', () => {

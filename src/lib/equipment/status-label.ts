@@ -22,8 +22,8 @@ const STATUS: Record<string, { label: string; tone: StatusTone }> = {
 
 const CONDITION: Record<string, { label: string; tone: ConditionTone }> = {
   GOOD: { label: 'Tốt', tone: 'good' },
-  USED: { label: 'Tốt', tone: 'good' },
-  NEEDS_CHECK: { label: 'Bảo trì', tone: 'check' },
+  USED: { label: 'Đã qua sử dụng', tone: 'used' },
+  NEEDS_CHECK: { label: 'Cần kiểm tra', tone: 'check' },
   BROKEN: { label: 'Hỏng', tone: 'broken' },
   IN_MAINTENANCE: { label: 'Bảo trì', tone: 'check' },
 };
@@ -43,13 +43,31 @@ export const STATUS_OPTIONS = Object.keys(STATUS).map((value) => ({
   label: STATUS[value].label,
 }));
 
-/**
- * Ba mức người dùng CHỌN được. Enum của BE có năm giá trị nhưng `USED` và `IN_MAINTENANCE` được
- * gộp nhãn với `GOOD` và `NEEDS_CHECK` cho gọn — kho không cần phân biệt ở mức thao tác.
- */
+/** Nhóm lọc gộp khớp trực tiếp với các thẻ KPI trên màn Bảng điều khiển (/overview). */
+export const IN_STOCK_STATUS_FILTER = 'PENDING_INSPECTION,AVAILABLE,ON_LOAN,POST_RETURN_CHECK,UNDER_MAINTENANCE,BROKEN';
+
+export const STATUS_GROUP_FILTER_OPTIONS = [
+  { value: IN_STOCK_STATUS_FILTER, label: 'Còn trong kho (không tính Mất, thanh lý)' },
+  { value: 'UNDER_MAINTENANCE,BROKEN', label: 'Bảo trì hoặc hỏng' },
+  { value: 'PENDING_INSPECTION,POST_RETURN_CHECK', label: 'Chờ kiểm tra (gộp)' },
+];
+
+/** Kiểm tra trạng thái thiết bị có khớp giá trị bộ lọc (hỗ trợ lọc gộp phân tách bằng dấu phẩy). */
+export function matchesStatusFilter(assetStatus: string, filterValue: string): boolean {
+  const clean = filterValue.trim();
+  if (!clean) return true;
+  const targets = clean
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return targets.length === 0 ? true : targets.includes(assetStatus);
+}
+
+/** Các mức tình trạng người dùng chọn được; Bảo trì là trạng thái, không chọn ở đây. */
 export const CONDITION_OPTIONS = [
   { value: 'GOOD', label: 'Tốt' },
-  { value: 'NEEDS_CHECK', label: 'Bảo trì' },
+  { value: 'USED', label: 'Đã qua sử dụng' },
+  { value: 'NEEDS_CHECK', label: 'Cần kiểm tra' },
   { value: 'BROKEN', label: 'Hỏng' },
 ];
 

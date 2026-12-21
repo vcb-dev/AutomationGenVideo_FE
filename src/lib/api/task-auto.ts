@@ -1,5 +1,6 @@
 import { apiClient } from '@/lib/api-client'
 import type {
+  AiVideoStats,
   BrandType,
   Task,
   TaskStatus,
@@ -416,6 +417,7 @@ export type TaskAutoDashboard = {
   editors?: { total: number; approved: number; pending_approval: number }
   /** Số video (task đã duyệt) trong kỳ, gộp theo tuyến nội dung A1-A5. */
   video_by_line?: { line: string; count: number }[]
+  ai_video?: AiVideoStats
   traffic_month?: number
   team?: { id: string; name: string; member_count: number } | null
   members?: Array<{

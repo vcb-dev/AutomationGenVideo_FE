@@ -1,5 +1,5 @@
 /**
- * Gọi BE xoá một giọng đã clone (Minimax) — tách khỏi component để test được phần
+ * Gọi BE xoá một giọng đã clone (MiniMax hoặc Cartesia) — tách khỏi component để test được phần
  * logic thuần: lỗi từ BE/AI phải hiện ra đúng câu chữ thay vì bị nuốt thành "500".
  *
  * Luật giọng nào được phép xoá nằm ở `isUsableVoice` (voice-selection.ts) — cùng
@@ -15,6 +15,8 @@ export interface DeleteVoiceResult {
     name: string;
     /** true = MiniMax đã xoá; false = giọng vốn không còn bên MiniMax; null = provider khác */
     minimax_deleted: boolean | null;
+    /** Như minimax_deleted nhưng cho nền tảng của giọng (MiniMax hoặc Cartesia) */
+    provider_deleted: boolean | null;
 }
 
 /**
@@ -47,5 +49,7 @@ export async function deleteClonedVoice(
         voice_id: data.voice_id ?? voiceId,
         name: data.name ?? '',
         minimax_deleted: data.minimax_deleted ?? null,
+        // AI cũ chưa trả provider_deleted → lấy minimax_deleted
+        provider_deleted: data.provider_deleted ?? data.minimax_deleted ?? null,
     };
 }

@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
+import type { AiVideoStats } from "@/types/task-auto";
 
 export interface LeaderDashboardMember {
   user_id: string;
@@ -11,6 +12,8 @@ export interface LeaderDashboardMember {
   in_progress: number;
   submitted: number;
   approved: number;
+  /** Số video AI đã duyệt trong kỳ. */
+  ai_approved?: number;
   kpi_completed: number;
   kpi_target: number;
   kpi_content_new: number;
@@ -52,6 +55,7 @@ export interface LeaderTaskDashboard {
   /** Số video (task đã duyệt) trong tháng của cả team, gộp theo dòng sản phẩm (GMV/Traffic/Profit). */
   product_by_category: { category: string; count: number }[];
   content_by_classification: { classification: string; count: number }[];
+  ai_video?: AiVideoStats;
 }
 
 export interface LeaderTaskDashboardParams {

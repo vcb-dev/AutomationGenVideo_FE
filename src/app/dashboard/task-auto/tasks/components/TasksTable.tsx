@@ -4,6 +4,7 @@ import { AlertTriangle, Eye, Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { TaskStatusBadge } from '@/components/task-auto/StatusBadge'
 import { AvatarInitials } from '@/components/task-auto/AvatarInitials'
+import { AiVideoBadge } from '@/components/task-auto/AiVideoBadge'
 import { EmptyState } from '@/components/task-auto/EmptyState'
 import { NumberedPagination } from '@/components/task-auto/NumberedPagination'
 import { formatDateTime, isOverdue } from '@/components/task-auto/helpers'
@@ -174,6 +175,7 @@ export function TasksTable({
                         <Zap className="w-3 h-3" />
                         {task.task_type === 'AUTO' ? 'Auto' : 'Sáng tạo'}
                       </span>
+                      {task.is_ai_video && <AiVideoBadge size="md" className="mt-1.5 flex w-fit mx-auto" />}
                     </td>
                     <td className="pr-4 py-4 text-right w-10">
                       <Eye className="w-4 h-4 text-indigo-400 opacity-40 group-hover:opacity-100 transition-opacity" />

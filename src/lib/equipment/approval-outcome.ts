@@ -10,6 +10,8 @@
  * duyệt hỏng — đúng cái đang xảy ra trước khi có hàm này.
  */
 
+import { requestStatusBadge } from './request-status';
+
 export interface DecidedRequest {
   id: string;
   request_code: string;
@@ -46,7 +48,8 @@ export function approvalOutcome(request: DecidedRequest): ApprovalOutcome {
   }
 
   if (request.status === 'PENDING_APPROVAL') {
-    const role = request.next_approver_role ?? 'cấp tiếp theo';
+    const role =
+      request.next_approver_role === 'ADMIN' ? 'Admin' : request.next_approver_role === 'LEADER' ? 'Leader Media' : 'cấp tiếp theo';
     return {
       kind: 'waiting-next-level',
       message: `Đã ký ${request.approved_levels}/${request.required_levels} cấp cho phiếu ${request.request_code}. Chờ ${role} ký nốt — bạn không còn việc gì ở phiếu này.`,
@@ -55,6 +58,6 @@ export function approvalOutcome(request: DecidedRequest): ApprovalOutcome {
 
   return {
     kind: 'unknown',
-    message: `Phiếu ${request.request_code} đang ở trạng thái ${request.status}.`,
+    message: `Phiếu ${request.request_code} đang ở trạng thái ${requestStatusBadge(request.status).label}.`,
   };
 }

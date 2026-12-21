@@ -3,6 +3,7 @@
 import { Camera } from "lucide-react";
 import { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { AiVideoReportSection } from "../shared/AiVideoReportSection";
 import { DashboardFilters, type DashboardDateRange } from "../shared/DashboardFilters";
 import { formatRangeLabel, ymd } from "../shared/date-range-presets";
 import { LeaderContentByClassificationChart } from "./LeaderContentByClassificationChart";
@@ -39,6 +40,9 @@ export function LeaderDashboard() {
   const members = data?.members ?? [];
 
   const periodLabel = isDay ? formatRangeLabel(dayRange) : monthLabelOf(month);
+  const [monthYear, monthNum] = month.split("-").map(Number);
+  const periodFrom = isDay ? dayRange.from : `${month}-01`;
+  const periodTo = isDay ? dayRange.to : `${month}-${String(new Date(monthYear, monthNum, 0).getDate()).padStart(2, "0")}`;
   // BE giữ traffic/doanh thu theo THÁNG chứa ngày bắt đầu (pin_traffic_month).
   const trafficLabel = isDay ? `Tháng ${Number(dayRange.from.split("-")[1])}` : monthLabelOf(month);
 
@@ -182,6 +186,7 @@ export function LeaderDashboard() {
                     kpi_day_completed: m.kpi_day_completed,
                     kpi_day_target: m.kpi_day_target,
                     traffic_month: m.traffic_month,
+                    ai_approved: m.ai_approved,
                     is_content_creator: m.is_content_creator,
                     content_collected_month: m.content_collected_month,
                     content_original_month: m.content_original_month,
@@ -199,6 +204,8 @@ export function LeaderDashboard() {
             <LeaderProductCategoryChart data={data.product_by_category} />
             <LeaderContentByClassificationChart data={data.content_by_classification} />
           </div>
+
+          <AiVideoReportSection stats={data.ai_video} dateFrom={periodFrom} dateTo={periodTo} />
         </div>
       </div>
     </div>

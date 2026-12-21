@@ -15,6 +15,8 @@ export interface BorrowHistoryLabelInput {
   status: 'HOLDING' | 'OVERDUE' | 'RETURNED' | 'UNKNOWN';
   heldDays: number | null;
   lateDays: number | null;
+  /** Trạng thái máy sau lượt trả; LOST là kho chốt mất. */
+  returnStatus?: string | null;
 }
 
 export interface BorrowHistoryLabel {
@@ -31,6 +33,11 @@ export function borrowHistoryLabel(input: BorrowHistoryLabelInput): BorrowHistor
   }
 
   const held = `${heldDays} ngày`;
+
+  // Kho chốt mất: lượt mượn khép lại nhưng máy không về, ghi "Đã trả" là nói sai.
+  if (input.returnStatus === 'LOST') {
+    return { text: `Chốt mất máy sau ${held}`, tone: 'bad' };
+  }
 
   if (status === 'OVERDUE') {
     return { text: `Quá hạn ${lateDays} ngày · đang giữ ${held}`, tone: 'bad' };
